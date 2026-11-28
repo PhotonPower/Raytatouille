@@ -16,7 +16,7 @@ add_library(rtt::io_results ALIAS rtt_io_results)
 target_include_directories(rtt_io_results PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(rtt_io_results PUBLIC rtt::io rtt::analysis rtt::optim rtt::paraxial
-  rtt::trace rtt::diagnostics)
+  rtt::trace rtt::nonseq rtt::diagnostics)
 rtt_target_defaults(rtt_io_results LIBRARY)
 
 if(RTT_BUILD_TESTS)

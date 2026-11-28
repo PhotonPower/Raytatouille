@@ -28,6 +28,8 @@
 #include "rtt/io/result_json.hpp"
 #include "rtt/io/result_names.hpp"
 #include "rtt/material/material.hpp"
+#include "rtt/model/nonsequential.hpp"
+#include "rtt/nonseq/setup.hpp"
 #include "rtt/optim/optimize.hpp"
 #include "rtt/paraxial/paraxial.hpp"
 #include "rtt/paraxial/seidel.hpp"
@@ -522,4 +524,67 @@ TEST_CASE("rtt optimize --aiming reaches OptimizeOptions (#291)", "[cli][291]") 
   CHECK(real.out != run_.out);
   CHECK(run({"optimize", file.string(), "--aiming", "sideways"}).code == 2);
   CHECK(run({"optimize", file.string(), "--help"}).out.find("--aiming") != std::string::npos);
+}
+
+TEST_CASE("rtt nonseq writes the NonseqResult of the section (ADR 0057, PR 6)", "[cli][nonseq]") {
+  // Byte for byte rtt::io::to_result_json of rtt::nonseq::trace on the section of the file
+  // (#450, decision 20: only the common options without --path and --format).
+  const std::string guide = kRef + "/m9/light_guide.rtt.json";
+  const rtt::model::System system = rtt::io::load_system(guide);
+  REQUIRE(system.nonsequential.has_value());
+  const rtt::nonseq::NonseqResult expected = rtt::nonseq::trace(
+      compiled(guide), system.nonsequential.value_or(rtt::model::Nonsequential{}));
+  REQUIRE(expected.detectors.size() == 1);
+  REQUIRE(expected.detectors[0].hits[0] == 400);  // content guard
+  same(run({"nonseq", guide}), rtt::io::to_result_json(expected));
+  same(run({"nonseq", guide, "--threads", "1", "--config", "0"}),
+       rtt::io::to_result_json(expected));
+  // Progress lines of the run.
+  const Run progress = run({"nonseq", guide, "--progress"});
+  CHECK(progress.code == 0);
+  CHECK(progress.err.find("progress nonsequential trace ") != std::string::npos);
+  // No section: exit 1 with a message; --path and --format are no options of nonseq (exit 2).
+  const Run none = run({"nonseq", kSinglet});
+  CHECK(none.code == 1);
+  CHECK(none.err.find(kSinglet + ": error the system has no section \"nonsequential\"") !=
+        std::string::npos);
+  CHECK(none.out.empty());
+  CHECK(run({"nonseq", guide, "--path", "0"}).code == 2);
+  CHECK(run({"nonseq", guide, "--format", "json"}).code == 2);
+  CHECK(run({"nonseq"}).code == 2);
+  const Run help = run({"nonseq", "--help"});
+  CHECK(help.code == 0);
+  CHECK(help.out.find("usage: rtt nonseq") != std::string::npos);
+  CHECK(help.out.find("--path") == std::string::npos);
+  // A detector surface that is not a rectangle: the scene error with its code, exit 1.
+  const fs::path dir = fs::temp_directory_path() / "rtt_cli_tests";
+  fs::create_directories(dir);
+  const fs::path round = dir / "nonseq_round_detector.rtt.json";
+  {
+    const std::ifstream in(guide, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    std::string s = text.str();
+    const std::string rect =
+        R"({
+              "type": "rectangular",
+              "half_width_x": 2.00001,
+              "half_width_y": 2.00001
+            })";
+    const std::size_t at = s.find(rect);
+    REQUIRE(at != std::string::npos);
+    s.replace(at, rect.size(), R"({"type": "circular", "radius": 2.0})");
+    std::ofstream out(round, std::ios::binary);
+    out << s;
+  }
+  const Run scene = run({"nonseq", round.string()});
+  CHECK(scene.code == 1);
+  CHECK(scene.err.find("[nonseq.detector_aperture]") != std::string::npos);
+  // A cancelled run writes nothing and exits 130 (ADR 0052, point 6).
+  rtt::trace::CancelToken cancelled;
+  cancelled.request_cancel();
+  std::ostringstream o;
+  std::ostringstream e;
+  CHECK(rtt::cli::run({"nonseq", guide}, o, e, cancelled) == rtt::cli::kCancelled);
+  CHECK(o.str().empty());
 }

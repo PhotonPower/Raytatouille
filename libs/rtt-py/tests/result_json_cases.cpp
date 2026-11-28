@@ -25,6 +25,7 @@
 #include "rtt/io/result_json.hpp"
 #include "rtt/material/material.hpp"
 #include "rtt/model/model.hpp"
+#include "rtt/nonseq/setup.hpp"
 #include "rtt/optim/optimize.hpp"
 #include "rtt/paraxial/paraxial.hpp"
 #include "rtt/paraxial/seidel.hpp"
@@ -37,6 +38,12 @@ namespace fs = std::filesystem;
 namespace rtt::py::reference {
 
 namespace {
+
+/// The section "nonsequential" of a reference system m9/.
+model::Nonsequential& section(model::System& s) {
+  if (!s.nonsequential) throw std::runtime_error("a case without the section nonsequential");
+  return *s.nonsequential;
+}
 
 void write(const fs::path& out, const std::string& name, const std::string& text) {
   std::ofstream file(out / ("json_" + name + ".result.json"), std::ios::binary);
@@ -162,6 +169,32 @@ void run_result_json_cases(const fs::path& reference_dir,
     // A variable row per configuration (VariableValue.row and configuration set).
     write(out, "optimize_configurations",
           io::to_result_json(optim::optimize(optim_configurations, plain)));
+
+    // NonseqResult (ADR 0057, Nachtrag PR 6): the reference systems m9/ with fewer rays where
+    // they have many. The rod: full splitting, a mantle face, every path detected.
+    const auto nonseq_case = [&](const std::string& name, model::System s) {
+      const CompiledSystem cs = compile::compile(s, plain);
+      write(out, name, io::to_result_json(nonseq::trace(cs, section(s))));
+    };
+    const model::System guide = io::load_system(reference_dir / "m9/light_guide.rtt.json");
+    nonseq_case("nonseq_guide", guide);
+    // The point source with the far-field detector: escaped paths (face null), intensity cells.
+    model::System far = io::load_system(reference_dir / "m9/point_intensity.rtt.json");
+    section(far).sources[0].rays = 400;
+    nonseq_case("nonseq_intensity", far);
+    // The plate with Monte Carlo: random branches, reflected paths absorbed at the detector.
+    model::System plate = io::load_system(reference_dir / "m9/plate_monte_carlo.rtt.json");
+    section(plate).sources[0].rays = 2000;
+    nonseq_case("nonseq_monte_carlo", plate);
+    // The rod with two wavelengths and two sources: the axes of the balance (2, 2, faces) and
+    // of the fields (2, rows, cols).
+    model::System two = guide;
+    two.wavelengths.push_back({0.6563, 1.0, false});
+    model::NonseqSource second = section(two).sources[0];
+    second.name = "second";
+    second.rays = 100;
+    section(two).sources.push_back(second);
+    nonseq_case("nonseq_two", two);
   });
 }
 

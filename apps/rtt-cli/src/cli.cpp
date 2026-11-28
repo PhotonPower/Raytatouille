@@ -65,7 +65,10 @@ class Commands {
           "mtf\n"
           "  rtt optimize <file.rtt.json> [-o <out.rtt.json>] [--result <file>] [options]\n"
           "                                       optimize with the merit function of the file\n"
-          "  rtt <command> --help                 options of trace, analyze and optimize\n";
+          "  rtt nonseq <file.rtt.json> [options] non-sequential trace of the section\n"
+          "                                       \"nonsequential\" (NonseqResult)\n"
+          "  rtt <command> --help                 options of trace, analyze, optimize and "
+          "nonseq\n";
   }
 
   std::string read_text(const std::string& path) {
@@ -287,7 +290,8 @@ int run(const std::vector<std::string>& args,
         std::ostream& out,
         std::ostream& err,
         const trace::CancelToken& cancel) {
-  if (!args.empty() && (args[0] == "trace" || args[0] == "analyze" || args[0] == "optimize")) {
+  if (!args.empty() && (args[0] == "trace" || args[0] == "analyze" || args[0] == "optimize" ||
+                        args[0] == "nonseq")) {
     return run_compute(args, out, err, cancel);
   }
   return Commands(out, err).run_commands(args);

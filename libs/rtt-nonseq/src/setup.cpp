@@ -148,7 +148,14 @@ NonseqResult trace(const compile::CompiledSystem& system,
                    const trace::RunControl& control) {
   const Scene scene = Scene::build(system, scene_options(system, section));
   const NonseqInput in = make_input(system, scene, section);
-  return trace(system, scene, in.sources, in.detectors, in.options, control);
+  NonseqResult result = trace(system, scene, in.sources, in.detectors, in.options, control);
+  // Names of the section (ADR 0057, Nachtrag PR 6); the fields are in the order of the section.
+  for (const model::NonseqSource& s : section.sources) result.sources.push_back(s.name);
+  for (std::size_t d = 0; d < section.detectors.size(); ++d) {
+    result.detectors[d].name =
+        std::visit([](const auto& spec) { return spec.name; }, section.detectors[d]);
+  }
+  return result;
 }
 
 }  // namespace rtt::nonseq

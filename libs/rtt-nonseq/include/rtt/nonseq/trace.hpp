@@ -91,9 +91,19 @@ struct IntensityDetector {
 
 using Detector = std::variant<IrradianceDetector, IntensityDetector>;
 
+/// Kind of a detector field (the alternative of Detector).
+enum class DetectorKind : std::uint8_t {
+  Irradiance,  ///< IrradianceDetector
+  Intensity,   ///< IntensityDetector
+};
+
 /// Field of one detector. Cell (w, r, c) is at (w * rows + r) * cols + c, w the wavelength index
 /// of CompiledSystem::wavelengths_um().
 struct DetectorField {
+  /// Name of the detector in the section "nonsequential"; empty for a detector passed to trace()
+  /// directly (set by the trace() of setup.hpp).
+  std::string name;
+  DetectorKind kind = DetectorKind::Irradiance;  ///< the alternative of the Detector of the field
   /// Irradiance: ny rows along local y and nx columns along local x; pixel (r, c) covers
   /// x in [-h_x + c Delta x, -h_x + (c + 1) Delta x], likewise y. Intensity: n_theta rows,
   /// n_phi columns; cell (r, c) covers theta in [r Delta theta, (r + 1) Delta theta] and
@@ -108,6 +118,24 @@ struct DetectorField {
   std::vector<double> weights;      ///< sum of the weights (ADR 0021) per cell
   /// Irradiance: one entry, A_pixel in mm^2. Intensity: Delta Omega in sr per row.
   std::vector<double> cell_size;
+  /// Cell boundaries, rows + 1 and cols + 1 values ascending, exact at both ends. Irradiance:
+  /// local y resp. x of the detector surface in mm, h (2 k - n) / n (k = 0 ... n, so exactly -h
+  /// and h). Intensity: theta resp. phi in rad, theta_max (k / n_theta) and 2 pi (k / n_phi).
+  std::vector<double> row_edges;
+  std::vector<double> col_edges;
+};
+
+/// One face of the scene as the result names it (ADR 0057, Nachtrag PR 6): the index of a face
+/// in Balance and in the ray path report is its index in NonseqResult::faces, the same as in
+/// Scene::faces().
+struct FaceInfo {
+  FaceKind kind = FaceKind::Body;
+  /// Index into CompiledSystem::surfaces(): the surface itself; for a mantle or ring shoulder the
+  /// first surface j of its segment.
+  std::uint32_t surface = 0;
+  std::string surface_id;     ///< id of that surface, e.g. "L1.S1"
+  std::string element;        ///< name of the owning element
+  std::uint32_t segment = 0;  ///< mantle or ring shoulder: the segment j; otherwise 0
 };
 
 /// One recorded hit on an irradiance detector (TraceOptions::record_hits).
@@ -189,6 +217,14 @@ struct Balance {
 
 /// Result of trace().
 struct NonseqResult {
+  /// Names of the sources in the section "nonsequential"; empty for sources passed to trace()
+  /// directly (set by the trace() of setup.hpp).
+  std::vector<std::string> sources;
+  /// Wavelengths of the system in um (CompiledSystem::wavelengths_um()), the wavelength axis of
+  /// the fields and of the balance.
+  std::vector<double> wavelengths_um;
+  /// The faces of the scene in the order of Scene::faces().
+  std::vector<FaceInfo> faces;
   /// Balance per source and wavelength: balance[source * wavelengths + wavelength], with
   /// `wavelengths` = CompiledSystem::wavelengths_um().size().
   std::vector<Balance> balance;

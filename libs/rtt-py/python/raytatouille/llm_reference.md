@@ -443,6 +443,12 @@ sigma_ratio(distribution: ToleranceDistribution) -> float
 ```
 Classes: `ClassTolerance`, `ClassTolerances`, `CompensatorValue`, `Confirmation`, `CriterionSensitivity`, `CriterionStatistics`, `CriterionValue`, `InverseSensitivity`, `ItemContribution`, `ItemOrigin`, `ItemTrials`, `MonteCarloResult`, `OverrideStatus`, `Percentile`, `ToleranceItems`, `ToleranceSensitivity`, `TrialResult`, `TrialTable`, `Yield`.
 
+### rt.nonseq
+```text
+trace(system: System, *, configuration: int | str = 0, …) -> NonseqResult
+```
+Classes: `NonseqBalance`, `NonseqDetectorField`, `NonseqFaces`, `NonseqPathEndpoint`, `NonseqPathReport`, `NonseqRayPath`, `NonseqResult`.
+
 ### rt.layout
 ```text
 elements(system: CompiledSystem) -> list[CompiledElement]
@@ -528,5 +534,5 @@ glass(reference: str) -> GlassInfo
 glass_map(catalogs: Sequence[str] | None = None) -> GlassMap
 ```
 
-Model classes (`rt.model`, read-only views of `System`): `Absorber`, `ApertureReading`, `Assembly`, `Axicon`, `Biconic`, `CircularAperture`, `CircularObscuration`, `Compensator`, `Configuration`, `CoatingRef`, `Conic`, `ConstraintKind`, `Criterion`, `CrystalMaterial`, `Cylinder`, `DiffractionEfficiency`, `Element`, `ElementKind`, `EllipticalAperture`, `EllipticalObscuration`, `EvenAsphere`, `Event`, `EventKind`, `FieldSet`, `FieldType`, `FirstOrderOperand`, `FirstOrderQuantity`, `Fresnel`, `GridSag`, `IdealAntiReflection`, `IdealBeamSplitter`, `IdealCylinderLens`, `IdealLens`, `IdealMirror`, `IdealPolarizer`, `IdealRetarder`, `LinearGrating`, `MonteCarloDefaults`, `ObjectSpace`, `OddAsphere`, `OpdRmsOperand`, `Optimization`, `Param`, `ParamValueOperand`, `ParameterRow`, `Path`, `Plane`, `PolygonAperture`, `Pose`, `PoseOrder`, `PoseReference`, `QBfs`, `QCon`, `RadialPhase`, `RayCoordinate`, `RayOperand`, `RectangularAperture`, `RectangularObscuration`, `RegularPolygonAperture`, `ShapeStack`, `SpotGenerator`, `SpotReference`, `SpotRmsOperand`, `Surface`, `SurfaceReference`, `SystemAperture`, `SystemApertureType`, `ToleranceClass`, `ToleranceClassOverride`, `ToleranceDistribution`, `ToleranceItem`, `ToleranceKind`, `TolerancePivotOverride`, `ToleranceSet`, `ToleranceValueOverride`, `Toroid`, `WavefrontGenerator`, `XyPolynomial`, `ZernikeFringeSag`, `ZernikeSag`.
+Model classes (`rt.model`, read-only views of `System`): `Absorber`, `ApertureReading`, `Assembly`, `Axicon`, `Biconic`, `CircularAperture`, `CircularObscuration`, `Compensator`, `Configuration`, `CoatingRef`, `Conic`, `ConstraintKind`, `Criterion`, `CrystalMaterial`, `Cylinder`, `DetectorKind`, `DiffractionEfficiency`, `Element`, `ElementKind`, `EllipticalAperture`, `EllipticalObscuration`, `EvenAsphere`, `Event`, `EventKind`, `FieldSet`, `FieldType`, `FirstOrderOperand`, `FirstOrderQuantity`, `Fresnel`, `GridSag`, `IdealAntiReflection`, `IdealBeamSplitter`, `IdealCylinderLens`, `IdealLens`, `IdealMirror`, `IdealPolarizer`, `IdealRetarder`, `IntensityDetectorSpec`, `IrradianceDetectorSpec`, `LinearGrating`, `MonteCarloDefaults`, `NonseqBody`, `NonseqSource`, `NonseqSplitting`, `NonseqStop`, `Nonsequential`, `ObjectSpace`, `OddAsphere`, `OpdRmsOperand`, `Optimization`, `Param`, `ParamValueOperand`, `ParameterRow`, `Path`, `Plane`, `PolygonAperture`, `Pose`, `PoseOrder`, `PoseReference`, `QBfs`, `QCon`, `RadialPhase`, `RayCoordinate`, `RayOperand`, `RectangularAperture`, `RectangularObscuration`, `RegularPolygonAperture`, `RimInteraction`, `ShapeStack`, `SourceCircle`, `SourceKind`, `SourceRectangle`, `SourceSampling`, `SpotGenerator`, `SpotReference`, `SpotRmsOperand`, `Surface`, `SurfaceReference`, `SystemAperture`, `SystemApertureType`, `ToleranceClass`, `ToleranceClassOverride`, `ToleranceDistribution`, `ToleranceItem`, `ToleranceKind`, `TolerancePivotOverride`, `ToleranceSet`, `ToleranceValueOverride`, `Toroid`, `WavefrontGenerator`, `XyPolynomial`, `ZernikeFringeSag`, `ZernikeSag`.
 <!-- END GENERATED -->

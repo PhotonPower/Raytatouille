@@ -40,6 +40,7 @@ void bind_result_methods(nb::module_& m) {
                            "Interferogram",
                            "GhostRanking",
                            "IrradianceMap",
+                           "NonseqResult",
                            "RaytraceReport",
                            "SystemReport",
                            "DimensionReport",

@@ -57,7 +57,7 @@ TEST_CASE("strings, NaN and the envelope as json.dumps (ADR 0052, point 1)", "[i
   r.history = {it};
   const std::string text = rtt::io::to_result_json(r);
   CHECK(text.starts_with(
-      R"({"format": "raytatouille-result", "schema_version": "0.1.25", "type": "OptimResult", )"
+      R"({"format": "raytatouille-result", "schema_version": "0.1.26", "type": "OptimResult", )"
       // An ordinary literal: MSVC reads \u in a raw string literal as a universal character name.
       "\"data\": {\"status\": \"CANCELLED\", \"patch\": \"a\\\"b\\\\c\\n\\u0001"
       "\x7f\xc3\xa9\xe2\x80\xa8\""));
@@ -88,6 +88,31 @@ TEST_CASE("every enum member of the format has one distinct name (ADR 0052, poin
     status.push_back(rtt::io::result_name(static_cast<rtt::trace::RayStatus>(s)));
   }
   check(status);
+}
+
+TEST_CASE("the enums of NonseqResult have one distinct name per member (ADR 0057, PR 6)",
+          "[io][result_json]") {
+  const auto check = [](const std::vector<std::string_view>& names) {
+    for (const std::string_view n : names) CHECK(n != "?");
+    const std::set<std::string_view> distinct(names.begin(), names.end());
+    CHECK(distinct.size() == names.size());
+  };
+  using rtt::model::EventKind;
+  check({rtt::io::result_name(EventKind::Refract), rtt::io::result_name(EventKind::Reflect),
+         rtt::io::result_name(EventKind::Transmit), rtt::io::result_name(EventKind::Ordinary),
+         rtt::io::result_name(EventKind::Extraordinary)});
+  using rtt::nonseq::FaceKind;
+  check({rtt::io::result_name(FaceKind::Body), rtt::io::result_name(FaceKind::Mantle),
+         rtt::io::result_name(FaceKind::Shoulder), rtt::io::result_name(FaceKind::Thin),
+         rtt::io::result_name(FaceKind::Mirror), rtt::io::result_name(FaceKind::Stop),
+         rtt::io::result_name(FaceKind::Detector)});
+  using rtt::nonseq::PathEnd;
+  check({rtt::io::result_name(PathEnd::Detected), rtt::io::result_name(PathEnd::Absorbed),
+         rtt::io::result_name(PathEnd::Escaped), rtt::io::result_name(PathEnd::Cut),
+         rtt::io::result_name(PathEnd::NotModelled)});
+  using rtt::nonseq::DetectorKind;
+  check({rtt::io::result_name(DetectorKind::Irradiance),
+         rtt::io::result_name(DetectorKind::Intensity)});
 }
 
 TEST_CASE("NaN as a scalar and -infinity in an array as the format writes them",

@@ -37,6 +37,7 @@ nanobind_add_module(_core NB_STATIC NB_SUPPRESS_WARNINGS
   src/bind_jones.cpp
   src/bind_paths.cpp
   src/bind_irradiance.cpp
+  src/bind_nonseq.cpp
   src/bind_reports.cpp
   src/bind_optim.cpp
   src/bind_tolerance.cpp
@@ -47,7 +48,7 @@ nanobind_add_module(_core NB_STATIC NB_SUPPRESS_WARNINGS
   src/bind_design.cpp)
 target_link_libraries(_core PRIVATE
   rtt::io rtt::io_results rtt::diagnostics rtt::model rtt::material rtt::coating rtt::compile rtt::paraxial
-  rtt::trace rtt::analysis rtt::optim rtt::tolerance
+  rtt::trace rtt::nonseq rtt::analysis rtt::optim rtt::tolerance
   rtt::polar TBB::tbb)
 # LIBRARY: clang-tidy checks the bindings like the libraries (#336); the preset ci-linux-clang
 # builds the Python package for this.
@@ -69,6 +70,7 @@ set(RTT_PY_SOURCES
   python/raytatouille/llm_reference.md
   python/raytatouille/materials.py
   python/raytatouille/model.py
+  python/raytatouille/nonseq.py
   python/raytatouille/optim.py
   python/raytatouille/paraxial.py
   python/raytatouille/plot.py
@@ -227,7 +229,7 @@ if(RTT_BUILD_TESTS)
   target_include_directories(rtt_py_reference PRIVATE src)
   target_link_libraries(rtt_py_reference PRIVATE
     rtt::io rtt::material rtt::coating rtt::compile rtt::paraxial rtt::trace rtt::analysis
-    rtt::optim rtt::polar rtt::tolerance rtt::io_results TBB::tbb)
+    rtt::optim rtt::polar rtt::tolerance rtt::nonseq rtt::io_results TBB::tbb)
   rtt_target_defaults(rtt_py_reference)
 
   add_test(NAME rtt_py_pytest

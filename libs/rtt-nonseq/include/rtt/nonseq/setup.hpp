@@ -47,7 +47,8 @@ struct NonseqInput {
                                      const model::Nonsequential& section);
 
 /// The run of ADR 0057, point 10: builds the scene with scene_options(), the input with
-/// make_input() and calls trace(). Fields, balance and report are in the order of the section.
+/// make_input() and calls trace(). Fields, balance and report are in the order of the section;
+/// NonseqResult::sources and DetectorField::name hold the names of the section.
 /// @throws SceneError from Scene::build() and trace(), std::invalid_argument from the functions
 ///         above and from trace(), and whatever the progress callback throws
 [[nodiscard]] NonseqResult trace(const compile::CompiledSystem& system,

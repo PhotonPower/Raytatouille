@@ -957,4 +957,151 @@ std::string to_result_json(const optim::OptimResult& r) {
   });
 }
 
+std::string to_result_json(const nonseq::NonseqResult& r) {
+  // bind_nonseq.cpp; results.py _FIELDS["NonseqResult"] and its nested types (ADR 0057,
+  // Nachtrag PR 6): fields (wavelengths, rows, cols), balance (sources, wavelengths[, faces]).
+  return envelope("NonseqResult", [&](Writer& w) {
+    const std::size_t wls = r.wavelengths_um.size();
+    const std::size_t sources = wls == 0 ? 0 : r.balance.size() / wls;
+    const std::size_t faces = r.faces.size();
+    const auto strings = [&](const auto& items, const auto& get) {
+      w.begin_array();
+      for (const auto& item : items) w.string(get(item));
+      w.end_array();
+    };
+    w.begin_object();
+    w.key("sources");
+    strings(r.sources, [](const std::string& name) -> std::string_view { return name; });
+    w.key("wavelengths_um");
+    f64(w, r.wavelengths_um);
+
+    // NonseqFaces: kind, surface, surface_id, element, segment.
+    w.key("faces");
+    w.begin_object();
+    w.key("kind");
+    strings(r.faces, [](const nonseq::FaceInfo& f) { return result_name(f.kind); });
+    w.key("surface");
+    array(w, "uint32", {faces}, faces, [&](std::size_t i) { return r.faces[i].surface; });
+    w.key("surface_id");
+    strings(r.faces, [](const nonseq::FaceInfo& f) -> std::string_view { return f.surface_id; });
+    w.key("element");
+    strings(r.faces, [](const nonseq::FaceInfo& f) -> std::string_view { return f.element; });
+    w.key("segment");
+    array(w, "uint32", {faces}, faces, [&](std::size_t i) { return r.faces[i].segment; });
+    w.end_object();
+
+    // NonseqDetectorField: name, kind, value, hits, weights, cell_size, row_edges, col_edges.
+    w.key("detectors");
+    w.begin_array();
+    for (const nonseq::DetectorField& f : r.detectors) {
+      const std::size_t cells = std::size_t{f.rows} * f.cols;
+      const std::size_t n = cells == 0 ? 0 : f.value.size() / cells;
+      w.begin_object();
+      w.key("name");
+      w.string(f.name);
+      w.key("kind");
+      w.string(result_name(f.kind));
+      w.key("value");
+      array(w, "float64", {n, f.rows, f.cols}, f.value.size(),
+            [&](std::size_t i) { return f.value[i]; });
+      w.key("hits");
+      array(w, "uint64", {n, f.rows, f.cols}, f.hits.size(),
+            [&](std::size_t i) { return f.hits[i]; });
+      w.key("weights");
+      array(w, "float64", {n, f.rows, f.cols}, f.weights.size(),
+            [&](std::size_t i) { return f.weights[i]; });
+      w.key("cell_size");
+      f64(w, f.cell_size);
+      w.key("row_edges");
+      f64(w, f.row_edges);
+      w.key("col_edges");
+      f64(w, f.col_edges);
+      w.end_object();
+    }
+    w.end_array();
+
+    // NonseqBalance: source, detected, absorbed, volume, escaped, cut, not_modelled, passed.
+    const auto scalar = [&](std::string_view name, double nonseq::Balance::*member) {
+      w.key(name);
+      array(w, "float64", {sources, wls}, r.balance.size(),
+            [&](std::size_t i) { return r.balance[i].*member; });
+    };
+    const auto per_face = [&](std::string_view name, std::vector<double> nonseq::Balance::*member) {
+      w.key(name);
+      array(w, "float64", {sources, wls, faces}, r.balance.size() * faces,
+            [&](std::size_t i) { return (r.balance[i / faces].*member)[i % faces]; });
+    };
+    w.key("balance");
+    w.begin_object();
+    scalar("source", &nonseq::Balance::source);
+    per_face("detected", &nonseq::Balance::detected);
+    per_face("absorbed", &nonseq::Balance::absorbed);
+    scalar("volume", &nonseq::Balance::volume);
+    scalar("escaped", &nonseq::Balance::escaped);
+    scalar("cut", &nonseq::Balance::cut);
+    scalar("not_modelled", &nonseq::Balance::not_modelled);
+    per_face("passed", &nonseq::Balance::passed);
+    w.end_object();
+
+    // NonseqPathReport: source, endpoints; NonseqPathEndpoint: end, face (null for none), power,
+    // rays, paths; NonseqRayPath: faces, kinds, orders, rays, power, share.
+    w.key("paths");
+    w.begin_array();
+    for (const nonseq::PathReport& report : r.paths) {
+      w.begin_object();
+      w.key("source");
+      w.number(report.source);
+      w.key("endpoints");
+      w.begin_array();
+      for (const nonseq::PathEndpoint& e : report.endpoints) {
+        w.begin_object();
+        w.key("end");
+        w.string(result_name(e.end));
+        w.key("face");
+        if (e.face == nonseq::kNoFace) {
+          w.null();
+        } else {
+          w.integer(e.face);
+        }
+        w.key("power");
+        w.number(e.power);
+        w.key("rays");
+        w.integer(e.rays);
+        w.key("paths");
+        w.begin_array();
+        for (const nonseq::RayPath& path : e.paths) {
+          const std::size_t steps = path.steps.size();
+          w.begin_object();
+          w.key("faces");
+          array(w, "uint32", {steps}, steps, [&](std::size_t i) { return path.steps[i].face; });
+          w.key("kinds");
+          strings(path.steps, [](const nonseq::PathStep& s) { return result_name(s.kind); });
+          w.key("orders");
+          array(w, "int32", {steps}, steps,
+                [&](std::size_t i) { return static_cast<std::int32_t>(path.steps[i].order); });
+          w.key("rays");
+          w.integer(path.rays);
+          w.key("power");
+          w.number(path.power);
+          w.key("share");
+          w.number(path.share);
+          w.end_object();
+        }
+        w.end_array();
+        w.end_object();
+      }
+      w.end_array();
+      w.end_object();
+    }
+    w.end_array();
+    w.key("rays");
+    w.integer(r.rays);
+    w.key("events");
+    w.integer(r.events);
+    w.key("cancelled");
+    w.boolean(r.cancelled);
+    w.end_object();
+  });
+}
+
 }  // namespace rtt::io

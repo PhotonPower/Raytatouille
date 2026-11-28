@@ -46,6 +46,7 @@
         "Interferogram",
         "GhostRanking",
         "IrradianceMap",
+        "NonseqResult",
         "RaytraceReport",
         "SystemReport",
         "DimensionReport",
@@ -386,6 +387,32 @@
               "outside_grid",
               "vignetted",
               "not_reached"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "NonseqResult"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "sources",
+              "wavelengths_um",
+              "faces",
+              "detectors",
+              "balance",
+              "paths",
+              "rays",
+              "events",
+              "cancelled"
             ]
           }
         }

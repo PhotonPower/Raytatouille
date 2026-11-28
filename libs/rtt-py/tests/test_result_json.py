@@ -7,8 +7,8 @@ schema/raytatouille-result.schema.json. Every case has a content guard: the expe
 values that are not trivially empty, so that equal wrong results on both sides do not pass. The
 cases reach every branch of the writer: Q and polarization, lost rays (status values, NaN slots,
 lost_at, a worst surface), with and without a chromatic pair, mono- and polychromatic spots, the
-MTF with and without maps, a first order without pupils and an optimization with a variable row
-per configuration.
+MTF with and without maps, a first order without pupils, an optimization with a variable row
+per configuration and the non-sequential results of the reference systems m9/.
 """
 
 from __future__ import annotations
@@ -64,6 +64,25 @@ def _lost(s: dict[str, Any]) -> tuple[Any, Any, Any]:
     rays = rt.trace.make_rays(s["paraboloid21"], rt.trace.GridPupil(n=21), fields=[0])
     stats, paths = rt.trace.trace(s["paraboloid21"], rays, record_path=True)
     return rays, paths, stats
+
+
+def _m9(name: str, patch: list[dict[str, Any]] | None = None) -> Any:
+    """A reference system m9/ (ADR 0057) traced non-sequentially, after an RFC 6902 patch."""
+    system = rt.load(REFERENCE_DIR / "m9" / f"{name}.rtt.json")
+    if patch:
+        system = rt.apply_patch(system, patch)
+    return rt.nonseq.trace(system)
+
+
+_RAYS = "/nonsequential/sources/0/rays"
+_TWO = [{"op": "add", "path": "/wavelengths/-", "value": {"um": 0.6563}},
+        {"op": "add", "path": "/nonsequential/sources/-",
+         "value": {"name": "second", "kind": "point", "pose": {"position": [0.0, 0.0, 4.0]},
+                   "max_angle_deg": 60.0, "power": 1.0, "rays": 100, "sampling": "grid"}}]
+
+
+def _ends(d: dict[str, Any]) -> list[dict[str, Any]]:
+    return [e for report in d["paths"] for e in report["endpoints"]]
 
 
 Case = Callable[[dict[str, Any]], Any]
@@ -125,6 +144,27 @@ CASES: dict[str, tuple[str, Case, Guard]] = {
         "OptimResult", lambda s: rt.optim.optimize(s["optim_configurations"]),
         lambda d: {(v["row"], v["configuration"]) for v in d["variables"]} >= {("K", 0),
                                                                                ("K", 1)}),
+    # NonseqResult (ADR 0057, Nachtrag PR 6): the rod with a mantle, detected first; the
+    # far field with escaped paths (face null); Monte Carlo on the plate with reflected paths;
+    # two wavelengths and two sources for the axes of the balance and the fields.
+    "nonseq_guide": ("NonseqResult", lambda s: _m9("light_guide"),
+                     lambda d: "MANTLE" in d["faces"]["kind"] and d["rays"] == 400
+                     and _ends(d)[0]["end"] == "DETECTED" and _ends(d)[0]["face"] is not None),
+    "nonseq_intensity": (
+        "NonseqResult",
+        lambda s: _m9("point_intensity", [{"op": "replace", "path": _RAYS, "value": 400}]),
+        lambda d: d["detectors"][0]["kind"] == "INTENSITY"
+        and sum(d["detectors"][0]["hits"]["values"]) == 400
+        and any(e["end"] == "ESCAPED" and e["face"] is None for e in _ends(d))),
+    "nonseq_monte_carlo": (
+        "NonseqResult",
+        lambda s: _m9("plate_monte_carlo", [{"op": "replace", "path": _RAYS, "value": 2000}]),
+        lambda d: any("REFLECT" in p["kinds"] for e in _ends(d) for p in e["paths"])
+        and sum(d["balance"]["detected"]["values"]) > 0),
+    "nonseq_two": ("NonseqResult", lambda s: _m9("light_guide", _TWO),
+                   lambda d: d["balance"]["source"]["shape"] == [2, 2]
+                   and d["balance"]["detected"]["shape"][:2] == [2, 2]
+                   and d["detectors"][0]["value"]["shape"][0] == 2 and d["sources"][1] == "second"),
 }
 
 
@@ -169,4 +209,4 @@ def test_every_case_is_written(cpp_dir: Path) -> None:
         f"json_{name}.result.json" for name in CASES)
     assert {t for t, _, _ in CASES.values()} == {
         "RayBatch", "RayPaths", "TraceStats", "FirstOrder", "Seidel", "SpotDiagram", "OpdMap",
-        "ZernikeFit", "Mtf", "Psf", "OptimResult"}
+        "ZernikeFit", "Mtf", "Psf", "OptimResult", "NonseqResult"}
