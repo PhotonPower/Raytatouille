@@ -290,6 +290,42 @@ travel gives the warning `optim.parameter_at_bound` (as above for some trials). 
 (`surface`, `node`, `parameter`) plus an optional `param` pointer, never indices. `"class":
 "coarse" | "normal" | "precise"` generates items from a table (`rt.tolerance.expand` lists them).
 
+### Non-sequential tracing
+
+```python
+n = json.loads(s.to_json())
+n["root"]["children"][2]["surfaces"][0]["aperture"] = {
+    "type": "rectangular", "half_width_x": 2.0, "half_width_y": 2.0}  # irradiance: plane, rectangle
+n["nonsequential"] = {
+    "splitting": "monte_carlo", "seed": 1,
+    "sources": [{"name": "beam", "kind": "collimated", "pose": {"position": [0.0, 0.0, -1.0]},
+                 "shape": {"type": "circular", "radius": 5.0}, "power": 1.0, "rays": 20000}],
+    "detectors": [{"name": "screen", "kind": "irradiance", "surface": "IMG", "pixels": [40, 40]},
+                  {"name": "back", "kind": "intensity", "pose": {"rotation_deg": [180.0, 0.0, 0.0]},
+                   "theta_max_deg": 30.0, "bins": [15, 12]}]}
+ns = rt.System.from_json(json.dumps(n))
+res = rt.nonseq.trace(ns)                  # NonseqResult; materials=, threads=, cancel=, progress=
+screen = res.detectors[0]                  # .value (wavelengths, rows, cols) W/mm^2, .row_edges/.col_edges mm
+b = res.balance                            # W: source, escaped, … (sources, wavelengths); detected,
+print(screen.value.shape, round(float(b.detected.sum() / b.source.sum()), 3))  # absorbed (…, faces)
+end = res.paths[0].endpoints[0]            # ray path report per source: end, face, power, paths
+print(end.end, res.faces.surface_id[end.face] if end.face is not None else None)
+```
+
+The section `nonsequential` (schema 0.14) has `sources` (`kind` `point` with `max_angle_deg`
+(≤ 180), `collimated` or `lambert` with `shape` `circular`/`rectangular` like an aperture;
+`power` W, `rays` per wavelength, `sampling` `random`|`grid`, `wavelengths` indices, `pose` with
+plain numbers and optional `relative_to` (JSON pointer of a node)), `detectors` (`irradiance` on
+a detector surface that is a plane with a rectangular aperture, `pixels` [nx, ny], `transparent`;
+`intensity` far field of the escaped rays, `theta_max_deg`, `bins` [n_theta, n_phi], `pose`),
+`bodies` (`{"element": name, "rim": "fresnel" | "absorber"}` for the generated mantle) and
+`stops` (`screen_scale`). Lenses and plates are bodies; rays split at every surface by Monte
+Carlo (default, `seed`) or `"splitting": "full"`, until `max_depth` or `min_relative_power`.
+The balance closes: source = detected + absorbed + volume + escaped + cut + not_modelled.
+`res.faces` names every face (`kind`, `surface_id`, `element`, generated `MANTLE`s included).
+Plots: `rt.plot.irradiance(screen)`, `rt.plot.intensity(res.detectors[1])` (polar). The command
+line writes the same result: `rtt nonseq file.rtt.json -o out.json`.
+
 ### Configurations, layout, results, plots
 
 ```python
@@ -304,7 +340,8 @@ Configurations: a `configurations` list plus `parameters` rows with `values` per
 `rt.compile(s, configuration="tele")` (index or name). `rt.plot` (needs matplotlib) has one
 function per result type, `rt.plot.spot(diagram, ax=None) -> Axes` and likewise `ray_fan`,
 `opd_fan`, `opd_map`, `psf`, `mtf`, `through_focus`, `encircled_energy`, `distortion`,
-`field_curvature`, `longitudinal_colour`. Layout drawings come from `rt.layout.outlines`.
+`field_curvature`, `longitudinal_colour`, and `irradiance`, `intensity` for the fields of
+`rt.nonseq.trace`. Layout drawings come from `rt.layout.outlines`.
 
 ## Errors and warnings
 
@@ -323,8 +360,9 @@ function per result type, `rt.plot.spot(diagram, ax=None) -> Axes` and likewise 
 ## Limits of 0.10
 
 No freeform surfaces (Zernike sag, XY, grid) yet; automatic aiming only for rotationally
-symmetric and anamorphic paths; no non-sequential tracing (paths are explicit event lists, also
-several per system); scalar diffraction; ZMX import and
+symmetric and anamorphic paths; non-sequential tracing only stage 1 (no scattering, no
+imported meshes; sequential paths stay explicit event lists, also several per system); scalar
+diffraction; ZMX import and
 export only in the command-line tool `rtt` (not in the wheel); only `System` pickles.
 
 ## API index (generated)
@@ -492,6 +530,8 @@ Classes: `Result`.
 distortion(sweep: DistortionSweep, ax: Axes | None = None) -> Axes
 encircled_energy(result: EncircledEnergy, ax: Axes | None = None) -> Axes
 field_curvature(sweep: FieldCurvatureSweep, ax: Axes | None = None) -> Axes
+intensity(field: NonseqDetectorField, ax: Axes | None = None, *, wavelength: int | None = None) -> Axes
+irradiance(field: NonseqDetectorField, ax: Axes | None = None, *, wavelength: int | None = None) -> Axes
 longitudinal_colour(colour: LongitudinalColour, ax: Axes | None = None) -> Axes
 mtf(result: Mtf, ax: Axes | None = None) -> Axes
 opd_fan(fan: OpdFan, ax: Axes | None = None) -> Axes

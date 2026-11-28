@@ -97,3 +97,33 @@ def test_diffraction_plots(reference_dir: Path) -> None:
     tf = an.through_focus(cs, shifts=[0.0, 0.01], grid=16)
     line = plot.through_focus(tf).get_lines()[0]
     assert np.array_equal(line.get_ydata(), tf.strehl)
+
+
+def test_nonsequential_plots(reference_dir: Path) -> None:
+    # rt.plot.irradiance and rt.plot.intensity (ADR 0057, point 10): the cells as given, between
+    # the edges of the field; the sum over the wavelengths without `wavelength`.
+    m9 = reference_dir / "m9"
+    lambert = rt.nonseq.trace(rt.load(m9 / "lambert_detector.rtt.json"))
+    screen = lambert.detectors[0]
+    ax = plot.irradiance(screen)
+    mesh = ax.collections[0]
+    assert np.array_equal(np.asarray(mesh.get_array()).ravel(), screen.value[0].ravel())
+    assert ax.get_xlim() == (screen.col_edges[0], screen.col_edges[-1])
+    assert "W/mm^2" in ax.figure.axes[-1].get_ylabel()
+    with pytest.raises(ValueError, match="not INTENSITY"):
+        plot.intensity(screen)
+    with pytest.raises(ValueError, match="wavelength 1"):
+        plot.irradiance(screen, wavelength=1)
+
+    far = rt.nonseq.trace(rt.apply_patch(rt.load(m9 / "point_intensity.rtt.json"), [
+        {"op": "replace", "path": "/nonsequential/sources/0/rays", "value": 400}])).detectors[0]
+    polar = plot.intensity(far)
+    assert polar.name == "polar"
+    assert np.array_equal(np.asarray(polar.collections[0].get_array()).ravel(),
+                          far.value[0].ravel())
+    _, flat = plt.subplots()
+    plot.intensity(far, flat, wavelength=0)
+    assert flat.get_ylim() == pytest.approx((0.0, 60.0))  # theta in degree, theta_max of the file
+    assert flat.get_xlim() == pytest.approx((0.0, 360.0))
+    with pytest.raises(ValueError, match="not IRRADIANCE"):
+        plot.irradiance(far)

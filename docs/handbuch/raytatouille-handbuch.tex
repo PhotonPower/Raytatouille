@@ -238,8 +238,11 @@ Kapitel~\ref{chap:format} sind entsprechend angepasst. Neu beschrieben sind:
   \item Startsysteme mit \code{rt.design} und Linsenkataloge (Abschnitt~\ref{sec:design});
   \item \code{rt.llm_reference}, die kompakte Befehlsreferenz für Sprachmodelle
         (Kapitel~\ref{chap:api});
-  \item im Kommandozeilenwerkzeug \code{rtt trace}, \code{rtt analyze} und \code{rtt optimize}
-        mit Fortschritt und Abbruch (Anhang~\ref{chap:cli}).
+  \item im Kommandozeilenwerkzeug \code{rtt trace}, \code{rtt analyze}, \code{rtt optimize} und
+        \code{rtt nonseq} mit Fortschritt und Abbruch (Anhang~\ref{chap:cli});
+  \item Schema~0.14: nichtsequenzielles Raytracing mit Quellen, Körpern und Detektoren,
+        \code{rt.nonseq.trace} und die Plots \code{irradiance} und \code{intensity}
+        (Kapitel~\ref{chap:nonseq}).
 \end{itemize}
 \end{hinweis}
 
@@ -255,7 +258,8 @@ Kapitel~\ref{chap:format} sind entsprechend angepasst. Neu beschrieben sind:
   \item[Teil III] behandelt das Rechnen: Materialien und Beschichtungen, Kompilieren und
         Konfigurationen, paraxiale Optik, Flächentypen und anamorphe Systeme,
         Strahlverfolgung, geometrische Bildfehler, Wellenfront und Beugung, Polarisation,
-        mehrere Pfade und Geisterbilder, Optimierung, Toleranzierung, Geometrie-Export,
+        mehrere Pfade und Geisterbilder, nichtsequenzielles Raytracing, Optimierung,
+        Toleranzierung, Geometrie-Export,
         Berichte, Ergebnisformat und Plots.
   \item[Teil IV] zeigt die Einbindung in eigene Programme: Nebenläufigkeit, Fortschritt und
         Abbruch, bewährte Muster für Anwendungen, eine Fallstudie zu einer eigenen
@@ -636,8 +640,9 @@ hat (etwa wenn der Hauptstrahl die Bildfläche nicht erreicht).
 
 Ein optisches System ist eine JSON-Datei mit der Endung \code{.rtt.json}. Dasselbe Format
 verarbeitet \code{rt.System.from_json} als Text. Dieses Kapitel beschreibt es vollständig für
-Schema~0.14.0, die Version, die Raytatouille schreibt; nur der Abschnitt
-\code{nonsequential} (ADR~0057) steht bis zu seinem Kapitel in \code{docs/dateiformat.md}.
+Schema~0.14.0, die Version, die Raytatouille schreibt; den Abschnitt \code{nonsequential}
+(ADR~0057) erklärt Kapitel~\ref{chap:nonseq}, die vollständigen Schlüssel stehen in
+\code{docs/dateiformat.md}.
 Maßgeblich ist der strenge
 C++-Parser der Bibliothek; das JSON-Schema (\code{rt.schema("system")},
 Abschnitt~\ref{sec:schemas}) dient externen Werkzeugen.
@@ -3351,6 +3356,157 @@ Modenindex. Pupillenfunktion, PSF, MTF und Jones-Pupille lehnen Pfade mit Krista
 (\code{AnalysisError}).
 
 % -----------------------------------------------------------------------------
+\chapter{Nichtsequenzielles Raytracing}
+\label{chap:nonseq}
+
+Sequenziell läuft jeder Strahl einen festen Pfad entlang. Nichtsequenziell (ADR~0057) gibt es
+keinen Pfad: Die Strahlen starten an \textbf{Quellen}, treffen die Flächen in der Reihenfolge,
+die die Geometrie ergibt, und teilen sich an jeder Fläche in ihre möglichen Zweige (Brechung und
+Reflexion, Beugungsordnungen, Kristallmoden). Sie enden auf einem \textbf{Detektor},
+absorbiert, entkommen, abgeschnitten oder als „nicht modelliert“. So rechnet man Streulicht aus
+Mehrfachreflexionen, Lichtleiter, Beleuchtung mit ausgedehnten Quellen und Fernfelder. Stufe~1
+kennt keine Streuung an rauen Flächen und keine importierten Netze.
+
+\section{Der Abschnitt \code{nonsequential}}
+
+Alles Nichtsequenzielle steht im Abschnitt \code{nonsequential} der Datei (Schema~0.14, Einzelheiten
+in \code{docs/dateiformat.md}); die Flächen und Elemente sind dieselben wie sequenziell.
+
+\begin{description}
+  \item[Szene] Linsen und Platten sind \emph{Körper}: Zwischen zwei Flächen eines Segments
+        erzeugt die Szene den Mantel über dem Aperturrand (Kreis, Rechteck oder Ellipse) und bei
+        ungleichen Kreisrändern eine ebene Ringschulter. Der Mantel ist eine Fresnel-Grenzfläche;
+        \code{bodies: [\{"element": "L1", "rim": "absorber"\}]} macht ihn absorbierend. Ein
+        Spiegel reflektiert vorn und absorbiert hinten, eine Blende absorbiert auf einem Schirm
+        um ihre Öffnung bis \code{screen_scale} mal die Apertur (\code{stops}, Standard~2).
+  \item[Quellen] \code{sources}: \code{kind} \code{point} (gleichverteilt im Kegel
+        \code{max_angle_deg} $\le\SI{180}{\degree}$), \code{collimated} (längs $+z$ über
+        \code{shape}) oder \code{lambert} (kosinusgewichtet über \code{shape}, optional bis
+        \code{max_angle_deg}); \code{shape} wie eine Apertur (\code{circular},
+        \code{rectangular}). Dazu \code{power} in W, \code{rays} je Wellenlänge,
+        \code{sampling} \code{random} (Philox mit \code{seed}) oder \code{grid}, die
+        \code{wavelengths} als Indizes und eine \code{pose} mit reinen Zahlen. Mit
+        \code{relative_to} (JSON-Pointer eines Knotens) bewegt sich die Quelle mit ihm, auch in
+        Konfigurationen.
+  \item[Detektoren] \code{detectors}: \code{irradiance} auf der Fläche eines Detektorelements
+        (eben, Rechteckapertur), \code{pixels} $[n_x, n_y]$, \code{transparent} zählt und lässt
+        durch; \code{intensity} zählt die entkommenen Strahlen nach Richtung,
+        $\theta\le$\code{theta_max_deg} gegen die Achse der \code{pose} und $\varphi$ gegen ihre
+        lokale $x$-Achse, \code{bins} $[n_\theta, n_\varphi]$.
+  \item[Splitting] \code{splitting}: \code{monte_carlo} (Standard) wählt an jeder Fläche
+        einen Zweig nach seinem Gewicht und bleibt erwartungstreu; \code{full} verfolgt jeden
+        Zweig. Ein Zweig endet nach \code{max_depth} Ereignissen (64) oder unter
+        \code{min_relative_power} (\num{e-6}) mal der Startleistung; das zählt als
+        „abgeschnitten“.
+\end{description}
+
+\section{\code{rt.nonseq.trace}}
+
+\begin{signatur}
+rt.nonseq.trace(system, *, materials=None, coatings=None, configuration=0,
+                threads=None, cancel=None, progress=None) -> NonseqResult
+\end{signatur}
+kompiliert das System und rechnet den Abschnitt. Das Ergebnis \code{NonseqResult} hat
+\begin{itemize}
+  \item \code{detectors}: je Detektor ein \code{NonseqDetectorField} mit \code{value}
+        (Bestrahlungsstärke in W/mm², Intensität in W/sr), \code{hits} und \code{weights}, jeweils
+        mit der Form (Wellenlängen, Zeilen, Spalten), und den Zellgrenzen \code{row_edges},
+        \code{col_edges} (lokales $y$ und $x$ in mm bzw. $\theta$ und $\varphi$ in rad);
+  \item \code{balance}: die Leistungsbilanz in W als Arrays (Quellen, Wellenlängen) bzw.
+        (Quellen, Wellenlängen, Flächen): \code{source} $=$ \code{detected} $+$ \code{absorbed}
+        $+$ \code{volume} $+$ \code{escaped} $+$ \code{cut} $+$ \code{not_modelled} bis auf
+        Rundung;
+  \item \code{faces}: die Flächen der Szene mit \code{kind}, \code{surface_id}, \code{element}
+        und \code{segment}, auch die erzeugten Mäntel; Bilanz und Pfade zählen in dieser
+        Reihenfolge;
+  \item \code{paths}: je Quelle den Strahlpfad-Report, die Endpunkte nach Leistung absteigend
+        und darin die häufigsten Ereignisfolgen bis \code{report_min_share};
+  \item \code{rays}, \code{events} und \code{cancelled}.
+\end{itemize}
+Die Ergebnisse sind bei jeder Zahl von Threads bitgleich (Blöcke zu 4096 Startstrahlen in fester
+Reihenfolge). \code{cancel} beendet den Lauf nach den laufenden Blöcken mit
+\code{cancelled=True}, ohne Ausnahme. Das Beispiel rechnet eine Planplatte mit vollem
+Splitting gegen die Formel der Mehrfachreflexion und einen Strahl durch das Singlet mit Monte
+Carlo:
+
+\begin{pycode}[title={\code{ex26_nichtsequenziell.py}}]
+"""Nichtsequenziell: Planplatte mit vollem Splitting, Singlet mit Monte Carlo, Bilanz, Pfade."""
+import numpy as np
+import raytatouille as rt
+from rtt_bausteine import als_system, detektor, flaeche, linse, system
+
+bild = detektor(106.442)
+bild["surfaces"][0]["aperture"] = {"type": "rectangular", "half_width_x": 2.0,
+                                   "half_width_y": 2.0}
+strahl = {"name": "strahl", "kind": "collimated", "pose": {"position": [0.0, 0.0, -1.0]},
+          "shape": {"type": "circular", "radius": 1.0}, "power": 1.0, "rays": 16,
+          "sampling": "grid"}
+schirm = {"name": "schirm", "kind": "irradiance", "surface": "IMG"}
+
+# Planplatte n = 1,5: T = (1 - R)/(1 + R) aus allen Durchgängen
+platte = {"type": "plate", "name": "P", "pose": {"position": [0.0, 0.0, 5.0]},
+          "material": "CONST:1.5",
+          "surfaces": [flaeche("P.S1", None, 0.0, halbdurchmesser=12.7),
+                       flaeche("P.S2", None, 4.0, halbdurchmesser=12.7)]}
+p = als_system(system("Platte", [platte, bild], epd=2.0,
+                      wellenlaengen=[{"um": 0.5876, "reference": True}],
+                      nonsequential={"splitting": "full", "min_relative_power": 0.0,
+                                     "sources": [strahl], "detectors": [schirm]}))
+res = rt.nonseq.trace(p)
+n0 = {m.reference: m.index[0].real for m in rt.compile(p).media}["AIR"]
+r = ((1.5 - n0) / (1.5 + n0)) ** 2
+print(f"Platte: T = {res.balance.detected.sum():.12f}, (1-R)/(1+R) = {(1 - r) / (1 + r):.12f}")
+print("Flächen:", list(zip(res.faces.surface_id, [k.name for k in res.faces.kind])))
+
+# Singlet, kollimierter Strahl r = 8 mm, Monte Carlo, Pixel 40 x 40 am Bild
+strahl8 = dict(strahl, shape={"type": "circular", "radius": 8.0}, rays=20000,
+               sampling="random")
+s = als_system(system("Singlet", [linse("L1", 5.0, [51.68, None], [4.0], "CONST:1.5168", 12.7),
+                                  bild], epd=16.0,
+                      wellenlaengen=[{"um": 0.5876, "reference": True}],
+                      nonsequential={"seed": 1, "sources": [strahl8],
+                                     "detectors": [dict(schirm, pixels=[40, 40])]}))
+res = rt.nonseq.trace(s, threads=2)
+b = res.balance
+print(f"Singlet: am Detektor {b.detected.sum():.4f} W, entkommen {b.escaped.sum():.4f} W,"
+      f" Summe {b.detected.sum() + b.absorbed.sum() + b.escaped.sum() + b.cut.sum():.4f} W")
+feld = res.detectors[0]
+print("Feld:", feld.value.shape, "Spitze", f"{feld.value.max():.4g} W/mm^2,",
+      "Kanten", feld.col_edges[0], "...", feld.col_edges[-1], "mm")
+for e in res.paths[0].endpoints[:3]:
+    ort = res.faces.surface_id[e.face] if e.face is not None else "-"
+    print(f"  {e.end.name:9s} {ort:6s} {e.power:.4f} W, {e.rays} Zweige,"
+          f" häufigster Pfad {[k.name for k in e.paths[0].kinds] if e.paths else []}")
+print("gleich bei 1 Thread:", rt.nonseq.trace(s, threads=1).to_json() == res.to_json())
+\end{pycode}
+\begin{ausgabe}
+Platte: T = 0.923173607505, (1-R)/(1+R) = 0.923173607505
+Flächen: [('P.S1', 'BODY'), ('P.S2', 'BODY'), ('P.S1', 'MANTLE'), ('IMG', 'DETECTOR')]
+Singlet: am Detektor 0.9178 W, entkommen 0.0822 W, Summe 1.0000 W
+Feld: (1, 40, 40) Spitze 23.19 W/mm^2, Kanten -2.0 ... 2.0 mm
+  DETECTED  IMG    0.9178 W, 18356 Zweige, häufigster Pfad ['REFRACT', 'REFRACT']
+  ESCAPED   -      0.0822 W, 1644 Zweige, häufigster Pfad ['REFLECT']
+gleich bei 1 Thread: True
+\end{ausgabe}
+
+Ein Detektor ohne Eintrag unter \code{detectors} absorbiert und zählt in der Bilanz unter
+„Detektoren“, nur ohne Pixelfeld. Eine Fläche zwischen gleichen Medien (ein dünnes Element,
+außer \code{ideal_beam_splitter}) und eine \code{ideal_anti_reflection}-Fläche unterhalb des
+Grenzwinkels haben nur den durchgehenden Zweig; jenseits des Grenzwinkels reflektiert auch sie
+total. Ein Pfad des Reports lässt
+sich in C++ mit \code{to_sequential_path} als expliziter sequenzieller Pfad weiterrechnen, etwa
+um ein Streulicht-Geisterbild mit den sequenziellen Analysen zu untersuchen.
+
+\section{Felder zeichnen und speichern}
+
+\code{rt.plot.irradiance(feld)} zeichnet ein Bestrahlungsstärkefeld über den Zellgrenzen,
+\code{rt.plot.intensity(feld)} ein Fernfeld polar ($\varphi$ als Winkel, $\theta$ in Grad als
+Radius) oder auf kartesischen Achsen als $\theta$-$\varphi$-Karte; ohne \code{wavelength} ist
+es die Summe über die Wellenlängen. \code{res.to_json()} schreibt das Ergebnis im Format
+\code{raytatouille-result} (Typ \code{NonseqResult}); die Kommandozeile schreibt dasselbe mit
+\code{rtt nonseq datei.rtt.json -o ergebnis.json} (Anhang~\ref{chap:cli}).
+
+% -----------------------------------------------------------------------------
 \chapter{Optimierung}
 \label{chap:optim}
 
@@ -3884,7 +4040,8 @@ raytatouille[plot]}; Import erst beim Aufruf). Jede Funktion zeichnet in \code{a
 neue Abbildung) und gibt die Achsen zurück: \code{spot}, \code{ray_fan}, \code{opd_map},
 \code{opd_fan}, \code{distortion}, \code{field_curvature}, \code{longitudinal_colour},
 \code{psf} (\code{log=True}, \code{floor}), \code{mtf}, \code{encircled_energy},
-\code{through_focus}. Nicht angekommene Strahlen werden ausgelassen. Für Berichte in einer
+\code{through_focus} und für die Felder von \code{rt.nonseq.trace} \code{irradiance} und
+\code{intensity} (Kapitel~\ref{chap:nonseq}). Nicht angekommene Strahlen werden ausgelassen. Für Berichte in einer
 eigenen Anwendung sind diese Funktionen ein Ausgangspunkt; die Beschriftungen sind englisch und
 lassen sich über die zurückgegebenen Achsen ändern.
 
@@ -4381,8 +4538,10 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
   \item \textbf{Toleranzierung:} keine Korrelationen zwischen Toleranzen, Flächenfehler nur als
         Zernike-Terme, Strehl und MTF nicht als Kriterien, keine Materialtoleranz für Kristalle
         und Metalle.
-  \item \textbf{Nur sequenzielles Raytracing} über definierte Pfade; kein nicht-sequenzielles
-        Tracing und keine Streuung.
+  \item \textbf{Nichtsequenzielles Raytracing nur in Stufe~1} (Kapitel~\ref{chap:nonseq}): keine
+        Streuung an rauen Flächen, keine importierten Netze, Mäntel nur über gleichartigen
+        Aperturrändern, ebene Irradiance-Detektoren mit Rechteckapertur; ein Pfad des
+        Strahlpfad-Reports wird nur in C++ zum sequenziellen Pfad.
   \item \textbf{Beugung skalar} (Fraunhofer, inkohärent); Pfade mit Kristallmoden haben keine
         Pupillenfunktion, PSF oder Jones-Pupille.
   \item \textbf{Geisterbilder} nur als Zweifachreflexionen, nicht für Basispfade mit
@@ -5090,6 +5249,22 @@ Funktion & Kurzbeschreibung \\ \midrule \endhead
 \code{cancel} beendet Sensitivität und Monte Carlo mit Status \code{CANCELLED} und den bis dahin
 fertigen Ergebnissen, ohne Ausnahme; \code{progress} meldet den Fortschritt.
 
+\section{\code{rt.nonseq}}
+\begin{signatur}
+trace(system: System, *, materials: MaterialLibrary | None = None,
+      coatings: CoatingLibrary | None = None, configuration: int | str = 0,
+      threads: int | None = None, cancel: CancelToken | None = None,
+      progress: ProgressCallback | None = None) -> NonseqResult
+\end{signatur}
+Rechnet den Abschnitt \code{system.nonsequential} (Kapitel~\ref{chap:nonseq}); ohne Abschnitt
+\code{ValueError}, ebenso für einen Irradiance-Detektor, der keine ebene Rechteckfläche ist (Code
+\code{nonseq.detector_aperture} bzw. \code{nonseq.detector_shape} in der Meldung).
+\code{cancel} beendet den Lauf mit \code{cancelled=True} und den fertigen Blöcken, ohne
+Ausnahme. Das Modul enthält außerdem die Klassen des Ergebnisses (\code{NonseqResult},
+\code{NonseqDetectorField}, \code{NonseqBalance}, \code{NonseqFaces}, \code{NonseqPathReport},
+\code{NonseqPathEndpoint}, \code{NonseqRayPath}) und die Aufzählungen \code{FaceKind},
+\code{PathEnd} und \code{DetectorKind}.
+
 \section{\code{rt.layout}}
 \begin{signatur}
 surfaces(system: CompiledSystem) -> list[SurfaceLayout]
@@ -5220,6 +5395,10 @@ encode_json(type_name: str, data: dict[str, Any], indent: int | None = None) -> 
 distortion(sweep: DistortionSweep, ax: Axes | None = None) -> Axes
 encircled_energy(result: EncircledEnergy, ax: Axes | None = None) -> Axes
 field_curvature(sweep: FieldCurvatureSweep, ax: Axes | None = None) -> Axes
+intensity(field: NonseqDetectorField, ax: Axes | None = None, *,
+          wavelength: int | None = None) -> Axes
+irradiance(field: NonseqDetectorField, ax: Axes | None = None, *,
+           wavelength: int | None = None) -> Axes
 longitudinal_colour(colour: LongitudinalColour, ax: Axes | None = None) -> Axes
 mtf(result: Mtf, ax: Axes | None = None) -> Axes
 opd_fan(fan: OpdFan, ax: Axes | None = None) -> Axes
@@ -5339,9 +5518,11 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{IdealLens} & \code{focal_length}, \code{object_distance} \\
 \code{IdealPolarizer} & \code{transmission_axis}, \code{extinction_ratio} \\
 \code{IdealRetarder} & \code{fast_axis}, \code{retardance_waves} \\
+\code{IntensityDetectorSpec} & \code{name}, \code{kind}, \code{pose}, \code{relative_to}, \code{theta_max_deg}, \code{bins} \\
 \code{Interferogram} & \code{path_a}, \code{path_b}, \code{image_surface}, \code{points}, \code{max_shear}, \code{losses_a}, \code{losses_b}, \code{warnings} \\
 \code{InterferogramPoints} & \code{px}, \code{py}, \code{x}, \code{y}, \code{delta}, \code{waves}, \code{phase}, \code{fringe}, \code{intensity}, \code{shear}, \code{arrival}, \code{status_a}, \code{status_b} \\
 \code{InverseSensitivity} & \code{allowance}, \code{note}, \code{share}, \code{limits}, \code{unlimited} \\
+\code{IrradianceDetectorSpec} & \code{name}, \code{kind}, \code{surface}, \code{pixels}, \code{transparent} \\
 \code{IrradianceLosses} & \code{count}, \code{weight} \\
 \code{IrradianceMap} & \code{nx}, \code{ny}, \code{values}, \code{x_edges}, \code{y_edges}, \code{surface}, \code{surface_id}, \code{pointer}, \code{to_global}, \code{events}, \code{rays_counted}, \code{weight_counted}, \code{outside_grid}, \code{vignetted}, \code{not_reached} \\
 \code{ItemContribution} & \code{plus}, \code{minus}, \code{excluded}, \code{worst}, \code{delta}, \code{shift}, \code{q} \\
@@ -5363,6 +5544,17 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{Mtf} & \code{field}, \code{grid}, \code{centre}, \code{e_x}, \code{e_y}, \code{tangential}, \code{sagittal}, \code{frequency_matrix}, \code{map}, \code{otf_map}, \code{edge_energy_deficit}, \code{wavelengths}, \code{losses}, \code{warnings} \\
 \code{MtfCurve} & \code{direction}, \code{frequency}, \code{modulation}, \code{otf} \\
 \code{NollIndex} & \code{n}, \code{m} \\
+\code{NonseqBalance} & \code{source}, \code{detected}, \code{absorbed}, \code{volume}, \code{escaped}, \code{cut}, \code{not_modelled}, \code{passed} \\
+\code{NonseqBody} & \code{element}, \code{rim} \\
+\code{NonseqDetectorField} & \code{name}, \code{kind}, \code{value}, \code{hits}, \code{weights}, \code{cell_size}, \code{row_edges}, \code{col_edges} \\
+\code{NonseqFaces} & \code{kind}, \code{surface_id}, \code{element}, \code{surface}, \code{segment} \\
+\code{NonseqPathEndpoint} & \code{end}, \code{face}, \code{power}, \code{rays}, \code{paths} \\
+\code{NonseqPathReport} & \code{source}, \code{endpoints} \\
+\code{NonseqRayPath} & \code{faces}, \code{kinds}, \code{orders}, \code{rays}, \code{power}, \code{share} \\
+\code{NonseqResult} & \code{sources}, \code{wavelengths_um}, \code{faces}, \code{detectors}, \code{balance}, \code{paths}, \code{rays}, \code{events}, \code{cancelled} \\
+\code{NonseqSource} & \code{name}, \code{kind}, \code{pose}, \code{relative_to}, \code{shape}, \code{max_angle_deg}, \code{power}, \code{rays}, \code{sampling}, \code{wavelengths} \\
+\code{NonseqStop} & \code{element}, \code{screen_scale} \\
+\code{Nonsequential} & \code{splitting}, \code{seed}, \code{max_depth}, \code{min_relative_power}, \code{report_min_share}, \code{sources}, \code{detectors}, \code{bodies}, \code{stops} \\
 \code{ObjectSpace} & \code{at_infinity}, \code{distance}, \code{medium}, \code{reference} \\
 \code{OddAsphere} & \code{curvature}, \code{conic}, \code{coefficients} \\
 \code{OpdFan} & \code{field}, \code{wavelength}, \code{sphere}, \code{tangential}, \code{sagittal}, \code{losses}, \code{warnings} \\
@@ -5421,6 +5613,8 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{SeidelTerms} & \code{s1}, \code{s2}, \code{s3}, \code{s4}, \code{s5}, \code{c_l}, \code{c_t} \\
 \code{ShapeStack} & \code{base}, \code{terms} \\
 \code{SinglePupilPoint} & \code{px}, \code{py} \\
+\code{SourceCircle} & \code{radius} \\
+\code{SourceRectangle} & \code{half_width_x}, \code{half_width_y} \\
 \code{SpotDiagram} & \code{field}, \code{wavelength}, \code{image_surface}, \code{chief}, \code{stats}, \code{rays_launched}, \code{rays_arrived}, \code{vignetted_fraction}, \code{losses}, \code{warnings}, \code{x}, \code{y}, \code{wavelengths}, \code{weight} \\
 \code{SpotGenerator} & \code{path}, \code{configuration}, \code{fields}, \code{wavelengths}, \code{reference}, \code{rings}, \code{arms}, \code{weight} \\
 \code{SpotRmsOperand} & \code{target}, \code{weight}, \code{configuration}, \code{path}, \code{field}, \code{wavelength}, \code{polychromatic}, \code{reference}, \code{rings} \\
@@ -5428,7 +5622,7 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{StokesPupil} & \code{path}, \code{field}, \code{wavelength}, \code{wavelength_um}, \code{e1}, \code{e2}, \code{x_in}, \code{y_in}, \code{x_out}, \code{y_out}, \code{px}, \code{py}, \code{status}, \code{s0}, \code{s1}, \code{s2}, \code{s3}, \code{orientation}, \code{ellipticity}, \code{warnings} \\
 \code{Surface} & \code{id}, \code{pose}, \code{shape}, \code{aperture}, \code{obscurations}, \code{phases}, \code{diffraction_efficiency}, \code{interaction} \\
 \code{SurfaceReference} & \code{surface} \\
-\code{System} & \code{name}, \code{schema_version}, \code{environment}, \code{wavelengths}, \code{object_space}, \code{aperture}, \code{fields}, \code{root}, \code{paths}, \code{configurations}, \code{parameters}, \code{optimization}, \code{tolerances}, \code{json_at}, \code{locate_surface}, \code{locate_node}, \code{locate_path}, \code{locate_parameter}, \code{resolved}, \code{from_json}, \code{save} \\
+\code{System} & \code{name}, \code{schema_version}, \code{environment}, \code{wavelengths}, \code{object_space}, \code{aperture}, \code{fields}, \code{root}, \code{paths}, \code{configurations}, \code{parameters}, \code{optimization}, \code{tolerances}, \code{nonsequential}, \code{json_at}, \code{locate_surface}, \code{locate_node}, \code{locate_path}, \code{locate_parameter}, \code{resolved}, \code{from_json}, \code{save} \\
 \code{SystemAperture} & \code{type}, \code{value}, \code{stop}, \code{reading} \\
 \code{SystemReport} & \code{path}, \code{wavelength}, \code{wavelengths_um}, \code{reference_wavelength}, \code{field_count}, \code{surface_count}, \code{event_count}, \code{stop}, \code{prescription}, \code{warnings} \\
 \code{ThroughFocus} & \code{field}, \code{wavelength}, \code{shifts}, \code{strehl}, \code{arrived_fraction}, \code{losses}, \code{warnings} \\
@@ -5467,24 +5661,31 @@ Aufzählung & Werte \\ \midrule \endhead
 \code{ApertureReading} & \code{PARAXIAL}, \code{REAL} \\
 \code{ClassSkip} & \code{NONE}, \code{PLANE}, \code{SPHERE}, \code{BOUND}, \code{NO_MATERIAL_IN_BEAM}, \code{NO_MATERIAL}, \code{CRYSTAL}, \code{METAL}, \code{CONST_ABBE}, \code{SHAPE_TYPE}, \code{INACTIVE} \\
 \code{CriterionKind} & \code{LINEAR}, \code{QUADRATIC} \\
+\code{DetectorKind} & \code{IRRADIANCE}, \code{INTENSITY} \\
 \code{EeCentre} & \code{REFERENCE}, \code{LINEAR_PHASE} \\
 \code{ElementKind} & \code{LENS}, \code{MIRROR}, \code{PLATE}, \code{THIN_ELEMENT}, \code{STOP}, \code{DETECTOR} \\
 \code{EventKind} & \code{REFRACT}, \code{REFLECT}, \code{TRANSMIT}, \code{ORDINARY}, \code{EXTRAORDINARY} \\
+\code{FaceKind} & \code{BODY}, \code{MANTLE}, \code{SHOULDER}, \code{THIN}, \code{MIRROR}, \code{STOP}, \code{DETECTOR} \\
 \code{FieldType} & \code{ANGLE_DEG}, \code{OBJECT_HEIGHT}, \code{PARAXIAL_IMAGE_HEIGHT} \\
 \code{FirstOrderQuantity} & \code{EFL}, \code{BFL}, \code{IMAGE_F_NUMBER}, \code{MAGNIFICATION} \\
 \code{InterferogramArrival} & \code{BOTH}, \code{ONLY_A}, \code{ONLY_B}, \code{NONE} \\
 \code{ItemOriginSource} & \code{CLASS}, \code{EXPLICIT} \\
 \code{JonesBasis} & \code{DOUBLE_POLE}, \code{DIPOLE} \\
 \code{MonteCarloStatus} & \code{COMPLETED}, \code{CANCELLED} \\
+\code{NonseqSplitting} & \code{MONTE_CARLO}, \code{FULL} \\
 \code{OptimStatus} & \code{CONVERGED_GRADIENT}, \code{CONVERGED_STEP}, \code{CONVERGED_MERIT}, \code{MAX_ITERATIONS}, \code{CANCELLED}, \code{FAILED} \\
 \code{OverrideEffect} & \code{APPLIED}, \code{CLASS_NONE}, \code{SKIPPED}, \code{REPLACED}, \code{NOT_GENERATED} \\
+\code{PathEnd} & \code{DETECTED}, \code{ABSORBED}, \code{ESCAPED}, \code{CUT}, \code{NOT_MODELLED} \\
 \code{PoseOrder} & \code{TRANSLATE_FIRST}, \code{ROTATE_FIRST} \\
 \code{PoseReference} & \code{ABSOLUTE}, \code{RELATIVE_TO_PRECEDING}, \code{RELATIVE_TO_SIBLING} \\
 \code{RayCoordinate} & \code{X}, \code{Y} \\
 \code{RayStatus} & \code{ALIVE}, \code{MISSED}, \code{VIGNETTED}, \code{TIR}, \code{NO_CONVERGENCE}, \code{ABSORBED}, \code{EVENT_IMPOSSIBLE}, \code{EVANESCENT} \\
+\code{RimInteraction} & \code{FRESNEL}, \code{ABSORBER} \\
 \code{Section} & \code{X}, \code{Y} \\
 \code{SensitivityStatus} & \code{COMPLETED}, \code{CANCELLED} \\
 \code{Severity} & \code{ERROR}, \code{WARNING} \\
+\code{SourceKind} & \code{POINT}, \code{COLLIMATED}, \code{LAMBERT} \\
+\code{SourceSampling} & \code{RANDOM}, \code{GRID} \\
 \code{SpotReference} & \code{CENTROID}, \code{CHIEF} \\
 \code{SystemApertureType} & \code{ENTRANCE_PUPIL_DIAMETER}, \code{IMAGE_SPACE_F_NUMBER}, \code{OBJECT_SPACE_NA}, \code{STOP_SIZE} \\
 \code{ToleranceClass} & \code{NONE}, \code{COARSE}, \code{NORMAL}, \code{PRECISE} \\
@@ -5808,7 +6009,8 @@ rtt analyze <art> <system.rtt.json> [optionen]
                                         first-order, seidel, spot, opd, zernike, psf, mtf
 rtt optimize <system.rtt.json> [-o <neu.rtt.json>] [--result <datei>] [optionen]
                                         mit der Gütefunktion der Datei optimieren
-rtt <befehl> --help                     Optionen von trace, analyze und optimize
+rtt nonseq <system.rtt.json> [optionen] den Abschnitt nonsequential rechnen
+rtt <befehl> --help                     Optionen von trace, analyze, optimize und nonseq
 \end{shell}
 
 \paragraph{Rechnen: \code{trace} und \code{analyze}.} Beide laden das System, prüfen es wie
@@ -5837,8 +6039,15 @@ Datei wie \code{rt.optim.optimize} und schreibt das optimierte System in kanonis
 Gütefunktion (Standard \code{real}, ADR~0030, Nachtrag \#291). Endet der Lauf mit \code{FAILED}, schreibt \code{rtt} nur
 \code{--result} und endet mit 1.
 
-\paragraph{Abbrechen und Fortschritt.} Strg-C bricht \code{trace}, \code{analyze} und
-\code{optimize} ab: Es entsteht keine Ausgabedatei, auch keine halbe, und \code{rtt} endet mit 130
+\paragraph{Nichtsequenziell: \code{nonseq}.} \code{rtt nonseq} rechnet den Abschnitt
+\code{nonsequential} der Datei wie \code{rt.nonseq.trace} und schreibt das \code{NonseqResult}
+im Ergebnisformat, Byte für Byte wie \code{to_json} in Python. Es kennt nur \code{--catalog},
+\code{--coatings}, \code{--config}, \code{--threads}, \code{-o} und \code{--progress};
+Quellen, Detektoren und Splitting stehen in der Datei. Ohne Abschnitt oder mit einem Detektor,
+der keine ebene Rechteckfläche ist (Diagnose mit Code), endet es mit~1.
+
+\paragraph{Abbrechen und Fortschritt.} Strg-C bricht \code{trace}, \code{analyze},
+\code{optimize} und \code{nonseq} ab: Es entsteht keine Ausgabedatei, auch keine halbe, und \code{rtt} endet mit 130
 (auch unter Windows). Bei \code{optimize} steht in \code{--result} der letzte angenommene Stand mit
 dem Status \code{CANCELLED}; kommt der Abbruch erst nach der letzten Iteration, steht dort deren
 Status, und \code{rtt} endet trotzdem mit 130 ohne \code{-o}. Ein zweites Strg-C beendet sofort. Die
