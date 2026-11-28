@@ -1,8 +1,8 @@
-"""The command line against the Python API (ADR 0052, point 8): rtt trace and rtt analyze write
-byte for byte to_json of the same call with the same parameters, so the options of the command
-line keep the defaults of the API. ctest sets RTT_CLI_EXE; without it the tests fail instead of
-being skipped (AGENTS.md, bitwise comparisons). Content guards: the expected status and values
-that are not trivially empty."""
+"""The command line against the Python API (ADR 0052, point 8): rtt trace, rtt analyze and rtt
+nonseq write byte for byte to_json of the same call with the same parameters, so the options of
+the command line keep the defaults of the API. ctest sets RTT_CLI_EXE; without it the tests fail
+instead of being skipped (AGENTS.md, bitwise comparisons). Content guards: the expected status and
+values that are not trivially empty."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ SINGLET = REFERENCE_DIR / "m1" / "singlet_const.rtt.json"
 ACHROMAT = REFERENCE_DIR / "m2" / "achromat.rtt.json"
 PARABOLOID = REFERENCE_DIR / "m2" / "paraboloid_stop.rtt.json"
 FOLDED = REFERENCE_DIR / "m6" / "singlet_fold45.rtt.json"
+GUIDE = REFERENCE_DIR / "m9" / "light_guide.rtt.json"
 
 
 def _compiled(path: Any, schott: bool = False) -> rt.CompiledSystem:
@@ -77,6 +78,9 @@ CASES: dict[str, Case] = {
     "mtf": (["analyze", "mtf", str(PARABOLOID), "--grid", "32"],
             lambda: an.mtf(_compiled(PARABOLOID), 0, 0, grid=32),
             lambda d: len(d["tangential"]["modulation"]["values"]) > 1),
+    # the section "nonsequential" of the rod (ADR 0057, #450, decision 20)
+    "nonseq": (["nonseq", str(GUIDE)], lambda: rt.nonseq.trace(rt.load(GUIDE)),
+               lambda d: d["detectors"][0]["hits"]["values"] == [400]),
 }
 
 

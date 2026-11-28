@@ -552,6 +552,29 @@ void check_options(const TraceOptions& options) {
   }
 }
 
+/// Boundaries of n pixels over [-half, half]: half (2 k - n) / n for k = 0 ... n; the quotient is
+/// exactly -1 and 1 at the ends, so the ends are exactly -half and half.
+std::vector<double> pixel_edges(double half, std::uint32_t n) {
+  std::vector<double> edges;
+  edges.reserve(std::size_t{n} + 1);
+  for (std::uint32_t k = 0; k <= n; ++k) {
+    edges.push_back(half * ((2.0 * k - static_cast<double>(n)) / n));
+  }
+  return edges;
+}
+
+/// The face table of the result (ADR 0057, Nachtrag PR 6).
+std::vector<FaceInfo> face_table(const compile::CompiledSystem& system, const Scene& scene) {
+  std::vector<FaceInfo> table;
+  table.reserve(scene.faces().size());
+  for (const Face& f : scene.faces()) {
+    const CompiledSurface& s = system.surfaces()[f.system_surface];
+    table.push_back(
+        {f.kind, f.system_surface, s.id.str(), system.elements()[f.element].name, f.segment});
+  }
+  return table;
+}
+
 /// Checks the detectors (ADR 0057, point 7; Nachtrag PR 4, b) and returns the empty fields.
 std::vector<DetectorField> prepare_detectors(const compile::CompiledSystem& system,
                                              const Scene& scene,
@@ -587,12 +610,15 @@ std::vector<DetectorField> prepare_detectors(const compile::CompiledSystem& syst
         report("nonseq.detector_shape", loc + "/shape",
                "an irradiance detector needs a plane surface without terms");
       }
+      f.kind = DetectorKind::Irradiance;
       f.rows = irr->ny;
       f.cols = irr->nx;
       if (rect != nullptr) {
         // A_pixel = (2 h_x / n_x)(2 h_y / n_y).
         f.cell_size = {(2.0 * rect->half_width_x.value / irr->nx) *
                        (2.0 * rect->half_width_y.value / irr->ny)};
+        f.row_edges = pixel_edges(rect->half_width_y.value, irr->ny);
+        f.col_edges = pixel_edges(rect->half_width_x.value, irr->nx);
       }
     } else {
       const auto& in = std::get<IntensityDetector>(detector);
@@ -604,8 +630,15 @@ std::vector<DetectorField> prepare_detectors(const compile::CompiledSystem& syst
         throw std::invalid_argument("nonseq::trace: detector with more than 2^24 cells");
       if (!in.pose.rotation().allFinite())
         throw std::invalid_argument("nonseq::trace: intensity detector pose not finite");
+      f.kind = DetectorKind::Intensity;
       f.rows = in.n_theta;
       f.cols = in.n_phi;
+      for (std::uint32_t k = 0; k <= in.n_theta; ++k) {
+        f.row_edges.push_back(in.max_angle * (static_cast<double>(k) / in.n_theta));
+      }
+      for (std::uint32_t k = 0; k <= in.n_phi; ++k) {
+        f.col_edges.push_back(2.0 * std::numbers::pi * (static_cast<double>(k) / in.n_phi));
+      }
       // Delta Omega = Delta phi (cos theta_1 - cos theta_2) (NBS TN 910-1, Eq. (A2-9)), as
       // 2 Delta phi sin((theta_2 - theta_1)/2) sin((theta_1 + theta_2)/2) against
       // cancellation (ADR 0057, point 7).
@@ -674,6 +707,8 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   const std::size_t wls = system.wavelengths_um().size();
   const std::size_t faces = scene.faces().size();
   NonseqResult result;
+  result.wavelengths_um = system.wavelengths_um();
+  result.faces = face_table(system, scene);
   result.detectors = prepare_detectors(system, scene, detectors, wls);
 
   // At most 2^62 start rays in total, so that the offsets cannot overflow.

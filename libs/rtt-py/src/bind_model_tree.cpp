@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "bindings.hpp"
+#include "rtt/io/result_names.hpp"
 #include "rtt/model/element.hpp"
 #include "rtt/model/nonsequential.hpp"
 #include "rtt/model/optimization.hpp"
@@ -27,6 +28,7 @@
 #include "rtt/model/surface.hpp"
 #include "rtt/model/system.hpp"
 #include "rtt/model/tolerance.hpp"
+#include "rtt/nonseq/trace.hpp"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -372,8 +374,9 @@ void bind_tolerances(nb::module_& m) {
 }
 
 /// Kind of a detector as the file key "kind" names it (ADR 0057, point 7); the model tells it by
-/// the class (IrradianceDetectorSpec or IntensityDetectorSpec).
-enum class DetectorKind : std::uint8_t { Irradiance, Intensity };
+/// the class (IrradianceDetectorSpec or IntensityDetectorSpec). The same enum is the kind of a
+/// detector field of NonseqResult (ADR 0057, Nachtrag PR 6).
+using nonseq::DetectorKind;
 
 /// The section "nonsequential" (schema 0.14, ADR 0057, point 9; #450, decisions 13, 14, 16).
 void bind_nonsequential(nb::module_& m) {
@@ -399,10 +402,12 @@ void bind_nonsequential(nb::module_& m) {
                                    "Interaction of the generated mantle of a body.")
       .value("FRESNEL", model::RimInteraction::Fresnel, "Fresnel (file \"fresnel\", the default).")
       .value("ABSORBER", model::RimInteraction::Absorber, "Absorbs (file \"absorber\").");
+  // Names from rtt/io/result_names.hpp, shared with the C++ result writer (ADR 0052).
   nb::enum_<DetectorKind>(m, "DetectorKind", "Kind of a detector (file key \"kind\").")
-      .value("IRRADIANCE", DetectorKind::Irradiance,
+      .value(io::result_name(DetectorKind::Irradiance).data(), DetectorKind::Irradiance,
              "IrradianceDetectorSpec (file \"irradiance\").")
-      .value("INTENSITY", DetectorKind::Intensity, "IntensityDetectorSpec (file \"intensity\").");
+      .value(io::result_name(DetectorKind::Intensity).data(), DetectorKind::Intensity,
+             "IntensityDetectorSpec (file \"intensity\").");
 
   read_only_class<model::SourceCircle>(
       m, "SourceCircle", "Emitting disc of a source (file type \"circular\"; read-only copy).")
@@ -507,14 +512,18 @@ void bind_model_tree(nb::module_& m) {
       .value("STOP", model::ElementKind::Stop, "exactly 1 surface, aperture stop")
       .value("DETECTOR", model::ElementKind::Detector, "exactly 1 surface");
 
+  // Names from rtt/io/result_names.hpp, shared with the C++ result writer (ADR 0052).
   nb::enum_<model::EventKind>(m, "EventKind", "What a ray does at the surface of an event.")
-      .value("REFRACT", model::EventKind::Refract, "refraction into the next medium")
-      .value("REFLECT", model::EventKind::Reflect, "reflection")
-      .value("TRANSMIT", model::EventKind::Transmit,
+      .value(io::result_name(model::EventKind::Refract).data(), model::EventKind::Refract,
+             "refraction into the next medium")
+      .value(io::result_name(model::EventKind::Reflect).data(), model::EventKind::Reflect,
+             "reflection")
+      .value(io::result_name(model::EventKind::Transmit).data(), model::EventKind::Transmit,
              "pass without refraction (thin element, detector)")
-      .value("ORDINARY", model::EventKind::Ordinary, "ordinary ray in a uniaxial crystal")
-      .value("EXTRAORDINARY", model::EventKind::Extraordinary,
-             "extraordinary ray in a uniaxial crystal");
+      .value(io::result_name(model::EventKind::Ordinary).data(), model::EventKind::Ordinary,
+             "ordinary ray in a uniaxial crystal")
+      .value(io::result_name(model::EventKind::Extraordinary).data(),
+             model::EventKind::Extraordinary, "extraordinary ray in a uniaxial crystal");
 
   nb::enum_<model::FieldType>(m, "FieldType", "Meaning of the field values x and y.")
       .value("ANGLE_DEG", model::FieldType::AngleDeg, "field angle in degree")

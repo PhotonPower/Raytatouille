@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 FORMAT = "raytatouille-result"
-SCHEMA_VERSION = "0.1.25"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
+SCHEMA_VERSION = "0.1.26"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
 # 0.1.3: status Evanescent, status arrays one entry longer (#127); 0.1.4: PathTransmission,
 # PathOplDifference, GhostRanking (#133); 0.1.5: RayBatch wave_x/y/z, mode_index (#134);
 # 0.1.6: RaytraceReport, SystemReport, DimensionReport (#177);
@@ -78,6 +78,7 @@ SCHEMA_VERSION = "0.1.25"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84)
 # 0.1.23: SurfaceLayout terms; ToleranceItem term (#316)
 # 0.1.24: FirstOrder folds, image_space (UnfoldedFrame) (#357)
 # 0.1.25: OperandValue constraint (#196)
+# 0.1.26: NonseqResult (#450)
 _VERSION = re.compile(r"0\.1\.[0-9]+")
 
 # Attributes per bound class (raytatouille._core), in output order. "name=method()" calls a
@@ -184,6 +185,17 @@ _FIELDS: dict[str, tuple[str, ...]] = {
     "IrradianceMap": ("nx", "ny", "values", "x_edges", "y_edges", "surface", "surface_id",
                       "pointer", "to_global", "events", "rays_counted", "weight_counted",
                       "outside_grid", "vignetted", "not_reached"),
+    # non-sequential trace (ADR 0057, point 10; Nachtrag PR 6, #450)
+    "NonseqFaces": ("kind", "surface", "surface_id", "element", "segment"),
+    "NonseqDetectorField": ("name", "kind", "value", "hits", "weights", "cell_size", "row_edges",
+                            "col_edges"),
+    "NonseqBalance": ("source", "detected", "absorbed", "volume", "escaped", "cut",
+                      "not_modelled", "passed"),
+    "NonseqRayPath": ("faces", "kinds", "orders", "rays", "power", "share"),
+    "NonseqPathEndpoint": ("end", "face", "power", "rays", "paths"),
+    "NonseqPathReport": ("source", "endpoints"),
+    "NonseqResult": ("sources", "wavelengths_um", "faces", "detectors", "balance", "paths",
+                     "rays", "events", "cancelled"),
     "GhostEntries": ("path", "surface_j", "surface_i", "power", "relative_power", "rms_radius",
                      "rays_arrived", "relative_irradiance", "focus_offset",
                      "paraxial_blur_radius", "losses"),
@@ -286,6 +298,7 @@ TYPES: tuple[str, ...] = (
     "LongitudinalColour", "LateralColour",
     "DistortionSweep", "DistortionPoint", "FieldCurvatureSweep", "FieldCurvaturePoint",
     "PathTransmission", "PathOplDifference", "Interferogram", "GhostRanking", "IrradianceMap",
+    "NonseqResult",
     "RaytraceReport", "SystemReport", "DimensionReport",
     "OptimResult", "MeritEvaluation", "ToleranceItems", "ToleranceSensitivity",
     "MonteCarloResult",

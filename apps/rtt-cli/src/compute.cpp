@@ -1,7 +1,7 @@
-// rtt trace, rtt analyze and rtt optimize (ADR 0052, points 2 to 6): load, validate and compile
-// the system, run one computation with the options of the Python API under a RunControl (Ctrl-C,
-// --progress), write the result in the format raytatouille-result (rtt::io::to_result_json, byte
-// for byte as to_json in Python) or as CSV.
+// rtt trace, rtt analyze, rtt optimize (ADR 0052, points 2 to 6) and rtt nonseq (ADR 0057): load,
+// validate and compile the system, run one computation with the options of the Python API under a
+// RunControl (Ctrl-C, --progress), write the result in the format raytatouille-result
+// (rtt::io::to_result_json, byte for byte as to_json in Python) or as CSV.
 
 #include "compute.hpp"
 
@@ -46,6 +46,8 @@
 #include "rtt/math/zernike.hpp"
 #include "rtt/model/parameters.hpp"
 #include "rtt/model/validate.hpp"
+#include "rtt/nonseq/scene.hpp"
+#include "rtt/nonseq/setup.hpp"
 #include "rtt/optim/merit.hpp"
 #include "rtt/optim/optimize.hpp"
 #include "rtt/paraxial/paraxial.hpp"
@@ -829,6 +831,57 @@ int optimize_command(const std::vector<std::string>& args,
   return kOk;
 }
 
+/// The options of rtt nonseq (#450, decision 20): the common options without --path and
+/// --format; everything else is in the section "nonsequential" of the file.
+const std::vector<OptionSpec>& nonseq_options() {
+  static const std::vector<OptionSpec> specs = [] {
+    std::vector<OptionSpec> v;
+    for (const OptionSpec& s : common_options()) {
+      if (s.name != "--path" && s.name != "--format") v.push_back(s);
+    }
+    return v;
+  }();
+  return specs;
+}
+
+int nonseq_command(const std::vector<std::string>& args,
+                   std::ostream& out,
+                   std::ostream& err,
+                   const trace::CancelToken& cancel) {
+  const Arguments a = parse(args, 1, nonseq_options());
+  if (a.flag("--help")) {
+    out << "usage: rtt nonseq <system.rtt.json> [options]\n"
+        << "Non-sequential trace of the section \"nonsequential\" (rt.nonseq.trace, ADR 0057).\n"
+        << "Output: NonseqResult (JSON).\n\noptions:\n";
+    for (const OptionSpec& s : nonseq_options()) {
+      std::string left = "  " + std::string(s.name == "--output" ? "-o, --output" : s.name);
+      if (!s.value.empty()) left += " <" + std::string(s.value) + ">";
+      out << left << std::string(left.size() < 34 ? 34 - left.size() : 1, ' ') << s.help << "\n";
+    }
+    return kOk;
+  }
+  if (a.operands.size() != 1) throw UsageError("rtt nonseq needs one system file");
+  Prepared p;
+  prepare(p, a.operands[0], a, err);
+  if (!p.system.nonsequential) {
+    err << p.file << ": error the system has no section \"nonsequential\"\n";
+    throw Failed("nonseq");
+  }
+  std::string text;
+  in_arena(a, [&] {
+    const trace::RunControl control = control_of(a, cancel, err);
+    try {
+      text = io::to_result_json(nonseq::trace(*p.compiled, *p.system.nonsequential, control));
+    } catch (const nonseq::SceneError& e) {
+      print(err, p.file, e.diagnostics());
+      throw Failed("scene");
+    }
+  });
+  if (cancel.cancelled()) return kCancelled;  // nothing written (ADR 0052, point 6)
+  emit(text, a.value("--output"), out);
+  return kOk;
+}
+
 /// True for an option without a value (a flag) of any command, for the file name in messages.
 bool is_flag(std::string_view name) {
   if (name == "-h") return true;
@@ -861,6 +914,7 @@ int run_compute(const std::vector<std::string>& args,
   try {
     if (args[0] == "trace") return trace_command(args, out, err, cancel);
     if (args[0] == "optimize") return optimize_command(args, out, err, cancel);
+    if (args[0] == "nonseq") return nonseq_command(args, out, err, cancel);
     return analyze_command(args, out, err, cancel);
   } catch (const UsageError& e) {
     err << "rtt " << args[0] << ": " << e.what() << " (see rtt " << args[0] << " --help)\n";

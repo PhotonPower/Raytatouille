@@ -1,6 +1,7 @@
 #pragma once
 
-// rtt trace and rtt analyze (ADR 0052, points 2 to 5), part of rtt::cli::run.
+// rtt trace, rtt analyze, rtt optimize and rtt nonseq (ADR 0052, points 2 to 5; ADR 0057),
+// part of rtt::cli::run.
 
 #include <ostream>
 #include <string>
@@ -10,8 +11,9 @@
 
 namespace rtt::cli {
 
-/// rtt trace ..., rtt analyze <kind> ... or rtt optimize ... with the arguments including the
-/// command; `cancel` stops the computation (exit 130). The exit code of ADR 0052, point 4.
+/// rtt trace ..., rtt analyze <kind> ..., rtt optimize ... or rtt nonseq ... with the arguments
+/// including the command; `cancel` stops the computation (exit 130). The exit code of ADR 0052,
+/// point 4.
 [[nodiscard]] int run_compute(const std::vector<std::string>& args,
                               std::ostream& out,
                               std::ostream& err,

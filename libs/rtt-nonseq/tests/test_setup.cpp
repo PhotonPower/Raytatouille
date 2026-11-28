@@ -393,3 +393,125 @@ TEST_CASE("m9/plate_full and m9/light_guide give their reference values", "[nons
     CHECK(r.events > 3 * 400);  // guard: reflections at the mantle
   }
 }
+
+TEST_CASE("the result names sources, detectors and faces and gives the cell edges",
+          "[nonseq][setup]") {
+  // ADR 0057, Nachtrag PR 6 (decisions 18 and 20 on #450): the face table follows
+  // Scene::faces(), a mantle names the first surface of its segment; the edges of an irradiance
+  // field are h (2 k - n) / n in mm, those of an intensity field theta_max (k / n_theta) and
+  // 2 pi (k / n_phi) in rad.
+  {
+    const System sys = load("m9/light_guide.rtt.json");
+    const CompiledSystem system = compiled(sys);
+    const rtt::model::Nonsequential n = sys.nonsequential.value_or(rtt::model::Nonsequential{});
+    const NonseqResult r = rtt::nonseq::trace(system, n);
+    CHECK(r.sources == std::vector<std::string>{"point"});
+    CHECK(r.wavelengths_um == system.wavelengths_um());
+    const Scene scene = Scene::build(system, scene_options(system, n));
+    REQUIRE(r.faces.size() == scene.faces().size());
+    bool mantle = false;
+    for (std::size_t f = 0; f < r.faces.size(); ++f) {
+      const Face& face = scene.faces()[f];
+      const FaceInfo& info = r.faces[f];
+      CHECK(info.kind == face.kind);
+      CHECK(info.surface == face.system_surface);
+      CHECK(info.surface_id == system.surfaces()[face.system_surface].id.str());
+      CHECK(info.element == system.elements()[face.element].name);
+      CHECK(info.segment == face.segment);
+      if (info.kind == FaceKind::Mantle) {
+        mantle = true;
+        CHECK(info.surface_id == "R.S1");
+        CHECK(info.element == "R");
+      }
+    }
+    CHECK(mantle);
+    REQUIRE(r.detectors.size() == 1);
+    const DetectorField& d = r.detectors[0];
+    CHECK(d.name == "end");
+    CHECK(d.kind == DetectorKind::Irradiance);
+    CHECK(d.row_edges == std::vector<double>{-2.00001, 2.00001});
+    CHECK(d.col_edges == std::vector<double>{-2.00001, 2.00001});
+  }
+  {
+    const System sys = load("m9/point_intensity.rtt.json");
+    rtt::model::Nonsequential n = sys.nonsequential.value_or(rtt::model::Nonsequential{});
+    n.sources[0].rays = 100;
+    const CompiledSystem system = compiled(sys);
+    const NonseqResult r = rtt::nonseq::trace(system, n);
+    REQUIRE(r.detectors.size() == 1);
+    const DetectorField& d = r.detectors[0];
+    CHECK(d.name == "far");
+    CHECK(d.kind == DetectorKind::Intensity);
+    const double theta_max = rtt::math::deg_to_rad(60.0);
+    REQUIRE(d.row_edges.size() == 11);
+    REQUIRE(d.col_edges.size() == 9);
+    for (std::size_t k = 0; k <= 10; ++k) CHECK(d.row_edges[k] == theta_max * (k / 10.0));
+    for (std::size_t k = 0; k <= 8; ++k) CHECK(d.col_edges[k] == 2.0 * kPi * (k / 8.0));
+    CHECK(d.row_edges.back() == theta_max);
+    CHECK(d.col_edges.back() == 2.0 * kPi);
+  }
+  // A detector passed to trace() directly has no name.
+  {
+    const CompiledSystem system = compiled(stop_and_detector());
+    const Scene scene = Scene::build(system);
+    Source source;
+    source.power = 1.0;
+    source.rays = 4;
+    const std::vector<Source> sources{source};
+    const std::vector<Detector> detectors{
+        IrradianceDetector{face_of(scene, FaceKind::Detector), 4, 2}};
+    const NonseqResult r = rtt::nonseq::trace(system, scene, sources, detectors);
+    CHECK(r.sources.empty());
+    CHECK(r.detectors[0].name.empty());
+    CHECK(r.detectors[0].row_edges == std::vector<double>{-10.0, 0.0, 10.0});
+    CHECK(r.detectors[0].col_edges == std::vector<double>{-10.0, -5.0, 0.0, 5.0, 10.0});
+  }
+}
+
+TEST_CASE("the edges of an irradiance field end exactly at the aperture and bound its cells",
+          "[nonseq][setup]") {
+  // Ends exactly -h and h, also where -h + 2 h n / n would miss h by an ulp (h and n from the
+  // review of PR 6); every recorded hit lies between the edges of the cell that counted it.
+  System s = stop_and_detector();
+  const double h = 55.29042903353358;
+  REQUIRE(-h + 2.0 * h * 2832 / 2832 != h);  // the case the old formula got wrong
+  std::get<Element>(s.root.children[1].value).surfaces[0].aperture = RectangularAperture{h, h};
+  const CompiledSystem system = compiled(s);
+  const Scene scene = Scene::build(system);
+  Source source;
+  source.emitter = PointEmitter{rtt::math::deg_to_rad(60.0)};
+  source.power = 1.0;
+  source.rays = 2000;
+  TraceOptions options;
+  options.record_hits = true;
+  const std::uint32_t det = face_of(scene, FaceKind::Detector);
+  const std::vector<Detector> big{IrradianceDetector{det, 2832, 3}};
+  const NonseqResult wide =
+      rtt::nonseq::trace(system, scene, std::vector<Source>{source}, big, options);
+  REQUIRE(wide.detectors[0].col_edges.size() == 2833);
+  CHECK(wide.detectors[0].col_edges.front() == -h);
+  CHECK(wide.detectors[0].col_edges.back() == h);
+  CHECK(wide.detectors[0].row_edges.front() == -h);
+  CHECK(wide.detectors[0].row_edges.back() == h);
+
+  const std::vector<Detector> small{IrradianceDetector{det, 7, 5}};
+  const NonseqResult r =
+      rtt::nonseq::trace(system, scene, std::vector<Source>{source}, small, options);
+  const DetectorField& f = r.detectors[0];
+  REQUIRE(r.hits.size() > 1000);  // guard: the cone (60 deg: r = 34.6 mm at z = 20) on it
+  std::vector<std::uint64_t> counted(f.hits.size(), 0);
+  for (const DetectorHit& hit : r.hits) {
+    // The detector frame is the global frame shifted to z = 20: local x, y = global x, y.
+    std::size_t col = 0;
+    while (col + 1 < f.cols && hit.point.x() >= f.col_edges[col + 1]) ++col;
+    std::size_t row = 0;
+    while (row + 1 < f.rows && hit.point.y() >= f.row_edges[row + 1]) ++row;
+    CHECK(hit.point.x() >= f.col_edges[col]);
+    CHECK(hit.point.x() <= f.col_edges[col + 1]);
+    ++counted[(row * f.cols) + col];
+  }
+  CHECK(counted == f.hits);
+  std::size_t filled = 0;
+  for (const std::uint64_t n : f.hits) filled += n > 0 ? 1 : 0;
+  CHECK(filled > 4);  // guard: the hits spread over several cells
+}

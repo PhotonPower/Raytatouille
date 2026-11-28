@@ -10,6 +10,9 @@
 #include <string_view>
 
 #include "rtt/diagnostics/codes.hpp"
+#include "rtt/model/path.hpp"
+#include "rtt/nonseq/scene.hpp"
+#include "rtt/nonseq/trace.hpp"
 #include "rtt/optim/levenberg_marquardt.hpp"
 #include "rtt/trace/ray_batch.hpp"
 
@@ -65,6 +68,74 @@ namespace rtt::io {
       return "EVENT_IMPOSSIBLE";
     case trace::RayStatus::Evanescent:
       return "EVANESCENT";
+  }
+  return "?";
+}
+
+/// Name of an event kind (Python: raytatouille.EventKind); in the ray path report of
+/// NonseqResult (ADR 0057, Nachtrag PR 6).
+[[nodiscard]] constexpr std::string_view result_name(model::EventKind k) noexcept {
+  switch (k) {
+    case model::EventKind::Refract:
+      return "REFRACT";
+    case model::EventKind::Reflect:
+      return "REFLECT";
+    case model::EventKind::Transmit:
+      return "TRANSMIT";
+    case model::EventKind::Ordinary:
+      return "ORDINARY";
+    case model::EventKind::Extraordinary:
+      return "EXTRAORDINARY";
+  }
+  return "?";
+}
+
+/// Name of the kind of a face of the non-sequential scene (Python: raytatouille.FaceKind).
+[[nodiscard]] constexpr std::string_view result_name(nonseq::FaceKind k) noexcept {
+  switch (k) {
+    case nonseq::FaceKind::Body:
+      return "BODY";
+    case nonseq::FaceKind::Mantle:
+      return "MANTLE";
+    case nonseq::FaceKind::Shoulder:
+      return "SHOULDER";
+    case nonseq::FaceKind::Thin:
+      return "THIN";
+    case nonseq::FaceKind::Mirror:
+      return "MIRROR";
+    case nonseq::FaceKind::Stop:
+      return "STOP";
+    case nonseq::FaceKind::Detector:
+      return "DETECTOR";
+  }
+  return "?";
+}
+
+/// Name of the end of a ray path (Python: raytatouille.PathEnd).
+[[nodiscard]] constexpr std::string_view result_name(nonseq::PathEnd e) noexcept {
+  switch (e) {
+    case nonseq::PathEnd::Detected:
+      return "DETECTED";
+    case nonseq::PathEnd::Absorbed:
+      return "ABSORBED";
+    case nonseq::PathEnd::Escaped:
+      return "ESCAPED";
+    case nonseq::PathEnd::Cut:
+      return "CUT";
+    case nonseq::PathEnd::NotModelled:
+      return "NOT_MODELLED";
+  }
+  return "?";
+}
+
+/// Name of the kind of a detector (Python: raytatouille.DetectorKind, also the kind of the
+/// detector classes of the model).
+[[nodiscard]] constexpr std::string_view result_name(nonseq::DetectorKind k) noexcept {
+  switch (k) {
+    case nonseq::DetectorKind::Irradiance:
+      return "IRRADIANCE";
+    case nonseq::DetectorKind::Intensity:
+      return "INTENSITY";
   }
   return "?";
 }

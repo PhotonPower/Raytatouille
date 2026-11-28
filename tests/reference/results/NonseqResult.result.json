@@ -1,0 +1,646 @@
+{
+ "format": "raytatouille-result",
+ "schema_version": "0.1.26",
+ "type": "NonseqResult",
+ "data": {
+  "sources": [
+   "point"
+  ],
+  "wavelengths_um": {
+   "dtype": "float64",
+   "shape": [
+    1
+   ],
+   "values": [
+    0.5876
+   ]
+  },
+  "faces": {
+   "kind": [
+    "BODY",
+    "BODY",
+    "MANTLE",
+    "DETECTOR"
+   ],
+   "surface": {
+    "dtype": "uint32",
+    "shape": [
+     4
+    ],
+    "values": [
+     0,
+     1,
+     0,
+     2
+    ]
+   },
+   "surface_id": [
+    "R.S1",
+    "R.S2",
+    "R.S1",
+    "IMG"
+   ],
+   "element": [
+    "R",
+    "R",
+    "R",
+    "image"
+   ],
+   "segment": {
+    "dtype": "uint32",
+    "shape": [
+     4
+    ],
+    "values": [
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  "detectors": [
+   {
+    "name": "end",
+    "kind": "IRRADIANCE",
+    "value": {
+     "dtype": "float64",
+     "shape": [
+      1,
+      1,
+      1
+     ],
+     "values": [
+      0.06249937500468764
+     ]
+    },
+    "hits": {
+     "dtype": "uint64",
+     "shape": [
+      1,
+      1,
+      1
+     ],
+     "values": [
+      400
+     ]
+    },
+    "weights": {
+     "dtype": "float64",
+     "shape": [
+      1,
+      1,
+      1
+     ],
+     "values": [
+      400.00000000000017
+     ]
+    },
+    "cell_size": {
+     "dtype": "float64",
+     "shape": [
+      1
+     ],
+     "values": [
+      16.0001600004
+     ]
+    },
+    "row_edges": {
+     "dtype": "float64",
+     "shape": [
+      2
+     ],
+     "values": [
+      -2.00001,
+      2.00001
+     ]
+    },
+    "col_edges": {
+     "dtype": "float64",
+     "shape": [
+      2
+     ],
+     "values": [
+      -2.00001,
+      2.00001
+     ]
+    }
+   }
+  ],
+  "balance": {
+   "source": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1
+    ],
+    "values": [
+     0.9999999999999897
+    ]
+   },
+   "detected": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1,
+     4
+    ],
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     1.0000000000000029
+    ]
+   },
+   "absorbed": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1,
+     4
+    ],
+    "values": [
+     -6.022959908591481e-17,
+     -2.5479618415147293e-16,
+     -1.5915047058001671e-15,
+     0.0
+    ]
+   },
+   "volume": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1
+    ],
+    "values": [
+     0.0
+    ]
+   },
+   "escaped": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1
+    ],
+    "values": [
+     0.0
+    ]
+   },
+   "cut": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1
+    ],
+    "values": [
+     2.3061724095390636e-31
+    ]
+   },
+   "not_modelled": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1
+    ],
+    "values": [
+     0.0
+    ]
+   },
+   "passed": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1,
+     4
+    ],
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "paths": [
+   {
+    "source": 0.9999999999999897,
+    "endpoints": [
+     {
+      "end": "DETECTED",
+      "face": 3,
+      "power": 1.0000000000000018,
+      "rays": 400,
+      "paths": [
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          9
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          9
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 80,
+        "power": 0.20000000000000034,
+        "share": 0.2000000000000024
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          11
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          11
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 60,
+        "power": 0.15000000000000055,
+        "share": 0.1500000000000021
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          10
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          10
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 60,
+        "power": 0.1500000000000004,
+        "share": 0.15000000000000197
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          7
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          7
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 60,
+        "power": 0.15000000000000024,
+        "share": 0.1500000000000018
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          8
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          8
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 40,
+        "power": 0.10000000000000013,
+        "share": 0.10000000000000116
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          6
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          6
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 40,
+        "power": 0.10000000000000005,
+        "share": 0.10000000000000107
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          3
+         ],
+         "values": [
+          0,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          3
+         ],
+         "values": [
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 20,
+        "power": 0.05000000000000003,
+        "share": 0.050000000000000544
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          5
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          5
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 20,
+        "power": 0.05000000000000003,
+        "share": 0.050000000000000544
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          4
+         ],
+         "values": [
+          0,
+          2,
+          2,
+          1
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          4
+         ],
+         "values": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "rays": 20,
+        "power": 0.050000000000000024,
+        "share": 0.05000000000000054
+       }
+      ]
+     },
+     {
+      "end": "CUT",
+      "face": null,
+      "power": 2.3061724095390614e-31,
+      "rays": 800,
+      "paths": []
+     }
+    ]
+   }
+  ],
+  "rays": 400,
+  "events": 3200,
+  "cancelled": false
+ }
+}

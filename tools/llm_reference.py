@@ -34,6 +34,7 @@ SECTIONS: list[tuple[str, str, str]] = [
     ("rt.polar", "polar", ""),
     ("rt.optim", "optim", ""),
     ("rt.tolerance", "tolerance", ""),
+    ("rt.nonseq", "nonseq", ""),
     ("rt.layout", "layout", ""),
     ("rt.design", "design", ""),
     ("rt.reports", "reports", ""),
