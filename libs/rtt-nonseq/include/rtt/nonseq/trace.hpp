@@ -210,6 +210,11 @@ struct NonseqResult {
 /// build (ADR 0057, point 5; rule 7).
 inline constexpr std::size_t kNonseqBlockSize = 4096;
 
+/// Largest number of cells of one detector per wavelength (n_x n_y or n_theta n_phi), 2^24
+/// (e.g. 4096 x 4096 pixels); the same limit as model::kMaxDetectorCells (ADR 0057, Nachtrag
+/// PR 5, i), so that the size of a field never overflows.
+inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
+
 /// Traces the start rays of `sources` through `scene` and counts them on `detectors`
 /// (ADR 0057, points 4-8).
 ///
@@ -246,8 +251,8 @@ inline constexpr std::size_t kNonseqBlockSize = 4096;
 ///         nonseq.detector_shape (not a plane) for an irradiance detector
 /// @throws std::invalid_argument for more than 65535 sources, a source that check_source()
 ///         rejects, an irradiance detector on a face that is no Detector, a detector with 0
-///         cells or an intensity max_angle outside (0, pi], max_depth 0, min_relative_power < 0
-///         or not finite, or report_min_share outside [0, 1]
+///         cells or more than kMaxDetectorCells cells or an intensity max_angle outside (0, pi],
+///         max_depth 0, min_relative_power < 0 or not finite, or report_min_share outside [0, 1]
 /// @throws whatever the progress callback throws (RunMonitor)
 [[nodiscard]] NonseqResult trace(const compile::CompiledSystem& system,
                                  const Scene& scene,

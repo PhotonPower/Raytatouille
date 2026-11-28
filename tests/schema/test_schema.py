@@ -892,3 +892,65 @@ def test_0_13_constraint_in_the_compensator_merit_is_accepted():
     doc["tolerances"] = {"compensator_merit": {"operands": [
         {"type": "efl", "path": "main", "target": 100.0, "constraint": "equal"}]}}
     VALIDATOR.validate(doc)
+
+
+M9 = ROOT / "tests" / "reference" / "m9"
+
+
+def test_0_14_nonsequential_is_accepted():
+    # ADR 0057, point 9: every kind of source and detector, bodies and stops
+    doc = load(M9 / "plate_full.rtt.json")
+    doc["nonsequential"]["sources"] += [
+        {"name": "P", "kind": "point", "pose": {"position": [0, 0, -5]}, "relative_to": "/root",
+         "max_angle_deg": 30, "power": 1, "rays": 10, "wavelengths": [0]},
+        {"name": "L", "kind": "lambert",
+         "shape": {"type": "rectangular", "half_width_x": 1, "half_width_y": 2},
+         "max_angle_deg": 60, "power": 1, "rays": 10, "sampling": "random"},
+    ]
+    doc["nonsequential"]["detectors"] += [
+        {"name": "far", "kind": "intensity", "pose": {"rotation_deg": [10, 0, 0]},
+         "relative_to": "/root/children/0", "theta_max_deg": 90, "bins": [9, 36]},
+    ]
+    doc["nonsequential"]["detectors"][0].update(pixels=[10, 20], transparent=True)
+    doc["nonsequential"].update(seed=3, max_depth=10, report_min_share=0.01,
+                                bodies=[{"element": "P", "rim": "absorber"}],
+                                stops=[{"element": "P", "screen_scale": 3}])
+    VALIDATOR.validate(doc)
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda n: n.update(splitting="russian"),
+    lambda n: n.update(seed=-1),
+    lambda n: n.update(max_depth=4294967296),
+    lambda n: n.update(extra=1),
+    lambda n: n["sources"][0].update(kind="laser"),
+    lambda n: n["sources"][0].update(max_angle_deg=10),     # collimated has no angle
+    lambda n: n["sources"][0].pop("shape"),                  # collimated needs a shape
+    lambda n: n["sources"][0].pop("power"),
+    lambda n: n["sources"][0].update(rays=1.5),
+    lambda n: n["sources"][0].update(sampling="sobol"),
+    lambda n: n["sources"][0].update(wavelengths=[65536]),
+    lambda n: n["sources"][0].update(shape={"circle": {"radius": 1}}),  # aperture form only
+    lambda n: n["sources"][0].update(shape={"type": "circular"}),
+    lambda n: n["sources"][0].update(kind="point"),          # a point source has no shape
+    lambda n: n["detectors"][0].update(pixels=[1, 2, 3]),
+    lambda n: n["detectors"][0].pop("surface"),
+    lambda n: n["detectors"][0].update(bins=[1, 1]),          # irradiance has pixels
+    lambda n: n["detectors"][0].update(kind="radiance"),
+    lambda n: n.update(bodies=[{"element": "P", "rim": "black"}]),
+    lambda n: n.update(stops=[{"screen_scale": 3}]),
+], ids=["splitting", "seed", "max_depth", "extra", "kind", "angle_collimated", "no_shape",
+        "no_power", "rays", "sampling", "wavelength", "shape_form", "shape_keys", "point_shape",
+        "pixels", "no_surface", "bins", "detector_kind", "rim", "stop_element"])
+def test_0_14_nonsequential_errors_are_rejected(mutate):
+    doc = load(M9 / "plate_full.rtt.json")
+    mutate(doc["nonsequential"])
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)
+
+
+def test_0_14_needs_the_current_version():
+    doc = load(M9 / "plate_full.rtt.json")
+    doc["schema_version"] = "0.13.0"
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)

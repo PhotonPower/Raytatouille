@@ -342,6 +342,14 @@ class SceneBuilder {
   }
 
  private:
+  /// Screen scale of the Stop element `e` (SceneOptions::stop_screens, else screen_scale).
+  [[nodiscard]] double screen_scale(std::uint32_t e) const {
+    for (const StopScreen& st : options_.stop_screens) {
+      if (st.element == e) return st.screen_scale;
+    }
+    return options_.screen_scale;
+  }
+
   void check_options() const {
     if (!(std::isfinite(options_.screen_scale) && options_.screen_scale > 1.0)) {
       throw std::invalid_argument("nonseq: screen_scale must be finite and > 1");
@@ -356,6 +364,20 @@ class SceneBuilder {
     for (const std::uint32_t e : options_.transparent_detectors) {
       if (e >= els.size() || els[e].kind != ElementKind::Detector) {
         throw std::invalid_argument("nonseq: transparent_detectors names no detector");
+      }
+    }
+    for (std::size_t i = 0; i < options_.stop_screens.size(); ++i) {
+      const StopScreen& st = options_.stop_screens[i];
+      if (st.element >= els.size() || els[st.element].kind != ElementKind::Stop) {
+        throw std::invalid_argument("nonseq: stop_screens names no stop");
+      }
+      if (!(std::isfinite(st.screen_scale) && st.screen_scale > 1.0)) {
+        throw std::invalid_argument("nonseq: a stop screen_scale must be finite and > 1");
+      }
+      for (std::size_t k = 0; k < i; ++k) {
+        if (options_.stop_screens[k].element == st.element) {
+          throw std::invalid_argument("nonseq: stop_screens names a stop twice");
+        }
       }
     }
   }
@@ -777,7 +799,7 @@ class SceneBuilder {
         if (!aperture) continue;  // open everywhere (ADR 0057, Nachtrag PR 2, c)
         face.surface = copy_surface(si);
         CompiledSurface screen = sys(si);
-        screen.aperture = scaled(*aperture, options_.screen_scale);
+        screen.aperture = scaled(*aperture, screen_scale(e));
         screen.obscurations.clear();
         const Aabb box = surface_box(screen);
         scene_.surfaces_.push_back(std::move(screen));

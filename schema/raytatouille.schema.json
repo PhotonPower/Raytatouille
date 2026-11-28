@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/PhotonPower/Raytatouille/schema/raytatouille.schema.json",
-  "title": "Raytatouille system file (.rtt.json), schema 0.12",
-  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.11); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
+  "title": "Raytatouille system file (.rtt.json), schema 0.14",
+  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.13); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "units", "wavelengths", "aperture", "fields", "root", "paths"],
   "properties": {
-    "schema_version": {"type": "string", "pattern": "^0\\.13\\.[0-9]+$"},
+    "schema_version": {"type": "string", "pattern": "^0\\.14\\.[0-9]+$"},
     "name": {"type": "string"},
     "units": {
       "type": "object",
@@ -147,9 +147,139 @@
           }
         }
       }
+    },
+    "nonsequential": {
+      "description": "Sources, detectors and options of the non-sequential tracer (schema 0.14, ADR 0057, point 9); every key optional, omitted without the section. Sequential paths and analyses ignore it. Names, surface and element references, relative_to, wavelength indices and all ranges (seed <= 2^53 - 1, max_depth > 0, min_relative_power >= 0, report_min_share in [0, 1], angles, power, 1 <= rays <= 2^40, pixels and bins > 0, screen_scale > 1) are checked by validate (nonsequential.*), not here.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "splitting": {"enum": ["monte_carlo", "full"]},
+        "seed": {"$ref": "#/$defs/uint64"},
+        "max_depth": {"$ref": "#/$defs/uint32"},
+        "min_relative_power": {"type": "number"},
+        "report_min_share": {"type": "number"},
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/nonseq_source"}},
+        "detectors": {"type": "array", "items": {"$ref": "#/$defs/nonseq_detector"}},
+        "bodies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["element"],
+            "properties": {"element": {"type": "string"}, "rim": {"enum": ["fresnel", "absorber"]}}
+          }
+        },
+        "stops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["element"],
+            "properties": {"element": {"type": "string"}, "screen_scale": {"type": "number"}}
+          }
+        }
+      }
     }
   },
   "$defs": {
+    "uint32": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "uint32_pair": {"type": "array", "items": {"$ref": "#/$defs/uint32"}, "minItems": 2, "maxItems": 2},
+    "source_shape": {
+      "description": "Shape of an extended source in its plane z = 0, written like an aperture (decision 13 on #450), mm.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "radius"],
+          "properties": {"type": {"const": "circular"}, "radius": {"type": "number"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "half_width_x", "half_width_y"],
+          "properties": {
+            "type": {"const": "rectangular"},
+            "half_width_x": {"type": "number"},
+            "half_width_y": {"type": "number"}
+          }
+        }
+      ]
+    },
+    "nonseq_source": {
+      "description": "A source (ADR 0057, point 6): kind point (cone of max_angle_deg, default 180), collimated (along local +z over shape) or lambert (over shape, cosine-weighted up to max_angle_deg, default 90). The pose holds plain numbers only (decision 14 on #450) and is relative to the global frame of the node at the JSON pointer relative_to, or global. power in W, rays per wavelength, wavelengths as indices (empty or missing: all).",
+      "type": "object",
+      "required": ["name", "kind", "power", "rays"],
+      "properties": {
+        "name": {"type": "string"},
+        "kind": {"enum": ["point", "collimated", "lambert"]},
+        "pose": {"$ref": "#/$defs/pose"},
+        "relative_to": {"type": "string"},
+        "shape": {"$ref": "#/$defs/source_shape"},
+        "max_angle_deg": {"type": "number"},
+        "power": {"type": "number"},
+        "rays": {"$ref": "#/$defs/uint64"},
+        "sampling": {"enum": ["random", "grid"]},
+        "wavelengths": {"type": "array", "items": {"$ref": "#/$defs/index"}}
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {"const": "point"},
+            "name": true, "pose": true, "relative_to": true, "max_angle_deg": true, "power": true,
+            "rays": true, "sampling": true, "wavelengths": true
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": ["shape"],
+          "properties": {
+            "kind": {"const": "collimated"},
+            "name": true, "pose": true, "relative_to": true, "shape": true, "power": true,
+            "rays": true, "sampling": true, "wavelengths": true
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": ["shape"],
+          "properties": {
+            "kind": {"const": "lambert"},
+            "name": true, "pose": true, "relative_to": true, "shape": true, "max_angle_deg": true,
+            "power": true, "rays": true, "sampling": true, "wavelengths": true
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "nonseq_detector": {
+      "description": "A detector (ADR 0057, point 7): irradiance on the surface of a detector element with a rectangular aperture (pixels [n_x, n_y], default [1, 1]; transparent counts and lets the ray pass), or polar intensity in the far field (theta_max_deg default 90, bins [n_theta, n_phi], default [1, 1]; pose and relative_to as for sources, only the rotation counts).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "kind", "surface"],
+          "properties": {
+            "name": {"type": "string"},
+            "kind": {"const": "irradiance"},
+            "surface": {"type": "string"},
+            "pixels": {"$ref": "#/$defs/uint32_pair"},
+            "transparent": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "kind"],
+          "properties": {
+            "name": {"type": "string"},
+            "kind": {"const": "intensity"},
+            "pose": {"$ref": "#/$defs/pose"},
+            "relative_to": {"type": "string"},
+            "theta_max_deg": {"type": "number"},
+            "bins": {"$ref": "#/$defs/uint32_pair"}
+          }
+        }
+      ]
+    },
     "surface_reference": {
       "description": "A reference to a surface by its SurfaceId (ADR 0038, point 1); also used by aperture.stop (ADR 0039).",
       "type": "object",

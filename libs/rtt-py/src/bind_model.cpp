@@ -160,6 +160,10 @@ void bind_model(nb::module_& m) {
           "tolerances", [](const model::System& s) { return s.tolerances; },
           "The tolerance set (copy, ADR 0035): class, overrides, items, compensators, "
           "criteria; empty without one.")
+      .def_prop_ro(
+          "nonsequential", [](const model::System& s) { return s.nonsequential; },
+          "Sources, detectors and options of the non-sequential tracer (copy, schema 0.14, "
+          "ADR 0057, point 9); None without the section.")
       // Pickling (#336), e.g. for multiprocessing: the canonical file form, which reads back to
       // an equal System (the round trip of rtt-io, test_roundtrip.cpp).
       .def(

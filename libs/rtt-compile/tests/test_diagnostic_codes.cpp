@@ -4,6 +4,7 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -150,6 +151,22 @@ rtt::model::SpotRmsOperand spot_rms(const std::string& path) {
   rtt::model::SpotRmsOperand o;
   o.path = path;
   return o;
+}
+
+/// A valid section "nonsequential" on the singlet (ADR 0057, point 9): a point source "S" with
+/// 1000 rays and an irradiance detector "D" on IMG; the cases break one rule each.
+rtt::model::Nonsequential& nonseq(System& s) {
+  rtt::model::NonseqSource src;
+  src.name = "S";
+  src.power = 1.0;
+  src.rays = 1000;
+  rtt::model::IrradianceDetectorSpec det;
+  det.name = "D";
+  det.surface = SurfaceId("IMG");
+  s.nonsequential = rtt::model::Nonsequential{};
+  s.nonsequential->sources = {src};
+  s.nonsequential->detectors = {det};
+  return *s.nonsequential;
 }
 
 /// Ray operand y on path "main" at `surface`, field 0, chief ray (ADR 0030).
@@ -935,6 +952,83 @@ std::vector<Case> cases() {
        }},
       {"tolerances.monte_carlo_invalid", "/tolerances/monte_carlo/trials",
        [](System& s) { s.tolerances.monte_carlo = rtt::model::MonteCarloDefaults{1, 0}; }},
+      // validate: the section "nonsequential" (ADR 0057, point 9)
+      {"nonsequential.option_invalid", "/nonsequential/max_depth",
+       [](System& s) { nonseq(s).max_depth = 0; }},
+      {"nonsequential.name_empty", "/nonsequential/sources/0/name",
+       [](System& s) { nonseq(s).sources[0].name.clear(); }},
+      {"nonsequential.name_duplicate", "/nonsequential/detectors/1/name",
+       [](System& s) {
+         auto& n = nonseq(s);
+         n.detectors.push_back(n.detectors[0]);
+       }},
+      {"nonsequential.angle_invalid", "/nonsequential/sources/0/max_angle_deg",
+       [](System& s) {
+         auto& src = nonseq(s).sources[0];
+         src.kind = rtt::model::SourceKind::Lambert;
+         src.shape = rtt::model::SourceCircle{1.0};
+         src.max_angle_deg = 91.0;
+       }},
+      {"nonsequential.shape_invalid", "/nonsequential/sources/0/shape/half_width_y",
+       [](System& s) {
+         auto& src = nonseq(s).sources[0];
+         src.kind = rtt::model::SourceKind::Collimated;
+         src.shape = rtt::model::SourceRectangle{1.0, 0.0};
+       }},
+      {"nonsequential.power_invalid", "/nonsequential/sources/0/power",
+       [](System& s) { nonseq(s).sources[0].power = kNaN; }},
+      {"nonsequential.rays_invalid", "/nonsequential/sources/0/rays",
+       [](System& s) { nonseq(s).sources[0].rays = (std::uint64_t{1} << 40U) + 1U; }},
+      {"nonsequential.wavelength_invalid", "/nonsequential/sources/0/wavelengths/1",
+       [](System& s) { nonseq(s).sources[0].wavelengths = {0, 0}; }},
+      {"nonsequential.pose_param", "/nonsequential/sources/0/pose/position/2",
+       [](System& s) { nonseq(s).sources[0].pose.position[2].variable = true; }},
+      {"nonsequential.relative_to_unknown", "/nonsequential/sources/0/relative_to",
+       [](System& s) { nonseq(s).sources[0].relative_to = "/root/children/7"; }},
+      {"nonsequential.bins_invalid", "/nonsequential/detectors/0/pixels/1",
+       [](System& s) {
+         std::get<rtt::model::IrradianceDetectorSpec>(nonseq(s).detectors[0]).pixels = {4, 0};
+       }},
+      {"nonsequential.bins_invalid", "/nonsequential/detectors/0/pixels",
+       [](System& s) {
+         // 4097 x 4096 > 2^24 cells (ADR 0057, Nachtrag PR 5, i)
+         std::get<rtt::model::IrradianceDetectorSpec>(nonseq(s).detectors[0]).pixels = {4097, 4096};
+       }},
+      {"nonsequential.surface_unknown", "/nonsequential/detectors/0/surface",
+       [](System& s) {
+         std::get<rtt::model::IrradianceDetectorSpec>(nonseq(s).detectors[0]).surface =
+             SurfaceId("NOPE");
+       }},
+      {"nonsequential.detector_kind", "/nonsequential/detectors/0/surface",
+       [](System& s) {
+         std::get<rtt::model::IrradianceDetectorSpec>(nonseq(s).detectors[0]).surface =
+             SurfaceId("L1.S2");
+       }},
+      {"nonsequential.detector_inactive", "/nonsequential/detectors/0/surface",
+       [](System& s) {
+         nonseq(s);
+         element(s, 2).active = false;
+       }},
+      {"nonsequential.transparent_conflict", "/nonsequential/detectors/1/surface",
+       [](System& s) {
+         auto& n = nonseq(s);
+         rtt::model::IrradianceDetectorSpec d2;
+         d2.name = "D2";
+         d2.surface = SurfaceId("IMG");
+         d2.transparent = true;
+         n.detectors.emplace_back(d2);
+       }},
+      {"nonsequential.element_unknown", "/nonsequential/bodies/0/element",
+       [](System& s) { nonseq(s).bodies = {{"L9", rtt::model::RimInteraction::Absorber}}; }},
+      {"nonsequential.element_kind", "/nonsequential/stops/0/element",
+       [](System& s) { nonseq(s).stops = {{"L1", 2.0}}; }},
+      {"nonsequential.element_duplicate", "/nonsequential/bodies/1/element",
+       [](System& s) {
+         nonseq(s).bodies = {{"L1", rtt::model::RimInteraction::Absorber},
+                             {"L1", rtt::model::RimInteraction::Fresnel}};
+       }},
+      {"nonsequential.screen_scale_invalid", "/nonsequential/stops/0/screen_scale",
+       [](System& s) { nonseq(s).stops = {{"stop", 1.0}}; }},
       // compile: a configuration index beyond the configurations (#165)
       {"config.unknown", "/configurations", [](System& s) { s.configurations = {{"a"}}; }, 1},
       // compile: material changes of the overlay (ADR 0036, point 1c; #254). L1 is CONST:1.5168;

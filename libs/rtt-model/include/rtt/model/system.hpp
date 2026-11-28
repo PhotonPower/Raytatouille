@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "rtt/model/element.hpp"
+#include "rtt/model/nonsequential.hpp"
 #include "rtt/model/optimization.hpp"
 #include "rtt/model/param.hpp"
 #include "rtt/model/path.hpp"
@@ -19,7 +20,7 @@
 
 namespace rtt::model {
 
-/// Version of the file format written by this library. rtt-io also reads 0.1 to 0.12 files and
+/// Version of the file format written by this library. rtt-io also reads 0.1 to 0.13 files and
 /// migrates them (0.2: per-segment materials of Lens and Plate, ADR 0017; 0.3: orders at every
 /// event without "diffract", diffraction efficiency, crystals and optic axis, ADR 0025/0026; 0.4:
 /// Pose.reference and Pose.order, ADR 0028; parameter table, configurations and bounds, pickup
@@ -29,8 +30,9 @@ namespace rtt::model {
 /// 0.9: the base shapes biconic, toroid and cylinder, ADR 0042, and odd_asphere, axicon, qcon
 /// and qbfs, ADR 0043; 0.10: the flag active of assemblies and elements, ADR 0049; 0.11: aperture
 /// dimensions as Param, ADR 0050; 0.12: the tilt of the object plane object.slope, ADR 0055;
-/// 0.13: exact constraints of the merit function, ADR 0056).
-inline constexpr std::string_view kSchemaVersion = "0.13.0";
+/// 0.13: exact constraints of the merit function, ADR 0056; 0.14: the section nonsequential,
+/// ADR 0057).
+inline constexpr std::string_view kSchemaVersion = "0.14.0";
 
 struct Wavelength {
   double um = 0.0;  ///< vacuum wavelength in micrometre
@@ -170,6 +172,9 @@ struct System {
   Optimization optimization;
   /// Tolerance set (ADR 0035, section "tolerances"); empty: none.
   ToleranceSet tolerances;
+  /// Sources, detectors and options of the non-sequential tracer (ADR 0057, point 9, section
+  /// "nonsequential"); none: no section.
+  std::optional<Nonsequential> nonsequential;
   bool operator==(const System&) const = default;
 };
 
