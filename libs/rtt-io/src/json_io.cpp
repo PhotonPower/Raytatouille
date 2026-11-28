@@ -819,6 +819,7 @@ struct Migration {
   bool before_0_11 = false;  ///< aperture dimensions only as numbers (ADR 0050)
   bool before_0_12 = false;  ///< no tilted object plane (ADR 0055)
   bool before_0_13 = false;  ///< no exact constraints in the merit function (ADR 0056)
+  bool before_0_14 = false;  ///< no section "nonsequential" (ADR 0057)
 };
 
 /// Checks the schema version of `j` and tells which migrations to the current version it needs.
@@ -846,6 +847,7 @@ struct Migration {
 ///   surface obscurations and the shape terms besides zernike_sag are new.
 /// - 0.11 -> 0.12 (ADR 0055): content unchanged, only "object.slope" is new.
 /// - 0.12 -> 0.13 (ADR 0056): content unchanged, only the key "constraint" of an operand is new.
+/// - 0.13 -> 0.14 (ADR 0057, point 9): content unchanged, only the section "nonsequential" is new.
 Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
   const std::string ours(kSchemaVersion);
   const std::string mm = major_minor(version);
@@ -854,30 +856,37 @@ Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
     if (const Json* root = find(j, "root")) {
       check_material_forms(*root, Ctx().at("root"), mm == "0.2");
     }
-    return {true, true, true, true, true, true, true, true, true, true, true};
+    return {true, true, true, true, true, true, true, true, true, true, true, true};
   }
-  if (mm == "0.3") return {false, true, true, true, true, true, true, true, true, true, true};
-  if (mm == "0.4") return {false, false, true, true, true, true, true, true, true, true, true};
-  if (mm == "0.5") return {false, false, false, true, true, true, true, true, true, true, true};
-  if (mm == "0.6") return {false, false, false, false, true, true, true, true, true, true, true};
-  if (mm == "0.7") return {false, false, false, false, false, true, true, true, true, true, true};
+  if (mm == "0.3") return {false, true, true, true, true, true, true, true, true, true, true, true};
+  if (mm == "0.4")
+    return {false, false, true, true, true, true, true, true, true, true, true, true};
+  if (mm == "0.5")
+    return {false, false, false, true, true, true, true, true, true, true, true, true};
+  if (mm == "0.6")
+    return {false, false, false, false, true, true, true, true, true, true, true, true};
+  if (mm == "0.7")
+    return {false, false, false, false, false, true, true, true, true, true, true, true};
   if (mm == "0.8") {
-    return {false, false, false, false, false, false, true, true, true, true, true};
+    return {false, false, false, false, false, false, true, true, true, true, true, true};
   }
   if (mm == "0.9") {
-    return {false, false, false, false, false, false, false, true, true, true, true};
+    return {false, false, false, false, false, false, false, true, true, true, true, true};
   }
   if (mm == "0.10") {
-    return {false, false, false, false, false, false, false, false, true, true, true};
+    return {false, false, false, false, false, false, false, false, true, true, true, true};
   }
   if (mm == "0.11") {
-    return {false, false, false, false, false, false, false, false, false, true, true};
+    return {false, false, false, false, false, false, false, false, false, true, true, true};
   }
   if (mm == "0.12") {
-    return {false, false, false, false, false, false, false, false, false, false, true};
+    return {false, false, false, false, false, false, false, false, false, false, true, true};
+  }
+  if (mm == "0.13") {
+    return {false, false, false, false, false, false, false, false, false, false, false, true};
   }
   c.fail("incompatible schema_version '" + version + "', this build reads " + ours +
-         " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11 and 0.12");
+         " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12 and 0.13");
 }
 
 /// Files before 0.13 (ADR 0056): the key "constraint" of an operand (of the merit function, the
@@ -1521,6 +1530,173 @@ ToleranceSet read_tolerances(const Json& j, const Ctx& c) {
   return t;
 }
 
+// ============================================================== nonsequential =====
+//
+// The section "nonsequential" (ADR 0057, point 9; decisions 13 and 14 on #450). The reader
+// checks keys and types (ADR 0008); ranges, names and references are validate's
+// (nonsequential.*).
+
+const EnumTable<NonseqSplitting> kNonseqSplittings = {
+    {"monte_carlo", NonseqSplitting::MonteCarlo},
+    {"full", NonseqSplitting::Full},
+};
+
+const EnumTable<SourceKind> kSourceKinds = {
+    {"point", SourceKind::Point},
+    {"collimated", SourceKind::Collimated},
+    {"lambert", SourceKind::Lambert},
+};
+
+const EnumTable<SourceSampling> kSourceSamplings = {
+    {"random", SourceSampling::Random},
+    {"grid", SourceSampling::Grid},
+};
+
+const EnumTable<RimInteraction> kRimInteractions = {
+    {"fresnel", RimInteraction::Fresnel},
+    {"absorber", RimInteraction::Absorber},
+};
+
+/// A non-negative integer that fits into 32 bits.
+std::uint32_t read_uint32(const Json& j, const Ctx& c) {
+  const std::uint64_t v = read_uint64(j, c);
+  if (v > std::numeric_limits<std::uint32_t>::max()) {
+    c.fail("integer " + j.dump() + " out of range (0 ... 4294967295)");
+  }
+  return static_cast<std::uint32_t>(v);
+}
+
+/// Two non-negative 32-bit integers (pixels, bins).
+std::array<std::uint32_t, 2> read_uint32_pair(const Json& j, const Ctx& c) {
+  expect_array(j, c);
+  if (j.size() != 2) c.fail("expected exactly 2 integers");
+  return {read_uint32(j[0], c.at(0)), read_uint32(j[1], c.at(1))};
+}
+
+/// A wavelength index (uint16, architecture.md, ray batch).
+std::uint16_t read_wavelength_index(const Json& j, const Ctx& c) {
+  const std::uint64_t v = read_uint64(j, c);
+  if (v > std::numeric_limits<std::uint16_t>::max()) {
+    c.fail("integer " + j.dump() + " out of range (0 ... 65535)");
+  }
+  return static_cast<std::uint16_t>(v);
+}
+
+/// The shape of an extended source, written like an aperture (decision 13 on #450).
+SourceShape read_source_shape(const Json& j, const Ctx& c) {
+  const std::string type = read_type(j, c);
+  if (type == "circular") {
+    expect_object(j, c, {"type", "radius"});
+    return SourceCircle{read_number(require(j, "radius", c), c.at("radius"))};
+  }
+  if (type == "rectangular") {
+    expect_object(j, c, {"type", "half_width_x", "half_width_y"});
+    return SourceRectangle{read_number(require(j, "half_width_x", c), c.at("half_width_x")),
+                           read_number(require(j, "half_width_y", c), c.at("half_width_y"))};
+  }
+  c.at("type").fail("unknown source shape '" + type + "' (circular, rectangular)");
+}
+
+NonseqSource read_source(const Json& j, const Ctx& c) {
+  if (!j.is_object()) c.fail("expected an object, got " + std::string(type_name(j)));
+  NonseqSource s;
+  s.kind = read_enum(require(j, "kind", c), c.at("kind"), kSourceKinds);
+  // The keys of each kind (ADR 0057, point 6): a point has no shape, a collimated source no
+  // angle, and both extended sources need a shape.
+  switch (s.kind) {
+    case SourceKind::Point:
+      expect_object(j, c,
+                    {"name", "kind", "pose", "relative_to", "max_angle_deg", "power", "rays",
+                     "sampling", "wavelengths"});
+      break;
+    case SourceKind::Collimated:
+      expect_object(j, c,
+                    {"name", "kind", "pose", "relative_to", "shape", "power", "rays", "sampling",
+                     "wavelengths"});
+      break;
+    case SourceKind::Lambert:
+      expect_object(j, c,
+                    {"name", "kind", "pose", "relative_to", "shape", "max_angle_deg", "power",
+                     "rays", "sampling", "wavelengths"});
+      break;
+  }
+  if (s.kind != SourceKind::Point) {
+    s.shape = read_source_shape(require(j, "shape", c), c.at("shape"));
+  }
+  read_opt(j, "max_angle_deg", c, s.max_angle_deg, read_number);
+  s.name = read_string(require(j, "name", c), c.at("name"));
+  read_opt(j, "pose", c, s.pose, read_pose);
+  read_opt(j, "relative_to", c, s.relative_to, read_string);
+  s.power = read_number(require(j, "power", c), c.at("power"));
+  s.rays = read_uint64(require(j, "rays", c), c.at("rays"));
+  if (const Json* v = find(j, "sampling")) {
+    s.sampling = read_enum(*v, c.at("sampling"), kSourceSamplings);
+  }
+  read_list(j, "wavelengths", c, s.wavelengths, read_wavelength_index);
+  return s;
+}
+
+NonseqDetector read_detector(const Json& j, const Ctx& c) {
+  if (!j.is_object()) c.fail("expected an object, got " + std::string(type_name(j)));
+  const std::string kind = read_string(require(j, "kind", c), c.at("kind"));
+  if (kind == "irradiance") {
+    expect_object(j, c, {"name", "kind", "surface", "pixels", "transparent"});
+    IrradianceDetectorSpec d;
+    d.name = read_string(require(j, "name", c), c.at("name"));
+    d.surface = SurfaceId(read_string(require(j, "surface", c), c.at("surface")));
+    read_opt(j, "pixels", c, d.pixels, read_uint32_pair);
+    read_opt(j, "transparent", c, d.transparent, read_bool);
+    return d;
+  }
+  if (kind == "intensity") {
+    expect_object(j, c, {"name", "kind", "pose", "relative_to", "theta_max_deg", "bins"});
+    IntensityDetectorSpec d;
+    d.name = read_string(require(j, "name", c), c.at("name"));
+    read_opt(j, "pose", c, d.pose, read_pose);
+    read_opt(j, "relative_to", c, d.relative_to, read_string);
+    read_opt(j, "theta_max_deg", c, d.theta_max_deg, read_number);
+    read_opt(j, "bins", c, d.bins, read_uint32_pair);
+    return d;
+  }
+  c.at("kind").fail("unknown detector kind '" + kind + "' (irradiance, intensity)");
+}
+
+NonseqBody read_body(const Json& j, const Ctx& c) {
+  expect_object(j, c, {"element", "rim"});
+  NonseqBody b;
+  b.element = read_string(require(j, "element", c), c.at("element"));
+  if (const Json* v = find(j, "rim")) b.rim = read_enum(*v, c.at("rim"), kRimInteractions);
+  return b;
+}
+
+NonseqStop read_nonseq_stop(const Json& j, const Ctx& c) {
+  expect_object(j, c, {"element", "screen_scale"});
+  NonseqStop st;
+  st.element = read_string(require(j, "element", c), c.at("element"));
+  read_opt(j, "screen_scale", c, st.screen_scale, read_number);
+  return st;
+}
+
+/// The section "nonsequential" (ADR 0057, point 9): every key optional.
+Nonsequential read_nonsequential(const Json& j, const Ctx& c) {
+  expect_object(j, c,
+                {"splitting", "seed", "max_depth", "min_relative_power", "report_min_share",
+                 "sources", "detectors", "bodies", "stops"});
+  Nonsequential n;
+  if (const Json* v = find(j, "splitting")) {
+    n.splitting = read_enum(*v, c.at("splitting"), kNonseqSplittings);
+  }
+  read_opt(j, "seed", c, n.seed, read_uint64);
+  read_opt(j, "max_depth", c, n.max_depth, read_uint32);
+  read_opt(j, "min_relative_power", c, n.min_relative_power, read_number);
+  read_opt(j, "report_min_share", c, n.report_min_share, read_number);
+  read_list(j, "sources", c, n.sources, read_source);
+  read_list(j, "detectors", c, n.detectors, read_detector);
+  read_list(j, "bodies", c, n.bodies, read_body);
+  read_list(j, "stops", c, n.stops, read_nonseq_stop);
+  return n;
+}
+
 System read_migrated(const Json& j, const Migration& m);
 
 /// object.reference (ADR 0038, points 1 and 2): the text "origin" (none) or the reference form
@@ -1606,6 +1782,11 @@ System read_system_tree(const Json& j, std::vector<Diagnostic>* warnings) {
   }
   // Files before 0.13 (ADR 0056): an exact constraint is an error at its pointer.
   if (m.before_0_13) check_0_13_constraints(j, c);
+  // Files before 0.14 (ADR 0057, point 9): the section "nonsequential" is an error.
+  if (m.before_0_14 && find(j, "nonsequential") != nullptr) {
+    c.at("nonsequential")
+        .fail("a section nonsequential needs schema_version 0.14 or later (ADR 0057)");
+  }
   if (!m.before_0_4) return read_migrated(j, m);
   Json current = j;
   migrate_0_4(current, c, warnings, true);
@@ -1616,10 +1797,10 @@ System read_system_tree(const Json& j, std::vector<Diagnostic>* warnings) {
 System read_migrated(const Json& j, const Migration& m) {
   const Ctx c;
   const bool before_0_3 = m.before_0_3;
-  expect_object(
-      j, c,
-      {"schema_version", "name", "units", "environment", "object", "wavelengths", "aperture",
-       "fields", "configurations", "parameters", "root", "paths", "optimization", "tolerances"});
+  expect_object(j, c,
+                {"schema_version", "name", "units", "environment", "object", "wavelengths",
+                 "aperture", "fields", "configurations", "parameters", "root", "paths",
+                 "optimization", "tolerances", "nonsequential"});
   System s;
   s.schema_version = std::string(kSchemaVersion);
   read_opt(j, "name", c, s.name, read_string);
@@ -1746,6 +1927,9 @@ System read_migrated(const Json& j, const Migration& m) {
     s.optimization = read_optimization(*o, c.at("optimization"));
   }
   if (const Json* t = find(j, "tolerances")) s.tolerances = read_tolerances(*t, c.at("tolerances"));
+  if (const Json* n = find(j, "nonsequential")) {
+    s.nonsequential = read_nonsequential(*n, c.at("nonsequential"));
+  }
   return s;
 }
 
@@ -1867,10 +2051,148 @@ class Writer {
 
     if (edit_ || !s.optimization.empty()) o["optimization"] = optimization(s.optimization);
     if (edit_ || !s.tolerances.empty()) o["tolerances"] = tolerances(s.tolerances);
+    // ADR 0057, point 9: only when present, also in the edit form (a patch adds /nonsequential).
+    if (s.nonsequential) o["nonsequential"] = nonsequential(*s.nonsequential);
     return o;
   }
 
  private:
+  // ADR 0057, point 9: the section "nonsequential"; the canonical form omits defaults, the edit
+  // form writes every value. Sources and detectors are always written (also empty), bodies and
+  // stops only when there are any (in the edit form always).
+  OJson nonsequential(const Nonsequential& n) const {
+    const Nonsequential d;
+    OJson o;
+    if (edit_ || n.splitting != d.splitting) {
+      o["splitting"] = std::string(enum_name(n.splitting, kNonseqSplittings));
+    }
+    if (edit_ || n.seed != d.seed) o["seed"] = n.seed;
+    if (edit_ || n.max_depth != d.max_depth) o["max_depth"] = n.max_depth;
+    if (edit_ || n.min_relative_power != d.min_relative_power) {
+      o["min_relative_power"] = num(n.min_relative_power);
+    }
+    if (edit_ || n.report_min_share != d.report_min_share) {
+      o["report_min_share"] = num(n.report_min_share);
+    }
+    OJson sources = OJson::array();
+    for (const NonseqSource& src : n.sources) sources.push_back(source(src));
+    o["sources"] = std::move(sources);
+    OJson detectors = OJson::array();
+    for (const NonseqDetector& det : n.detectors) {
+      detectors.push_back(std::visit([this](const auto& x) { return detector(x); }, det));
+    }
+    o["detectors"] = std::move(detectors);
+    if (edit_ || !n.bodies.empty()) {
+      OJson bodies = OJson::array();
+      for (const NonseqBody& b : n.bodies) {
+        OJson bo;
+        bo["element"] = b.element;
+        if (edit_ || b.rim != RimInteraction::Fresnel) {
+          bo["rim"] = std::string(enum_name(b.rim, kRimInteractions));
+        }
+        bodies.push_back(std::move(bo));
+      }
+      o["bodies"] = std::move(bodies);
+    }
+    if (edit_ || !n.stops.empty()) {
+      OJson stops = OJson::array();
+      for (const NonseqStop& st : n.stops) {
+        OJson so;
+        so["element"] = st.element;
+        if (edit_ || st.screen_scale != NonseqStop{}.screen_scale) {
+          so["screen_scale"] = num(st.screen_scale);
+        }
+        stops.push_back(std::move(so));
+      }
+      o["stops"] = std::move(stops);
+    }
+    return o;
+  }
+
+  static OJson source_shape(const SourceShape& shape) {
+    OJson o;
+    if (const auto* c = std::get_if<SourceCircle>(&shape)) {
+      o["type"] = "circular";
+      o["radius"] = num(c->radius);
+      return o;
+    }
+    const auto& r = std::get<SourceRectangle>(shape);
+    o["type"] = "rectangular";
+    o["half_width_x"] = num(r.half_width_x);
+    o["half_width_y"] = num(r.half_width_y);
+    return o;
+  }
+
+  /// pose and relative_to of a source or intensity detector, after name and kind.
+  /// pose (plain numbers in both forms, decision 14 on #450: no Params, so the edit form has no
+  /// Param objects here and for_each_param visits nothing) and relative_to. A reference other
+  /// than absolute or a Param that is not plain can only come from the API; validate rejects
+  /// both (nonsequential.pose_param), the writer keeps them (the Param as an object) so that
+  /// the file shows the error and the round trip stays lossless.
+  void put_nonseq_pose(OJson& o, const Pose& p, const std::optional<std::string>& rel) const {
+    const auto values = [this](const std::array<Param, 3>& v) {
+      OJson a = OJson::array();
+      for (const Param& x : v) a.push_back(x.is_plain() ? num(x.value) : param(x));
+      return a;
+    };
+    const Pose d;
+    if (edit_ || !p.is_identity() || p.reference != d.reference) {
+      OJson j;
+      if (p.reference != d.reference) {
+        j["reference"] = std::string(enum_name(p.reference, kPoseReferences));
+      }
+      if (edit_ || p.order != d.order) j["order"] = std::string(enum_name(p.order, kPoseOrders));
+      if (edit_ || p.position != d.position) j["position"] = values(p.position);
+      if (edit_ || p.rotation_deg != d.rotation_deg) j["rotation_deg"] = values(p.rotation_deg);
+      if (edit_ || p.pivot != d.pivot) j["pivot"] = vec3(p.pivot);
+      o["pose"] = std::move(j);
+    }
+    if (rel) o["relative_to"] = *rel;
+  }
+
+  OJson source(const NonseqSource& s) const {
+    OJson o;
+    o["name"] = s.name;
+    o["kind"] = std::string(enum_name(s.kind, kSourceKinds));
+    put_nonseq_pose(o, s.pose, s.relative_to);
+    // shape and max_angle_deg only when set, in both forms (none is the default of the kind).
+    if (s.shape) o["shape"] = source_shape(*s.shape);
+    if (s.max_angle_deg) o["max_angle_deg"] = num(*s.max_angle_deg);
+    o["power"] = num(s.power);
+    o["rays"] = s.rays;
+    if (edit_ || s.sampling != SourceSampling::Random) {
+      o["sampling"] = std::string(enum_name(s.sampling, kSourceSamplings));
+    }
+    if (edit_ || !s.wavelengths.empty()) {
+      OJson wl = OJson::array();
+      for (const std::uint16_t w : s.wavelengths) wl.push_back(w);
+      o["wavelengths"] = std::move(wl);
+    }
+    return o;
+  }
+
+  OJson detector(const IrradianceDetectorSpec& d) const {
+    const IrradianceDetectorSpec def;
+    OJson o;
+    o["name"] = d.name;
+    o["kind"] = "irradiance";
+    o["surface"] = d.surface.str();
+    if (edit_ || d.pixels != def.pixels) o["pixels"] = OJson::array({d.pixels[0], d.pixels[1]});
+    if (edit_ || d.transparent) o["transparent"] = d.transparent;
+    return o;
+  }
+
+  OJson detector(const IntensityDetectorSpec& d) const {
+    const IntensityDetectorSpec def;
+    OJson o;
+    o["name"] = d.name;
+    o["kind"] = "intensity";
+    put_nonseq_pose(o, d.pose, d.relative_to);
+    if (edit_ || d.theta_max_deg != def.theta_max_deg) o["theta_max_deg"] = num(d.theta_max_deg);
+    if (edit_ || d.bins != def.bins) o["bins"] = OJson::array({d.bins[0], d.bins[1]});
+    return o;
+  }
+
   OJson param(const Param& p) const {
     // A bound Param has no value of its own (ADR 0029, point 3): only the reference.
     if (const std::optional<std::string>& name = p.param) return OJson{{"param", *name}};

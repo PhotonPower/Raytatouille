@@ -219,7 +219,41 @@ void edit_form_keys(const json& e) {
   has_keys(e,
            {"schema_version", "name", "units", "environment", "object", "wavelengths", "aperture",
             "fields", "parameters", "root", "paths", "optimization", "tolerances"},
-           {"configurations"}, "");
+           {"configurations", "nonsequential"}, "");
+  // The section nonsequential (ADR 0057, point 9; #450): only if present; then every value,
+  // the poses as plain numbers (decision 14), shape, max_angle_deg and relative_to as given.
+  if (e.contains("nonsequential")) {
+    const json& n = e["nonsequential"];
+    has_keys(n,
+             {"splitting", "seed", "max_depth", "min_relative_power", "report_min_share", "sources",
+              "detectors", "bodies", "stops"},
+             {}, "/nonsequential");
+    const auto plain_pose = [](const json& p, const std::string& where) {
+      has_keys(p, {"order", "position", "rotation_deg", "pivot"}, {}, where);
+      for (const char* key : {"position", "rotation_deg", "pivot"}) {
+        for (const json& v : p[key]) CHECK(v.is_number());
+      }
+    };
+    for (const json& src : n["sources"]) {
+      has_keys(src, {"name", "kind", "pose", "power", "rays", "sampling", "wavelengths"},
+               {"shape", "max_angle_deg", "relative_to"}, "/nonsequential/sources");
+      plain_pose(src["pose"], "/nonsequential/sources/pose");
+    }
+    for (const json& d : n["detectors"]) {
+      if (d["kind"] == "irradiance") {
+        has_keys(d, {"name", "kind", "surface", "pixels", "transparent"}, {},
+                 "/nonsequential/detectors");
+      } else {
+        has_keys(d, {"name", "kind", "pose", "theta_max_deg", "bins"}, {"relative_to"},
+                 "/nonsequential/detectors");
+        plain_pose(d["pose"], "/nonsequential/detectors/pose");
+      }
+    }
+    for (const json& b : n["bodies"]) has_keys(b, {"element", "rim"}, {}, "/nonsequential/bodies");
+    for (const json& st : n["stops"]) {
+      has_keys(st, {"element", "screen_scale"}, {}, "/nonsequential/stops");
+    }
+  }
   // The merit function (ADR 0030; #162 part B): both lists always, every value of an entry,
   // the optional selections only if set.
   has_keys(e["optimization"], {"operands", "generators"}, {}, "/optimization");

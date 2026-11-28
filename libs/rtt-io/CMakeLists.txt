@@ -34,6 +34,7 @@ if(RTT_BUILD_TESTS)
             tests/test_format_tolerances.cpp tests/test_format_0_7.cpp tests/test_format_0_8.cpp
             tests/test_format_0_9.cpp tests/test_format_0_10.cpp tests/test_format_0_11.cpp tests/test_format_0_12.cpp
             tests/test_format_0_13.cpp
+            tests/test_format_0_14.cpp
             tests/test_format_rotational.cpp
             tests/test_format_forbes.cpp
             tests/test_aperture_stop.cpp tests/test_aperture_reading.cpp

@@ -1,8 +1,8 @@
 # Systemdateien `.rtt.json` erzeugen
 
 Kurzanleitung für das Dateiformat, das die Engine, die CLI (`rtt`) und der Raytatouille Explorer
-laden. Alle Beispiele hier wurden gegen Schema `0.13.x` geprüft (Schema 0.13). Dateien mit
-Schema 0.1 bis 0.12 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.13; ein `pickup` aus
+laden. Alle Beispiele hier wurden gegen Schema `0.14.x` geprüft (Schema 0.14). Dateien mit
+Schema 0.1 bis 0.13 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.14; ein `pickup` aus
 einer Datei vor 0.4 fällt dabei weg, mit der Warnung `io.pickup_dropped` (siehe
 „Parametertabelle“).
 Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/architecture.md`.
@@ -32,7 +32,7 @@ Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/a
 
 | Feld | Pflicht | Inhalt |
 | --- | --- | --- |
-| `schema_version` | ja | `"0.13.0"` (Muster `0.13.x`) |
+| `schema_version` | ja | `"0.14.0"` (Muster `0.14.x`) |
 | `name` | nein | Anzeigename |
 | `units` | ja | genau `{"length": "mm", "wavelength": "um"}` |
 | `environment` | nein | `temperature_c`, `pressure_atm`, `medium` (Standard: Luft nach Ciddor, 20 °C, 1 atm) |
@@ -46,6 +46,7 @@ Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/a
 | `paths` | ja | mindestens ein Pfad, meist `{"name": "main", "events": "auto"}` |
 | `optimization` | nein | Merit-Funktion (ADR 0030), siehe unten; fehlt ohne Merit-Funktion |
 | `tolerances` | nein | Toleranzsatz (ADR 0035), siehe unten; fehlt ohne Toleranzen |
+| `nonsequential` | nein | ab Schema 0.14: Quellen, Detektoren und Vorgaben des nichtsequenziellen Raytracings (ADR 0057), siehe unten; fehlt ohne |
 
 ## Elemente (`type`)
 
@@ -486,6 +487,84 @@ Schema 0.6 mit `tolerances` ist ein Lesefehler.
 
 Vollständiges Beispiel: `tests/reference/m7/achromat_tolerances.rtt.json`.
 
+## Nichtsequenzielles Raytracing `nonsequential` (ab Schema 0.14, ADR 0057)
+
+Der Abschnitt nennt Quellen, Detektoren und Vorgaben für das nichtsequenzielle Raytracing. Dabei
+trifft ein Strahl die nächste Fläche in seinem Weg und kann sich dort teilen. Sequenzielle Pfade
+und Analysen beachten den Abschnitt nicht. Alle Schlüssel sind optional:
+
+| Schlüssel | Standard | Bedeutung |
+|---|---|---|
+| `splitting` | `"monte_carlo"` | `monte_carlo`: ein Zweig je Ereignis, gewählt nach Gewicht; `full`: jeder Zweig mit Gewicht > 0 |
+| `seed` | 0 | Schlüssel des Zufallsgenerators (Philox-4×32-10), 0 … 2⁵³ − 1 |
+| `max_depth` | 64 | ein Zweig endet nach so vielen Ereignissen, > 0 |
+| `min_relative_power` | 1e-6 | ein Zweig endet unter diesem Anteil seines Startgewichts, ≥ 0 |
+| `report_min_share` | 1e-4 | Pfade mit kleinerem Anteil an der Quellleistung fehlen im Strahlpfad-Report, [0, 1] |
+| `sources` | `[]` | Quellen, siehe unten |
+| `detectors` | `[]` | Detektoren, siehe unten |
+| `bodies` | `[]` | `{"element": "L1", "rim": "absorber"}`: der erzeugte Mantel einer Linse oder Platte absorbiert statt Fresnel (`rim`: `fresnel`, Standard, oder `absorber`) |
+| `stops` | `[]` | `{"element": "STO", "screen_scale": 3}`: der Schirm einer Blende reicht bis zum `screen_scale`-fachen Aperturmaß (Standard 2, > 1) |
+
+**Quellen.** Jede Quelle hat einen Namen (eindeutig unter den Quellen) und eine Art `kind`:
+
+- `point`: ein Punkt im Ursprung, Richtungen gleichverteilt im Kegel `max_angle_deg` um +z
+  (Standard 180, Bereich (0°, 180°]);
+- `collimated`: Richtung +z, Orte gleichverteilt über `shape`;
+- `lambert`: Orte über `shape`, Richtungen kosinusgewichtet bis `max_angle_deg` (Standard 90,
+  Bereich (0°, 90°]).
+
+`shape` schreibt sich wie eine Apertur: `{"type": "circular", "radius": r}` oder
+`{"type": "rectangular", "half_width_x": h_x, "half_width_y": h_y}`, in mm (Entscheidung 13 auf
+#450). Dazu kommen:
+
+- `power` in W (> 0) und `rays`, die Zahl der Startstrahlen je Wellenlänge (1 … 2⁴⁰);
+- `sampling`: `random` (Standard) oder `grid`. Das Raster hat ⌈√N⌉² Strahlen, eine Lambert-Quelle
+  mit Fläche ⌈N^(1/4)⌉⁴;
+- `wavelengths`: Indizes in `wavelengths`; ohne die Liste alle. Die Leistung teilt sich nach den
+  Gewichten der Wellenlängen auf;
+- `pose`: wie bei Knoten, aber nur mit Zahlen (keine Params, kein `reference`, Entscheidung 14
+  auf #450), lokal → global, die Strahlrichtung längs der lokalen +z-Achse;
+- `relative_to`: ein JSON-Pointer auf einen Knoten des Baums, z. B. `"/root/children/1"` oder
+  `"/root/children/1/surfaces/0"`. Die Pose gilt dann relativ zu dessen globalem Rahmen. Bewegt
+  eine Konfiguration oder eine Toleranz den Knoten, bewegt sich die Quelle mit.
+
+**Detektoren.** Jeder Detektor hat einen Namen (eindeutig unter den Detektoren) und eine Art:
+
+- `irradiance`: zählt auf der Fläche `surface` eines Elements der Art `detector`. Die Fläche ist
+  eine Ebene ohne Terme mit Rechteckapertur. `pixels` ist [n_x, n_y] (Standard [1, 1]). Mit
+  `transparent: true` zählt der Detektor den Strahl und lässt ihn durch, sonst absorbiert er ihn.
+  Ein Detektorelement ohne Eintrag absorbiert ebenfalls und zählt nur in der Leistungsbilanz.
+- `intensity`: polare Intensität im Fernfeld der Strahlen, die keine Fläche mehr treffen. θ wird
+  gegen die lokale +z-Achse der Pose gemessen, bis `theta_max_deg` (Standard 90, Bereich
+  (0°, 180°]), φ gegen ihre +x-Achse. `bins` ist [n_θ, n_φ] (Standard [1, 1]). `pose` und
+  `relative_to` gelten wie bei den Quellen; nur die Drehung zählt.
+
+Was `validate` prüft (Codes `nonsequential.*`, siehe `docs/diagnostics.md`): leere und doppelte
+Namen, die Bereiche aller Zahlen, Flächen, Elemente und Pointer, die es nicht gibt, einen
+Irradiance-Detektor auf einer Fläche, die zu keinem aktiven Detektorelement gehört, zwei Detektoren
+auf derselben Fläche mit verschiedenem `transparent`, und doppelte Einträge unter `bodies` oder
+`stops`.
+
+```json
+"nonsequential": {
+  "splitting": "full",
+  "sources": [
+    {"name": "LED", "kind": "lambert", "pose": {"position": [0.0, 0.0, -5.0]},
+     "relative_to": "/root/children/0", "shape": {"type": "circular", "radius": 0.5},
+     "max_angle_deg": 60.0, "power": 0.1, "rays": 100000, "wavelengths": [0]}
+  ],
+  "detectors": [
+    {"name": "screen", "kind": "irradiance", "surface": "IMG", "pixels": [100, 100]},
+    {"name": "far", "kind": "intensity", "theta_max_deg": 90.0, "bins": [90, 36]}
+  ],
+  "bodies": [{"element": "L1", "rim": "absorber"}],
+  "stops": [{"element": "stop", "screen_scale": 3.0}]
+}
+```
+
+Die Migration 0.13 → 0.14 ändert nur die Version. Der Abschnitt in einer Datei vor 0.14 ist ein
+Lesefehler. Beispiele: `tests/reference/m9/` (die Abnahmefälle von ADR 0057, Punkt 11).
+
 ## Pfade
 
 `"events": "auto"` besucht alle Flächen in Baumreihenfolge: Linsen und Platten brechen, Spiegel
@@ -512,7 +591,7 @@ dahinter, der Detektor im paraxialen Fokus bei z = 106,442 mm.
 
 ```json
 {
-  "schema_version": "0.13.0",
+  "schema_version": "0.14.0",
   "name": "Plankonvex-Singlet",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": true}, {"um": 0.6563}],
@@ -593,7 +672,7 @@ def singlet(r1, r2, dicke, glas="CONST:1.5168", epd=20.0, bild_abstand=95.0, hal
 
     z_linse = 5.0
     return {
-        "schema_version": "0.13.0", "name": f"Singlet R1={r1} R2={r2}",
+        "schema_version": "0.14.0", "name": f"Singlet R1={r1} R2={r2}",
         "units": {"length": "mm", "wavelength": "um"},
         "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": True}, {"um": 0.6563}],
         "aperture": {"type": "epd", "value": epd},

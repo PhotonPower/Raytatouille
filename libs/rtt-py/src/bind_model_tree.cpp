@@ -11,6 +11,7 @@
 #include <nanobind/stl/vector.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <variant>
@@ -18,6 +19,7 @@
 
 #include "bindings.hpp"
 #include "rtt/model/element.hpp"
+#include "rtt/model/nonsequential.hpp"
 #include "rtt/model/optimization.hpp"
 #include "rtt/model/param.hpp"
 #include "rtt/model/path.hpp"
@@ -367,6 +369,127 @@ void bind_tolerances(nb::module_& m) {
       .def_ro("criteria", &model::ToleranceSet::criteria, "Criteria in file order.")
       .def_ro("monte_carlo", &model::ToleranceSet::monte_carlo,
               "Monte Carlo defaults; None without.");
+}
+
+/// Kind of a detector as the file key "kind" names it (ADR 0057, point 7); the model tells it by
+/// the class (IrradianceDetectorSpec or IntensityDetectorSpec).
+enum class DetectorKind : std::uint8_t { Irradiance, Intensity };
+
+/// The section "nonsequential" (schema 0.14, ADR 0057, point 9; #450, decisions 13, 14, 16).
+void bind_nonsequential(nb::module_& m) {
+  nb::enum_<model::NonseqSplitting>(m, "NonseqSplitting",
+                                    "How a non-sequential ray continues at a hit with several "
+                                    "branches (ADR 0057, point 4).")
+      .value("MONTE_CARLO", model::NonseqSplitting::MonteCarlo,
+             "One branch, chosen by its weight (file \"monte_carlo\").")
+      .value("FULL", model::NonseqSplitting::Full, "Every branch with weight > 0 (file \"full\").");
+  nb::enum_<model::SourceKind>(m, "SourceKind", "Kind of a source (file key \"kind\").")
+      .value("POINT", model::SourceKind::Point, "Point, uniform in a cone (file \"point\").")
+      .value("COLLIMATED", model::SourceKind::Collimated,
+             "Along the local +z axis over a shape (file \"collimated\").")
+      .value("LAMBERT", model::SourceKind::Lambert,
+             "Cosine-weighted directions over a shape (file \"lambert\").");
+  nb::enum_<model::SourceSampling>(m, "SourceSampling",
+                                   "How the start rays of a source are sampled.")
+      .value("RANDOM", model::SourceSampling::Random,
+             "Philox-4x32-10 with the seed (file \"random\").")
+      .value("GRID", model::SourceSampling::Grid,
+             "Cell centres of a regular grid (file \"grid\").");
+  nb::enum_<model::RimInteraction>(m, "RimInteraction",
+                                   "Interaction of the generated mantle of a body.")
+      .value("FRESNEL", model::RimInteraction::Fresnel, "Fresnel (file \"fresnel\", the default).")
+      .value("ABSORBER", model::RimInteraction::Absorber, "Absorbs (file \"absorber\").");
+  nb::enum_<DetectorKind>(m, "DetectorKind", "Kind of a detector (file key \"kind\").")
+      .value("IRRADIANCE", DetectorKind::Irradiance,
+             "IrradianceDetectorSpec (file \"irradiance\").")
+      .value("INTENSITY", DetectorKind::Intensity, "IntensityDetectorSpec (file \"intensity\").");
+
+  read_only_class<model::SourceCircle>(
+      m, "SourceCircle", "Emitting disc of a source (file type \"circular\"; read-only copy).")
+      .def_ro("radius", &model::SourceCircle::radius, "Radius in mm.");
+  read_only_class<model::SourceRectangle>(
+      m, "SourceRectangle",
+      "Emitting rectangle of a source (file type \"rectangular\"; read-only copy).")
+      .def_ro("half_width_x", &model::SourceRectangle::half_width_x, "Half width along x in mm.")
+      .def_ro("half_width_y", &model::SourceRectangle::half_width_y, "Half width along y in mm.");
+
+  read_only_class<model::NonseqSource>(
+      m, "NonseqSource",
+      "A source of the non-sequential tracer (ADR 0057, point 6; read-only copy).")
+      .def_ro("name", &model::NonseqSource::name, "Name, unique among the sources.")
+      .def_ro("kind", &model::NonseqSource::kind, "SourceKind.")
+      .def_ro("pose", &model::NonseqSource::pose,
+              "Local source coordinates -> frame of relative_to (plain numbers, decision 14 on "
+              "#450); the rays leave along the local +z axis.")
+      .def_ro("relative_to", &model::NonseqSource::relative_to,
+              "JSON pointer of the node whose global frame the pose is relative to; None: global.")
+      .def_ro(
+          "shape", &model::NonseqSource::shape,
+          "SourceCircle or SourceRectangle of a collimated or Lambert source; None for a point.")
+      .def_ro("max_angle_deg", &model::NonseqSource::max_angle_deg,
+              "Cone half-angle in degree of a point (None: 180) or Lambert source (None: 90).")
+      .def_ro("power", &model::NonseqSource::power, "Power in W.")
+      .def_ro("rays", &model::NonseqSource::rays, "Start rays per wavelength.")
+      .def_ro("sampling", &model::NonseqSource::sampling, "SourceSampling.")
+      .def_ro("wavelengths", &model::NonseqSource::wavelengths,
+              "Indices of the system wavelengths; empty: all.");
+
+  read_only_class<model::IrradianceDetectorSpec>(
+      m, "IrradianceDetectorSpec",
+      "Irradiance detector on the surface of a detector element (ADR 0057, point 7; read-only "
+      "copy).")
+      .def_ro("name", &model::IrradianceDetectorSpec::name, "Name, unique among the detectors.")
+      .def_prop_ro(
+          "kind", [](const model::IrradianceDetectorSpec&) { return DetectorKind::Irradiance; },
+          "DetectorKind.IRRADIANCE.")
+      .def_prop_ro(
+          "surface", [](const model::IrradianceDetectorSpec& d) { return d.surface.str(); },
+          "Id of the detector surface.")
+      .def_ro("pixels", &model::IrradianceDetectorSpec::pixels,
+              "[n_x, n_y], pixels along local x and y.")
+      .def_ro("transparent", &model::IrradianceDetectorSpec::transparent,
+              "True: counts and lets the ray pass; False: absorbs.");
+
+  read_only_class<model::IntensityDetectorSpec>(
+      m, "IntensityDetectorSpec",
+      "Polar intensity detector in the far field (ADR 0057, point 7; read-only copy).")
+      .def_ro("name", &model::IntensityDetectorSpec::name, "Name, unique among the detectors.")
+      .def_prop_ro(
+          "kind", [](const model::IntensityDetectorSpec&) { return DetectorKind::Intensity; },
+          "DetectorKind.INTENSITY.")
+      .def_ro("pose", &model::IntensityDetectorSpec::pose,
+              "theta from the local +z axis, phi from the local +x axis; only the rotation counts.")
+      .def_ro("relative_to", &model::IntensityDetectorSpec::relative_to,
+              "JSON pointer of the node whose global frame the pose is relative to; None: global.")
+      .def_ro("theta_max_deg", &model::IntensityDetectorSpec::theta_max_deg,
+              "Largest theta in degree.")
+      .def_ro("bins", &model::IntensityDetectorSpec::bins, "[n_theta, n_phi].");
+
+  read_only_class<model::NonseqBody>(m, "NonseqBody",
+                                     "Options of a lens or plate body (read-only copy).")
+      .def_ro("element", &model::NonseqBody::element, "Name of the element.")
+      .def_ro("rim", &model::NonseqBody::rim, "RimInteraction of the generated mantle.");
+  read_only_class<model::NonseqStop>(m, "NonseqStop", "Options of a stop (read-only copy).")
+      .def_ro("element", &model::NonseqStop::element, "Name of the Stop element.")
+      .def_ro("screen_scale", &model::NonseqStop::screen_scale,
+              "Outer size of the absorbing screen / aperture size.");
+
+  read_only_class<model::Nonsequential>(
+      m, "Nonsequential",
+      "The section nonsequential (schema 0.14, ADR 0057, point 9; read-only copy).")
+      .def_ro("splitting", &model::Nonsequential::splitting, "NonseqSplitting.")
+      .def_ro("seed", &model::Nonsequential::seed, "Seed of the random generator.")
+      .def_ro("max_depth", &model::Nonsequential::max_depth,
+              "A branch ends after this many events.")
+      .def_ro("min_relative_power", &model::Nonsequential::min_relative_power,
+              "A branch ends below this share of its start weight.")
+      .def_ro("report_min_share", &model::Nonsequential::report_min_share,
+              "Smallest share of the source power a path needs for the report.")
+      .def_ro("sources", &model::Nonsequential::sources, "NonseqSource list in file order.")
+      .def_ro("detectors", &model::Nonsequential::detectors,
+              "IrradianceDetectorSpec or IntensityDetectorSpec in file order.")
+      .def_ro("bodies", &model::Nonsequential::bodies, "NonseqBody list in file order.")
+      .def_ro("stops", &model::Nonsequential::stops, "NonseqStop list in file order.");
 }
 
 }  // namespace
@@ -1016,6 +1139,7 @@ void bind_model_tree(nb::module_& m) {
 
   bind_optimization(m);
   bind_tolerances(m);
+  bind_nonsequential(m);
 }
 
 }  // namespace rtt::py

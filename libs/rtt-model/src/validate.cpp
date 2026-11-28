@@ -118,6 +118,7 @@ class Validator {
     check_paths();
     check_optimization();
     check_tolerances();
+    if (system_.nonsequential) check_nonsequential(*system_.nonsequential);  // after the tree
     return std::move(out_);
   }
 
@@ -248,6 +249,7 @@ class Validator {
   void check_assembly(const Assembly& a, const std::string& loc, bool has_sibling) {
     if (a.name.empty()) report("node.name_empty", loc + "/name", "assembly name must not be empty");
     check_name(a.name, loc);
+    node_locations_.insert(loc);
     check_node_pose(a.pose, loc, has_sibling);
     // The effective state of the subtree (ADR 0049, point 1), restored after it.
     const bool outer = active_;
@@ -402,6 +404,8 @@ class Validator {
   void check_element(const Element& e, const std::string& loc, bool has_sibling) {
     if (e.name.empty()) report("node.name_empty", loc + "/name", "element name must not be empty");
     check_name(e.name, loc);
+    node_locations_.insert(loc);
+    if (!e.name.empty()) element_kinds_.emplace(e.name, e.kind);
     check_node_pose(e.pose, loc, has_sibling);
     const std::size_t n = e.surfaces.size();
     switch (e.kind) {
@@ -527,6 +531,7 @@ class Validator {
 
   void check_surface(const Surface& s, const std::string& loc) {
     ++surfaces_seen_;
+    node_locations_.insert(loc);
     if (s.id.empty()) {
       report("surface.id_empty", loc + "/id", "surface id must not be empty");
     } else {
@@ -2063,6 +2068,246 @@ class Validator {
     }
   }
 
+  // ======================================================== nonsequential =====
+  //
+  // The section "nonsequential" (ADR 0057, point 9; decisions 13 and 14 on #450).
+
+  void check_nonsequential(const Nonsequential& n) {
+    const std::string loc = "/nonsequential";
+    if (n.seed > kMaxFileSeed) {
+      report("nonsequential.option_invalid", loc + "/seed", "seed must be in [0, 2^53 - 1]");
+    }
+    if (n.max_depth == 0) {
+      report("nonsequential.option_invalid", loc + "/max_depth", "max_depth must be > 0");
+    }
+    if (!(std::isfinite(n.min_relative_power) && n.min_relative_power >= 0.0)) {
+      report("nonsequential.option_invalid", loc + "/min_relative_power",
+             "min_relative_power must be finite and >= 0");
+    }
+    if (!(n.report_min_share >= 0.0 && n.report_min_share <= 1.0)) {
+      report("nonsequential.option_invalid", loc + "/report_min_share",
+             "report_min_share must be in [0, 1]");
+    }
+    std::unordered_map<std::string, std::string> names;
+    for (std::size_t i = 0; i < n.sources.size(); ++i) {
+      const std::string at = idx(loc + "/sources", i);
+      check_nonseq_name(n.sources[i].name, at, names);
+      check_source(n.sources[i], at);
+    }
+    names.clear();
+    std::unordered_map<std::string, bool> transparency;  // surface id -> transparent
+    for (std::size_t i = 0; i < n.detectors.size(); ++i) {
+      const std::string at = idx(loc + "/detectors", i);
+      std::visit(
+          [&](const auto& d) {
+            check_nonseq_name(d.name, at, names);
+            check_detector(d, at, transparency);
+          },
+          n.detectors[i]);
+    }
+    std::unordered_set<std::string> seen;
+    for (std::size_t i = 0; i < n.bodies.size(); ++i) {
+      const std::string at = idx(loc + "/bodies", i);
+      const std::string& name = n.bodies[i].element;
+      check_nonseq_element(
+          name, at, seen,
+          [](ElementKind k) { return k == ElementKind::Lens || k == ElementKind::Plate; },
+          "a lens or plate");
+    }
+    seen.clear();
+    for (std::size_t i = 0; i < n.stops.size(); ++i) {
+      const std::string at = idx(loc + "/stops", i);
+      check_nonseq_element(
+          n.stops[i].element, at, seen, [](ElementKind k) { return k == ElementKind::Stop; },
+          "a stop");
+      const double scale = n.stops[i].screen_scale;
+      if (!(std::isfinite(scale) && scale > 1.0)) {
+        report("nonsequential.screen_scale_invalid", at + "/screen_scale",
+               "screen_scale must be finite and > 1");
+      }
+    }
+  }
+
+  /// Largest seed the file keeps exactly (a JSON number is a double, ADR 0035, point 8).
+  static constexpr std::uint64_t kMaxFileSeed = (std::uint64_t{1} << 53U) - 1U;
+  /// Largest number of start rays per wavelength (ADR 0057, Nachtrag PR 4).
+  static constexpr std::uint64_t kMaxSourceRays = std::uint64_t{1} << 40U;
+
+  void check_nonseq_name(const std::string& name,
+                         const std::string& at,
+                         std::unordered_map<std::string, std::string>& names) {
+    if (name.empty()) {
+      report("nonsequential.name_empty", at + "/name", "name must not be empty");
+      return;
+    }
+    auto [it, inserted] = names.emplace(name, at);
+    if (!inserted) {
+      report("nonsequential.name_duplicate", at + "/name",
+             "duplicate name '" + name + "' (first at " + it->second + ")");
+    }
+  }
+
+  /// A pose of the section: plain finite numbers, reference Absolute (decision 14 on #450), and
+  /// relative_to a node of the tree.
+  void check_nonseq_pose(const Pose& pose,
+                         const std::optional<std::string>& relative_to,
+                         const std::string& at) {
+    const std::string ploc = at + "/pose";
+    if (pose.reference != PoseReference::Absolute) {
+      report("nonsequential.pose_param", ploc + "/reference",
+             "the pose of a source or detector has no reference; use relative_to");
+    }
+    const auto check3 = [&](const std::array<Param, 3>& v, const std::string& key) {
+      for (std::size_t k = 0; k < 3; ++k) {
+        std::string base = ploc;
+        base += '/';
+        base += key;
+        const std::string vloc = idx(base, k);
+        if (!v[k].is_plain()) {
+          report("nonsequential.pose_param", vloc,
+                 "the pose of a source or detector holds plain numbers only");
+        } else {
+          check_value(v[k].value, vloc);
+        }
+      }
+    };
+    check3(pose.position, "position");
+    check3(pose.rotation_deg, "rotation_deg");
+    for (std::size_t k = 0; k < 3; ++k) check_value(pose.pivot[k], idx(ploc + "/pivot", k));
+    if (relative_to && !node_locations_.contains(*relative_to)) {
+      report("nonsequential.relative_to_unknown", at + "/relative_to",
+             "no node at '" + *relative_to + "'");
+    }
+  }
+
+  void check_source_shape(const SourceShape& shape, const std::string& at) {
+    const auto bad = [](double v) { return !(std::isfinite(v) && v > 0.0); };
+    if (const auto* c = std::get_if<SourceCircle>(&shape)) {
+      if (bad(c->radius)) {
+        report("nonsequential.shape_invalid", at + "/radius", "radius must be finite and > 0");
+      }
+      return;
+    }
+    const auto& r = std::get<SourceRectangle>(shape);
+    if (bad(r.half_width_x)) {
+      report("nonsequential.shape_invalid", at + "/half_width_x",
+             "half_width_x must be finite and > 0");
+    }
+    if (bad(r.half_width_y)) {
+      report("nonsequential.shape_invalid", at + "/half_width_y",
+             "half_width_y must be finite and > 0");
+    }
+  }
+
+  void check_angle(double deg, double max_deg, const std::string& at) {
+    if (!(deg > 0.0 && deg <= max_deg)) {
+      report("nonsequential.angle_invalid", at,
+             "angle must be in (0, " + std::string(max_deg == 90.0 ? "90" : "180") + "] degree");
+    }
+  }
+
+  void check_source(const NonseqSource& s, const std::string& at) {
+    // Shape and angle by kind (ADR 0057, point 6): a point has no shape, a collimated source no
+    // angle; collimated and Lambert sources need a shape.
+    const bool point = s.kind == SourceKind::Point;
+    if (point && s.shape) {
+      report("nonsequential.shape_invalid", at + "/shape", "a point source has no shape");
+    } else if (!point && !s.shape) {
+      report("nonsequential.shape_invalid", at + "/shape", "this source needs a shape");
+    } else if (s.shape) {
+      check_source_shape(*s.shape, at + "/shape");
+    }
+    if (s.max_angle_deg) {
+      if (s.kind == SourceKind::Collimated) {
+        report("nonsequential.angle_invalid", at + "/max_angle_deg",
+               "a collimated source has no max_angle_deg");
+      } else {
+        check_angle(*s.max_angle_deg, point ? 180.0 : 90.0, at + "/max_angle_deg");
+      }
+    }
+    check_nonseq_pose(s.pose, s.relative_to, at);
+    if (!(std::isfinite(s.power) && s.power > 0.0)) {
+      report("nonsequential.power_invalid", at + "/power", "power must be finite and > 0 W");
+    }
+    if (s.rays == 0 || s.rays > kMaxSourceRays) {
+      report("nonsequential.rays_invalid", at + "/rays", "rays must be in [1, 2^40]");
+    }
+    std::unordered_set<std::uint16_t> wl;
+    for (std::size_t i = 0; i < s.wavelengths.size(); ++i) {
+      const std::uint16_t w = s.wavelengths[i];
+      if (w >= system_.wavelengths.size()) {
+        report("nonsequential.wavelength_invalid", idx(at + "/wavelengths", i),
+               "no system wavelength with index " + std::to_string(w));
+      } else if (!wl.insert(w).second) {
+        report("nonsequential.wavelength_invalid", idx(at + "/wavelengths", i),
+               "wavelength index " + std::to_string(w) + " listed twice");
+      }
+    }
+  }
+
+  void check_bins(const std::array<std::uint32_t, 2>& bins, const std::string& at) {
+    for (std::size_t k = 0; k < 2; ++k) {
+      if (bins[k] == 0) report("nonsequential.bins_invalid", idx(at, k), "must be > 0");
+    }
+    if (std::uint64_t{bins[0]} * bins[1] > kMaxDetectorCells) {
+      report("nonsequential.bins_invalid", at, "at most 2^24 cells per detector");
+    }
+  }
+
+  void check_detector(const IrradianceDetectorSpec& d,
+                      const std::string& at,
+                      std::unordered_map<std::string, bool>& transparency) {
+    check_bins(d.pixels, at + "/pixels");
+    const std::string& id = d.surface.str();
+    const auto it = surface_info_.find(id);
+    if (it == surface_info_.end()) {
+      report("nonsequential.surface_unknown", at + "/surface", "no surface '" + id + "'");
+      return;
+    }
+    if (it->second.kind != ElementKind::Detector) {
+      report("nonsequential.detector_kind", at + "/surface",
+             "the surface '" + id + "' of an irradiance detector must belong to a detector");
+      return;
+    }
+    if (!it->second.active) {
+      report("nonsequential.detector_inactive", at + "/surface",
+             "the detector of surface '" + id + "' is inactive");
+    }
+    const auto [t, inserted] = transparency.emplace(id, d.transparent);
+    if (!inserted && t->second != d.transparent) {
+      // At the surface: transparent false is the default and not written in the file.
+      report("nonsequential.transparent_conflict", at + "/surface",
+             "detectors on surface '" + id + "' disagree on transparent");
+    }
+  }
+
+  void check_detector(const IntensityDetectorSpec& d,
+                      const std::string& at,
+                      std::unordered_map<std::string, bool>& /*transparency*/) {
+    check_bins(d.bins, at + "/bins");
+    check_angle(d.theta_max_deg, 180.0, at + "/theta_max_deg");
+    check_nonseq_pose(d.pose, d.relative_to, at);
+  }
+
+  template <class Allowed>
+  void check_nonseq_element(const std::string& name,
+                            const std::string& at,
+                            std::unordered_set<std::string>& seen,
+                            Allowed allowed,
+                            const char* what) {
+    const auto it = element_kinds_.find(name);
+    if (it == element_kinds_.end()) {
+      report("nonsequential.element_unknown", at + "/element", "no element '" + name + "'");
+    } else if (!allowed(it->second)) {
+      report("nonsequential.element_kind", at + "/element",
+             "the element '" + name + "' must be " + what);
+    }
+    if (!seen.insert(name).second) {
+      report("nonsequential.element_duplicate", at + "/element",
+             "the element '" + name + "' is listed twice");
+    }
+  }
+
   const System& system_;
   std::vector<Diagnostic> out_;
   std::unordered_map<std::string, std::string> surface_ids_;
@@ -2076,6 +2321,10 @@ class Validator {
   std::unordered_map<std::string, SurfaceInfo> surface_info_;
   std::unordered_set<std::string> phase_surfaces_;  // ids of surfaces with a phase layer
   std::unordered_map<std::string, std::string> node_names_;
+  /// JSON pointers of all nodes and surfaces, for nonsequential relative_to (ADR 0057, point 6).
+  std::unordered_set<std::string> node_locations_;
+  /// Kind of each named element, for nonsequential bodies and stops (ADR 0057, point 9).
+  std::unordered_map<std::string, ElementKind> element_kinds_;
   /// Location and effective state of each Stop element (ADR 0049, point 3).
   struct StopInfo {
     std::string location;

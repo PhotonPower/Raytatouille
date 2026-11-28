@@ -127,11 +127,20 @@ struct SceneHit {
   std::uint32_t medium_beyond = 0;  ///< medium of the other side
 };
 
-/// Options of the scene from the section `nonsequential` (ADR 0057, point 9; until the format
-/// exists, filled by the caller).
+/// Screen of one Stop element (ADR 0057, point 9: nonsequential.stops[].screen_scale).
+struct StopScreen {
+  std::uint32_t element = 0;  ///< index into CompiledSystem::elements(), a Stop
+  double screen_scale = 2.0;  ///< finite and > 1
+};
+
+/// Options of the scene from the section `nonsequential` (ADR 0057, point 9; scene_options()
+/// fills them from the model).
 struct SceneOptions {
-  /// Outer size of the screen of a Stop as a multiple of its aperture (ADR 0057, point 2), > 1.
+  /// Outer size of the screen of a Stop as a multiple of its aperture (ADR 0057, point 2), > 1;
+  /// for every Stop without an entry in `stop_screens`.
   double screen_scale = 2.0;
+  /// Screens of single Stop elements, at most one entry per element.
+  std::vector<StopScreen> stop_screens;
   /// Elements (indices into CompiledSystem::elements()) whose mantles absorb instead of Fresnel.
   std::vector<std::uint32_t> absorbing_rims;
   /// Detector elements switched to transparent.
@@ -173,8 +182,9 @@ class Scene {
   ///         parallel and coaxial within 1e-12, different non-circular apertures, a step at a
   ///         surface that is not rotationally symmetric, a rim outside the domain of the shape)
   ///         and nonseq.plate_not_convex
-  /// @throws std::invalid_argument for screen_scale <= 1 or not finite, an element index in the
-  ///         options that is out of range or of the wrong kind, and from Bvh (a tree deeper than
+  /// @throws std::invalid_argument for a screen_scale (also of stop_screens) <= 1 or not finite,
+  ///         an element index in the options that is out of range or of the wrong kind, a stop
+  ///         listed twice in stop_screens, and from Bvh (a tree deeper than
   ///         its traversal stack, more than 65535 faces with one box centre)
   [[nodiscard]] static Scene build(const compile::CompiledSystem& system,
                                    const SceneOptions& options = {});

@@ -27,7 +27,7 @@ from raytatouille import model
 #: Every optional key is missing, so each first instance of a class in this system carries the
 #: parser's defaults. Required keys have arbitrary values; the stop-size aperture has no value.
 DEFAULTS_TEXT = """{
-  "schema_version": "0.13.0",
+  "schema_version": "0.14.0",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.5}],
   "aperture": {"type": "stop_size"},
@@ -87,6 +87,12 @@ ENUM_NAMES: dict[type, dict[str, str]] = {
                                   "endpoint": "ENDPOINT"},
     model.ToleranceClass: {"none": "NONE", "coarse": "COARSE", "normal": "NORMAL",
                            "precise": "PRECISE"},
+    # The section nonsequential (ADR 0057, point 9, #450).
+    model.NonseqSplitting: {"monte_carlo": "MONTE_CARLO", "full": "FULL"},
+    model.SourceKind: {"point": "POINT", "collimated": "COLLIMATED", "lambert": "LAMBERT"},
+    model.SourceSampling: {"random": "RANDOM", "grid": "GRID"},
+    model.RimInteraction: {"fresnel": "FRESNEL", "absorber": "ABSORBER"},
+    model.DetectorKind: {"irradiance": "IRRADIANCE", "intensity": "INTENSITY"},
 }
 
 #: Type strings of the variants (and of an assembly) and their classes.
@@ -120,6 +126,12 @@ OBSCURATION_CLASSES: dict[str, type] = {
     "elliptical": model.EllipticalObscuration,
 }
 
+#: The shape of a source is written like an aperture (decision 13 on #450); below
+#: "/nonsequential/sources/i/shape" these classes apply.
+SOURCE_SHAPE_CLASSES: dict[str, type] = {
+    "circular": model.SourceCircle, "rectangular": model.SourceRectangle,
+}
+
 #: Operand types that also set an enum attribute: (attribute, value).
 OPERAND_ENUMS: dict[str, tuple[str, Any]] = {
     "efl": ("quantity", model.FirstOrderQuantity.EFL),
@@ -138,8 +150,11 @@ READ_ONLY_CLASSES: list[type] = [
     model.ToleranceSet, model.ToleranceItem, model.ToleranceClassOverride,
     model.ToleranceValueOverride, model.TolerancePivotOverride, model.Compensator,
     model.Criterion, model.MonteCarloDefaults,
+    model.Nonsequential, model.NonseqSource, model.IrradianceDetectorSpec,
+    model.IntensityDetectorSpec, model.NonseqBody, model.NonseqStop,
     *(c for c in VARIANT_CLASSES.values() if c is not model.Assembly),
     *OBSCURATION_CLASSES.values(),
+    *SOURCE_SHAPE_CLASSES.values(),
 ]
 
 #: File keys whose attribute has another name (the JSON key "object" would shadow the builtin
@@ -235,6 +250,24 @@ for _cls, _obj in first_instances(rt.System.from_json(json.dumps(
         {**json.loads(DEFAULTS_TEXT), "tolerances": TOLERANCE_DEFAULTS}))).items():
     DEFAULTS.setdefault(_cls, _obj)
 
+#: One entry of every class of the section nonsequential with only its required keys (ADR 0057,
+#: point 9), added to DEFAULTS in the same way; System keeps None without the section.
+NONSEQ_DEFAULTS: dict[str, Any] = {
+    "sources": [{"name": "P", "kind": "point", "power": 1.0, "rays": 1},
+                {"name": "C", "kind": "collimated", "shape": {"type": "circular", "radius": 1.0},
+                 "power": 1.0, "rays": 1},
+                {"name": "R", "kind": "collimated",
+                 "shape": {"type": "rectangular", "half_width_x": 1.0, "half_width_y": 1.0},
+                 "power": 1.0, "rays": 1}],
+    "detectors": [{"name": "D", "kind": "irradiance", "surface": "S0"},
+                  {"name": "F", "kind": "intensity"}],
+    "bodies": [{"element": "L"}],
+    "stops": [{"element": "L"}],
+}
+for _section in ({}, NONSEQ_DEFAULTS):  # first the empty section: Nonsequential's defaults
+    for _cls, _obj in first_instances(rt.System.from_json(json.dumps(
+            {**json.loads(DEFAULTS_TEXT), "nonsequential": _section}))).items():
+        DEFAULTS.setdefault(_cls, _obj)
 
 def check(expected: Any, actual: Any, where: str) -> None:
     """Compares a value of the file (JSON) with the typed copy; see the module docstring."""
@@ -281,7 +314,9 @@ def check(expected: Any, actual: Any, where: str) -> None:
                 check(value, actual.type, at)
                 covered.add("type")
             else:  # a variant or an assembly
-                classes = OBSCURATION_CLASSES if "/obscurations/" in at else VARIANT_CLASSES
+                classes = (OBSCURATION_CLASSES if "/obscurations/" in at
+                           else SOURCE_SHAPE_CLASSES if at.startswith("/nonsequential/sources/")
+                           else VARIANT_CLASSES)
                 assert type(actual) is classes[value], at
                 if value in OPERAND_ENUMS:  # the type also names the quantity or coordinate
                     attr, member = OPERAND_ENUMS[value]

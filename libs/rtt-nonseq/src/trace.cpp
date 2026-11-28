@@ -573,6 +573,8 @@ std::vector<DetectorField> prepare_detectors(const compile::CompiledSystem& syst
       }
       if (irr->nx == 0 || irr->ny == 0)
         throw std::invalid_argument("nonseq::trace: detector with 0 pixels");
+      if (std::uint64_t{irr->nx} * irr->ny > kMaxDetectorCells)
+        throw std::invalid_argument("nonseq::trace: detector with more than 2^24 pixels");
       const CompiledSurface& s = scene.surfaces()[scene.faces()[irr->face].surface];
       const std::string& loc = system.surfaces()[scene.faces()[irr->face].system_surface].location;
       const auto* rect =
@@ -598,6 +600,8 @@ std::vector<DetectorField> prepare_detectors(const compile::CompiledSystem& syst
         throw std::invalid_argument("nonseq::trace: intensity max_angle must be in (0, pi]");
       if (in.n_theta == 0 || in.n_phi == 0)
         throw std::invalid_argument("nonseq::trace: detector with 0 cells");
+      if (std::uint64_t{in.n_theta} * in.n_phi > kMaxDetectorCells)
+        throw std::invalid_argument("nonseq::trace: detector with more than 2^24 cells");
       if (!in.pose.rotation().allFinite())
         throw std::invalid_argument("nonseq::trace: intensity detector pose not finite");
       f.rows = in.n_theta;

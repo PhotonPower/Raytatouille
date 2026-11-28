@@ -1,0 +1,68 @@
+{
+  "schema_version": "0.14.0",
+  "name": "M9 case 6: polar intensity of a point source (cone 60 deg), I = Phi/(2 pi (1 - cos theta_max)) (NBS TN 910-1, Eq. (A2-10)); the rays pass the opening of a stop (radius 50 mm at z = 20 mm)",
+  "units": {"length": "mm", "wavelength": "um"},
+  "wavelengths": [
+    {"um": 0.5876, "reference": true}
+  ],
+  "aperture": {"type": "epd", "value": 20.0},
+  "fields": {
+    "points": [
+      {}
+    ]
+  },
+  "root": {
+    "type": "assembly",
+    "name": "system",
+    "children": [
+      {
+        "type": "detector",
+        "name": "image",
+        "pose": {"position": [0.0, 0.0, -10.0]},
+        "surfaces": [
+          {
+            "id": "IMG",
+            "aperture": {"type": "rectangular", "half_width_x": 5.0, "half_width_y": 5.0}
+          }
+        ]
+      },
+      {
+        "type": "stop",
+        "name": "stop",
+        "pose": {"position": [0.0, 0.0, 20.0]},
+        "surfaces": [
+          {
+            "id": "STO",
+            "aperture": {"type": "circular", "radius": 50.0}
+          }
+        ]
+      }
+    ]
+  },
+  "paths": [
+    {"name": "main", "events": "auto"}
+  ],
+  "nonsequential": {
+    "sources": [
+      {
+        "name": "point",
+        "kind": "point",
+        "max_angle_deg": 60.0,
+        "power": 1.5,
+        "rays": 1000000,
+        "sampling": "grid"
+      }
+    ],
+    "detectors": [
+      {
+        "name": "far",
+        "kind": "intensity",
+        "theta_max_deg": 60.0,
+        "bins": [10, 8]
+      }
+    ],
+    "stops": [
+      {"element": "stop", "screen_scale": 3.0}
+    ]
+  }
+}
