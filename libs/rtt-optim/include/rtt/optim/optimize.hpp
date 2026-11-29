@@ -43,7 +43,9 @@ struct OptimizeOptions {
   double tau = 1e-3;                    ///< mu_0 = tau max diag(J^T J) (point 7)
   /// eps_f, the relative noise of a merit evaluation (point 9). It sets only the step of the
   /// central differences, h = eps_f^(1/3) max(|theta|, s) in internal values theta, with the
-  /// scale s = |theta| at the start (1 for a start at 0 or two bounds; ADR 0030, addendum #448);
+  /// scale s = |theta| at the start for a variable without bounds (1 for a start at 0 or with
+  /// bounds; ADR 0030, addendum #448). A tiny start such as 1e-18 gives a tiny step: a variable
+  /// that should be 0 belongs at exactly 0 (warning optim.variable_stalled otherwise);
   /// it is not a convergence test (those are ftol, xtol and gtol). The default 1e-9 gives
   /// h = 1e-3 max(|theta|, s): a thousandth of the start value of a variable without bounds, e.g.
   /// 1.7e-5 /mm for a curvature of 0.017 /mm, and 1e-3 in its unit for a start at 0. With two

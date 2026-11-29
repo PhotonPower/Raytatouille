@@ -52,10 +52,10 @@ TEST_CASE("ideal lens: an evaluation at f = 0 is invalid, the run ends without e
   volatile double eps_f = rtt::optim::kMeritPrecision;  // not a constant for the compiler
   options.function_precision = eps_f;
   const double h = std::cbrt(static_cast<double>(eps_f));
-  // Precondition, checked loudly: 1 - h_solver = K with the solver's formula, F = 0 there.
+  // K as the solver's theta - h: theta_0 = 1 = s, so h_solver = h max(|1|, 1) = h, and the
+  // expression X - K is exactly 0 at X = 1 - h. The content guard is the failed evaluation below.
   const double k = 1.0 - h * std::max(std::abs(1.0), 1.0);
   REQUIRE(h < 1.0);
-  REQUIRE((1.0 - h) - k == 0.0);
   rtt::model::ParameterRow x;
   x.name = "X";
   x.form = 1.0;
@@ -67,8 +67,7 @@ TEST_CASE("ideal lens: an evaluation at f = 0 is invalid, the run ends without e
   fr.name = "F";
   fr.form = rtt::model::ParameterExpression{"X - K"};
   s.parameters = {x, kr, fr};
-  Param f(h);
-  f.param = "F";
+  const Param f = Param::bound("F");
   std::get<IdealLens>(std::get<Element>(s.root.children[1].value).surfaces[0].interaction)
       .focal_length = f;
   using rtt::model::EventKind;

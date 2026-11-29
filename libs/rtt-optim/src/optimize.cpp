@@ -321,6 +321,13 @@ OptimResult run(const model::System& system,
       result.diagnostics.push_back(diagnostic("optim.parameter_at_bound", v.pointer,
                                               "the result lies at a bound of the variable"));
     }
+    if (lm.stalled[j] != 0) {  // ADR 0030, addendum #448
+      result.diagnostics.push_back(diagnostic(
+          "optim.variable_stalled", v.pointer,
+          "the variable did not move; its start value " + std::to_string(v.start) +
+              " sets the difference step, which may be too small to change the merit function "
+              "(set a variable that should be 0 to exactly 0)"));
+    }
   }
   result.patch = patch_of(variables, lm.p, lm.changed);
 

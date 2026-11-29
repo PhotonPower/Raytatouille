@@ -17,6 +17,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -718,4 +720,39 @@ TEST_CASE("LM: a Jacobian column with one invalid side is one-sided (#289)", "[o
       levenberg_marquardt(edge(std::numeric_limits<double>::infinity()), 1, {p0}, free_bounds(1));
   check_converged(free_run);
   CHECK(free_run.failed_evaluations == 0);
+}
+
+TEST_CASE("LM: the difference step scales with the start of a variable without bounds (#448)",
+          "[optim][lm]") {
+  // ADR 0030, addendum #448: h = cbrt(eps_f) max(|theta|, s), s = |theta_0| without bounds, 1
+  // for a start at 0 and with bounds. f(p) = (1 + p) - 1.5: a start at 1e-18 gives h = 1e-21 *
+  // cbrt(eps_f), below the resolution of 1 + p, so the start Jacobian column is 0 and the
+  // variable cannot move: it is reported as stalled. The same residual from a start at 0 (s = 1)
+  // and from a start 1e-9 above a lower bound at 0 (s = 1, theta ~ sqrt(2e-9)) reaches p = 0.5.
+  const auto shifted = [](std::span<const double> p, std::span<double> out) {
+    out[0] = (1.0 + p[0]) - 1.5;
+    return true;
+  };
+  const LmResult tiny = levenberg_marquardt(shifted, 1, {1e-18}, free_bounds(1));
+  CHECK(tiny.changed[0] == 0);
+  CHECK(tiny.stalled[0] == 1);
+  CHECK(tiny.p[0] == 1e-18);
+  const LmResult zero = levenberg_marquardt(shifted, 1, {0.0}, free_bounds(1));
+  CHECK(zero.changed[0] == 1);
+  CHECK(zero.stalled[0] == 0);
+  CHECK(std::abs(zero.p[0] - 0.5) <= 1e-8);
+  const LmResult near_bound =
+      levenberg_marquardt(shifted, 1, {1e-9}, std::vector<Bounds>{Bounds{0.0, std::nullopt}});
+  CHECK(near_bound.changed[0] == 1);
+  CHECK(near_bound.stalled[0] == 0);
+  CHECK(std::abs(near_bound.p[0] - 0.5) <= 1e-8);
+  // A small start that is resolved: f(p) = p - 0.02 from 0.01, h = 1e-5 cbrt(eps_f) * 1e3, the
+  // variable moves and is not reported.
+  const auto linear = [](std::span<const double> p, std::span<double> out) {
+    out[0] = p[0] - 0.02;
+    return true;
+  };
+  const LmResult small = levenberg_marquardt(linear, 1, {0.01}, free_bounds(1));
+  CHECK(small.stalled[0] == 0);
+  CHECK(std::abs(small.p[0] - 0.02) <= 1e-12);
 }

@@ -302,6 +302,8 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
      "rays of a merit generator were lost in the final state"},
     {"optim.variable_inactive", Severity::Warning, "optim",
      "variable Param in an inactive node; it is not a variable and keeps its value"},
+    {"optim.variable_stalled", Severity::Warning, "optim",
+     "a variable with a small start value did not move; its difference step may be too small"},
     {"param.bound_conflict", Severity::Error, "validate", "bound Param with variable or bounds"},
     {"param.unknown_parameter", Severity::Error, "validate",
      "Param bound to an unknown parameter row"},

@@ -186,12 +186,14 @@ class Run {
     theta0_.resize(n_);
     for (std::size_t j = 0; j < n_; ++j) theta0_[j] = to_internal(p0_[j], bounds_[j]);
     theta_ = theta0_;
-    // Scale of the difference step (ADR 0030, addendum #448): |theta_j| at the start, 1 for a
-    // start at 0 and for two bounds, where theta is an angle in [-pi/2, pi/2].
+    // Scale of the difference step (ADR 0030, addendum #448): |theta_j| at the start for a
+    // variable without bounds (theta = p); 1 for a start at 0 and for a variable with bounds,
+    // where theta is an angle (two bounds) or about sqrt(2 * distance to the bound) (one bound),
+    // neither a scale of the variable.
     scale_.resize(n_);
     for (std::size_t j = 0; j < n_; ++j) {
-      const bool two_bounds = bounds_[j].min.has_value() && bounds_[j].max.has_value();
-      scale_[j] = two_bounds || theta0_[j] == 0.0 ? 1.0 : std::abs(theta0_[j]);
+      const bool bounded = bounds_[j].min.has_value() || bounds_[j].max.has_value();
+      scale_[j] = (bounded || theta0_[j] == 0.0) ? 1.0 : std::abs(theta0_[j]);
     }
   }
 
@@ -260,10 +262,12 @@ class Run {
   std::vector<double> scale_;  // s_j of the difference step h_j = eps_f^(1/3) max(|theta_j|, s_j)
   std::vector<double> f_;      // residuals there
   double merit_ = kNaN;
-  Columns j_;              // Jacobian in theta at theta_
-  std::vector<double> d_;  // scaling D (MINPACK-1 section 2.5), fixed after the start
-  std::vector<double> a_;  // J^T J, n x n row-major
-  std::vector<double> g_;  // J^T f
+  Columns j_;                    // Jacobian in theta at theta_
+  std::vector<double> d_;        // scaling D (MINPACK-1 section 2.5), fixed after the start
+  std::vector<double> a_;        // J^T J, n x n row-major
+  std::vector<double> g_;        // J^T f
+  std::vector<double> g_start_;  // g at the start Jacobian (addendum #448)
+  std::vector<std::uint8_t> zero_column_start_;  // 1 if column j of the start Jacobian is 0
   std::size_t evaluations_ = 0;
   std::size_t failed_evaluations_ = 0;
   int k_ = 0;
@@ -283,8 +287,8 @@ class Run {
 // error eps_f |f| / h. Their sum is smallest for h = (3 eps_f |f| / |f'''|)^(1/3), so h is
 // proportional to eps_f^(1/3) when |f| / |f'''| is of the order max(|theta|, s)^3 with s the
 // scale on which f varies. s_j is |theta_j| at the start (a curvature of 0.017/mm varies on its
-// own scale, not on 1/mm), 1 for a start at 0 and for two bounds (theta an angle). Model: the
-// forward difference of MINPACK-1, section 2.4, with h = sqrt(EPSFCN) |x| (sqrt for the forward
+// own scale, not on 1/mm) for a variable without bounds, 1 for a start at 0 and with bounds. Model:
+// the forward difference of MINPACK-1, section 2.4, with h = sqrt(EPSFCN) |x| (sqrt for the forward
 // difference). The denominator is the difference of the two points as represented, (theta + h) -
 // (theta - h), so the rounding of theta +- h does not enter the slope.
 Run::JacobianOutcome Run::jacobian() {
@@ -399,6 +403,15 @@ void Run::normal_equations() {
       a_[c * n_ + r] = sum;
     }
   }
+  if (g_start_.empty()) {  // the first call: the start Jacobian (addendum #448)
+    g_start_ = g_;
+    zero_column_start_.assign(n_, 1);
+    for (std::size_t c = 0; c < n_; ++c) {
+      for (std::size_t i = 0; i < j_.m; ++i) {
+        if (j_(i, c) != 0.0) zero_column_start_[c] = 0;
+      }
+    }
+  }
 }
 
 // Reports the accepted state to on_accepted_ (ADR 0030, addendum #378); false if the callback
@@ -424,9 +437,16 @@ LmResult Run::finish(LmStatus status) {
   external(theta_, r.p);
   r.changed.resize(n_);
   r.at_bound.resize(n_);
+  r.stalled.assign(n_, 0);
   for (std::size_t j = 0; j < n_; ++j) {
     r.changed[j] = same_bits(theta_[j], theta0_[j]) ? 0 : 1;
     r.at_bound[j] = at_bound(r.p[j], bounds_[j]) ? 1 : 0;
+    // Addendum #448: a small start (scale < 1) that did not move although the start Jacobian saw
+    // it as nothing (a zero column: the step lies below the resolution of f) or gave it a gradient.
+    if (r.changed[j] == 0 && scale_[j] < 1.0 && !g_start_.empty() &&
+        (zero_column_start_[j] != 0 || g_start_[j] != 0.0)) {
+      r.stalled[j] = 1;
+    }
   }
   r.f = f_;
   r.F = f_.empty() ? kNaN : merit_;

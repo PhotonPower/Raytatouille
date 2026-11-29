@@ -431,7 +431,10 @@ OptimResult check_against_prediction(const System& s,
   const rtt::optim::MeritFunction merit(s, lib, nullptr);
   const auto& vars = merit.variables();
   REQUIRE(vars.size() == n);
-  for (const auto& v : vars) REQUIRE(!v.bounds.min.has_value());
+  for (const auto& v : vars) {  // theta = p (solver_steps assumes no bounds)
+    REQUIRE(!v.bounds.min.has_value());
+    REQUIRE(!v.bounds.max.has_value());
+  }
   // Newton correction from the reference.
   const Vec h_acc_ref = steps(p_ref, 1e-6);
   const Vec f_ref = residuals_at(merit, p_ref);

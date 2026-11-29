@@ -1162,3 +1162,27 @@ TEST_CASE("optimize: several constraints around an ordinary operand", "[optim][1
     CHECK(has(e.diagnostics(), "optim.constraint_infeasible", "/optimization/operands/2"));
   }
 }
+
+TEST_CASE("optimize: a variable stalled by a tiny start value is reported (#448)",
+          "[optim][optimize]") {
+  // ADR 0030, addendum #448: m5/singlet_solve with the curvature row C1 started at 1e-18 instead
+  // of 0.0097: its difference step 1e-21 does not change the merit function, C1 stays, and the
+  // result carries the warning optim.variable_stalled at the pointer of the row. Started at its
+  // file value, C1 moves and there is no such warning (content guard).
+  System s = load("m5/singlet_solve.rtt.json");
+  REQUIRE(s.parameters[3].name == "C1");
+  const auto stalled = [](const rtt::optim::OptimResult& r) {
+    for (const auto& d : r.diagnostics) {
+      if (d.code == "optim.variable_stalled") return d.location;
+    }
+    return std::string();
+  };
+  const rtt::optim::OptimResult normal = rtt::optim::optimize(s, MaterialLibrary{});
+  CHECK(stalled(normal).empty());
+  REQUIRE_FALSE(normal.variables.empty());
+  CHECK(normal.variables[0].changed);
+  s.parameters[3].form = 1e-18;
+  const rtt::optim::OptimResult tiny = rtt::optim::optimize(s, MaterialLibrary{});
+  CHECK(stalled(tiny) == "/parameters/3/value");
+  CHECK_FALSE(tiny.variables[0].changed);
+}
