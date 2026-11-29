@@ -43,7 +43,9 @@ void validate(const GriddedField& field) {
   if (!field.lattice.allFinite() || !std::isfinite(det) || det == 0.0) {
     throw std::invalid_argument("GriddedField: lattice must be finite and regular");
   }
-  if (!field.curvature.allFinite() || field.curvature(0, 1) != field.curvature(1, 0)) {
+  const Mat2& c = field.curvature;
+  const double c_max = c.cwiseAbs().maxCoeff();
+  if (!c.allFinite() || std::abs(c(0, 1) - c(1, 0)) > 8.0 * 0x1p-53 * c_max) {
     throw std::invalid_argument("GriddedField: curvature must be finite and symmetric");
   }
   check_medium(field.wavelength_um, field.refractive_index, "GriddedField");

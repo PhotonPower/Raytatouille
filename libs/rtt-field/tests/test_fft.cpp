@@ -1,10 +1,13 @@
 // Internal DFT of rtt-field (ADR 0059, point 6): pocketfft behind detail::fft1/fft2, the same
 // wrapper as rtt-analysis (ADR 0033, point 1).
 //
-// Error bound as in rtt-analysis/tests/test_fft.cpp (estimate of #204, coarse, docs/quellen.md):
-// c_fft(L) u sum_j |x_j| per element with c_fft(L) = 30 ceil(log2(2L)), u = 2^-53, plus 12 u
-// sum_j |x_j| for the naive reference DFT. It separates the errors that matter here (sign
-// convention, index, normalisation, wrong axis), which are O(1).
+// Error bounds as in rtt-analysis/tests/test_fft.cpp (estimate of #204, coarse,
+// docs/quellen.md, row "Fehlerschranke der FFT im Test"): per element of a 1D transform of
+// length L, (c_fft(L) + 12) u sum_j |x_j| with c_fft(L) = 30 ceil(log2(2L)) and u = 2^-53, where
+// 12 u covers the reference (naive DFT, Neumaier summation, twiddles from std::cos/std::sin of
+// 2 pi ((j k) mod L)/L); a 2D transform is two passes, (c_fft(rows) + c_fft(cols) + 24) u
+// sum_j |x_j|, and so is the reference here (rows, then columns). The bounds separate the errors
+// that matter (sign convention, index, normalisation, wrong axis), which are O(1).
 
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -29,29 +32,67 @@ double c_fft(std::size_t n) {
   return 30.0 * std::ceil(std::log2(2.0 * static_cast<double>(n)));
 }
 
-// Naive DFT of a row-major rows x cols array, sign -1 (Forward) or +1 (Backward); twiddles from
-// the reduced index (j k) mod L.
+// Neumaier summation of complex values (real and imaginary parts separately).
+C neumaier(const std::vector<C>& terms) {
+  double sr = 0.0;
+  double cr = 0.0;
+  double si = 0.0;
+  double ci = 0.0;
+  const auto add = [](double& s, double& c, double v) {
+    const double t = s + v;
+    c += std::abs(s) >= std::abs(v) ? (s - t) + v : (v - t) + s;
+    s = t;
+  };
+  for (const C& z : terms) {
+    add(sr, cr, z.real());
+    add(si, ci, z.imag());
+  }
+  return {sr + cr, si + ci};
+}
+
+// Naive 1D DFT with sign -1 (Forward) or +1 (Backward), twiddles from the reduced index.
+std::vector<C> naive_dft1(const std::vector<C>& x, double sign) {
+  const std::size_t n = x.size();
+  std::vector<C> y(n);
+  std::vector<C> terms(n);
+  for (std::size_t k = 0; k < n; ++k) {
+    for (std::size_t j = 0; j < n; ++j) {
+      const double a =
+          2.0 * std::numbers::pi * static_cast<double>((j * k) % n) / static_cast<double>(n);
+      terms[j] = x[j] * C{std::cos(a), sign * std::sin(a)};
+    }
+    y[k] = neumaier(terms);
+  }
+  return y;
+}
+
+// Naive 2D DFT of a row-major rows x cols array: rows, then columns.
 std::vector<C> naive_dft2(const std::vector<C>& x,
                           std::size_t rows,
                           std::size_t cols,
                           double sign) {
-  std::vector<C> y(x.size());
-  for (std::size_t kr = 0; kr < rows; ++kr) {
-    for (std::size_t kc = 0; kc < cols; ++kc) {
-      C sum{0.0, 0.0};
-      for (std::size_t jr = 0; jr < rows; ++jr) {
-        for (std::size_t jc = 0; jc < cols; ++jc) {
-          const double ar = 2.0 * std::numbers::pi * static_cast<double>((jr * kr) % rows) /
-                            static_cast<double>(rows);
-          const double ac = 2.0 * std::numbers::pi * static_cast<double>((jc * kc) % cols) /
-                            static_cast<double>(cols);
-          sum += x[jr * cols + jc] * std::polar(1.0, sign * (ar + ac));
-        }
-      }
-      y[kr * cols + kc] = sum;
-    }
+  std::vector<C> y = x;
+  std::vector<C> line(cols);
+  for (std::size_t r = 0; r < rows; ++r) {
+    for (std::size_t c = 0; c < cols; ++c) line[c] = y[r * cols + c];
+    line = naive_dft1(line, sign);
+    for (std::size_t c = 0; c < cols; ++c) y[r * cols + c] = line[c];
+  }
+  std::vector<C> column(rows);
+  for (std::size_t c = 0; c < cols; ++c) {
+    for (std::size_t r = 0; r < rows; ++r) column[r] = y[r * cols + c];
+    column = naive_dft1(column, sign);
+    for (std::size_t r = 0; r < rows; ++r) y[r * cols + c] = column[r];
   }
   return y;
+}
+
+double bound1(std::size_t n, double sum_abs) {
+  return (c_fft(n) + 12.0) * kU * sum_abs;
+}
+
+double bound2(std::size_t rows, std::size_t cols, double sum_abs) {
+  return (c_fft(rows) + c_fft(cols) + 24.0) * kU * sum_abs;
 }
 
 std::vector<C> sample(std::size_t n) {
@@ -77,7 +118,7 @@ TEST_CASE("fft2 matches the naive DFT in both directions", "[field][fft]") {
     const std::size_t rows = s[0];
     const std::size_t cols = s[1];
     const std::vector<C> x = sample(rows * cols);
-    const double bound = (c_fft(rows * cols) + 12.0) * kU * abs_sum(x);
+    const double bound = bound2(rows, cols, abs_sum(x));
     for (const FftDirection dir : {FftDirection::Forward, FftDirection::Backward}) {
       std::vector<C> y = x;
       fft2(y, rows, cols, dir);
@@ -100,7 +141,7 @@ TEST_CASE("fft1 forward has the sign -2 pi i j k / n (shifted delta)", "[field][
   for (std::size_t k = 0; k < n; ++k) {
     const C expected =
         std::polar(1.0, -2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(n));
-    CHECK(std::abs(x[k] - expected) <= 1e-15);
+    CHECK(std::abs(x[k] - expected) <= bound1(n, 1.0));
   }
 }
 
@@ -115,7 +156,8 @@ TEST_CASE("fft2 backward after forward gives rows * cols * x, bitwise repeatable
   CHECK(again == y);  // no plan cache, no state: the same bits on every call
   fft2(y, rows, cols, FftDirection::Backward);
   const double scale = static_cast<double>(rows * cols);
-  const double bound = 2.0 * (c_fft(rows * cols) + 12.0) * kU * abs_sum(x) * scale;
+  // Two transforms: the forward error, scaled through the backward pass, plus its own.
+  const double bound = 2.0 * bound2(rows, cols, abs_sum(x)) * scale;
   for (std::size_t i = 0; i < x.size(); ++i) CHECK(std::abs(y[i] - scale * x[i]) <= bound);
 }
 

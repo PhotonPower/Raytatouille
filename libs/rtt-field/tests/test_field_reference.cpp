@@ -17,6 +17,7 @@
 
 using rtt::field::test::Array;
 using rtt::field::test::decode_array;
+using rtt::field::test::decode_complex;
 using rtt::field::test::decode_float;
 using rtt::field::test::Dtype;
 using rtt::field::test::FieldReference;
@@ -40,10 +41,19 @@ std::vector<std::filesystem::path> reference_files() {
   return files;
 }
 
-// Decodes every array below `j` and counts them per dtype.
+// Decodes every array below `j`, through objects and lists.
 void decode_all(const Json& j, const std::string& pointer, std::vector<Array>& out) {
   if (is_array(j)) {
     out.push_back(decode_array(j, pointer));
+    return;
+  }
+  if (j.is_array()) {
+    for (std::size_t i = 0; i < j.size(); ++i) {
+      std::string child = pointer;
+      child += '/';
+      child += std::to_string(i);
+      decode_all(j[i], child, out);
+    }
     return;
   }
   if (j.is_object()) {
@@ -86,6 +96,7 @@ TEST_CASE("every reference file of Fieldtracing is read and all its arrays decod
     CHECK_FALSE(r.description.empty());
     CHECK_FALSE(r.source.empty());
     std::vector<Array> arrays;
+    decode_all(r.parameters, "/data/parameters", arrays);
     decode_all(r.inputs, "/data/inputs", arrays);
     decode_all(r.expected, "/data/expected", arrays);
     decode_all(r.reference, "/data/reference", arrays);
@@ -168,6 +179,17 @@ TEST_CASE("decoding errors carry the JSON pointer", "[field][reference]") {
             .rfind("/x/values/0", 0) == 0);
   CHECK(message(Json::parse(R"({"dtype": "float64", "shape": [1]})")).rfind("/x", 0) == 0);
   CHECK_THROWS_AS(decode_float(Json::parse(R"("NaN")"), "/f"), ReferenceError);
+  // int64 beyond its range, extra keys next to the reserved "dtype", complex scalars
+  CHECK(message(Json::parse(R"({"dtype": "int64", "shape": [1], "values": [9223372036854775808]})"))
+            .rfind("/x/values/0", 0) == 0);
+  CHECK(message(Json::parse(R"({"dtype": "float64", "shape": [1], "values": [1], "unit": "mm"})"))
+            .rfind("/x", 0) == 0);
+  CHECK(
+      is_array(Json::parse(R"({"dtype": "float64", "shape": [1], "values": [1], "unit": "mm"})")));
+  CHECK(decode_complex(Json::parse(R"({"complex": [1.5, "-Infinity"]})"), "/c") ==
+        std::complex<double>(1.5, -std::numeric_limits<double>::infinity()));
+  CHECK_THROWS_AS(decode_complex(Json::parse(R"({"complex": [1.5]})"), "/c"), ReferenceError);
+  CHECK_THROWS_AS(decode_complex(Json::parse("1.5"), "/c"), ReferenceError);
 }
 
 TEST_CASE("envelope and data keys are checked", "[field][reference]") {

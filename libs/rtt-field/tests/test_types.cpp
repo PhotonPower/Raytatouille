@@ -1,6 +1,7 @@
 // Common types of rtt-field (ADR 0059, point 3): size and value checks at the API boundary.
 
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -102,6 +103,12 @@ TEST_CASE("GriddedField: n, values, step, lattice, curvature and medium are chec
   g = ok;
   g.curvature << 1.0, 0.5, 0.5, -2.0;  // symmetric, indefinite: allowed (astigmatic carrier)
   CHECK_NOTHROW(rtt::field::validate(g));
+  g = ok;
+  g.curvature << 2.0, 0.5, std::nextafter(0.5, 1.0), 1.0;  // 1 ulp from symmetric: rounding
+  CHECK_NOTHROW(rtt::field::validate(g));
+  g = ok;
+  g.curvature << 2.0, 0.5, 0.5 + 1e-12, 1.0;  // beyond 8 u max|C_ij|
+  CHECK_THROWS_AS(rtt::field::validate(g), std::invalid_argument);
   g = ok;
   g.wavelength_um = std::numeric_limits<double>::quiet_NaN();
   CHECK_THROWS_AS(rtt::field::validate(g), std::invalid_argument);

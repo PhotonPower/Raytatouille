@@ -64,7 +64,7 @@ struct FieldReference {
   Tolerance reference_tolerance;
 };
 
-/// True if `j` is an encoded array (an object with exactly "dtype", "shape" and "values").
+/// True if `j` is meant as an encoded array: an object with the reserved key "dtype".
 [[nodiscard]] bool is_array(const nlohmann::json& j);
 
 /// Decodes an encoded array.
@@ -75,6 +75,11 @@ struct FieldReference {
 /// Decodes a float scalar: a JSON number or {"float": number | "NaN" | "Infinity" | "-Infinity"}.
 /// @throws ReferenceError otherwise
 [[nodiscard]] double decode_float(const nlohmann::json& j, const std::string& pointer);
+
+/// Decodes a complex scalar {"complex": [re, im]}; re and im as float elements.
+/// @throws ReferenceError otherwise
+[[nodiscard]] std::complex<double> decode_complex(const nlohmann::json& j,
+                                                  const std::string& pointer);
 
 /// Parses the text of a reference file (strict parser of rtt-json, ADR 0020).
 /// @throws ReferenceError for a wrong envelope (format, type, schema_version 0.1.x), a missing or

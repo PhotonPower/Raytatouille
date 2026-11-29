@@ -1,4 +1,5 @@
-// The only translation unit that includes pocketfft (ADR 0033, point 1; ODR): without its thread
+// The only translation unit of rtt-analysis that includes pocketfft (ADR 0033, point 1; ODR;
+// rtt-field/src/fft.cpp defines the same macros, ADR 0059): without its thread
 // pool, without SIMD paths that depend on -m flags, and without the plan cache, so the dependency
 // holds no mutable global state (rule 4) and the result depends only on the input.
 //

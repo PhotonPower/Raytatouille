@@ -1,6 +1,7 @@
 #include "field_reference.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -65,12 +66,16 @@ Tolerance tolerance(const Json& object, const char* key, const std::string& poin
 }  // namespace
 
 bool is_array(const Json& j) {
-  return j.is_object() && j.size() == 3 && j.contains("dtype") && j.contains("shape") &&
-         j.contains("values");
+  // "dtype" is reserved for arrays (ADR 0023): an object with it is an array, and decode_array
+  // rejects it if the other keys do not fit.
+  return j.is_object() && j.contains("dtype");
 }
 
 Array decode_array(const Json& j, const std::string& pointer) {
-  if (!is_array(j)) throw ReferenceError(pointer, "expected {\"dtype\", \"shape\", \"values\"}");
+  if (!j.is_object() || j.size() != 3 || !j.contains("dtype") || !j.contains("shape") ||
+      !j.contains("values")) {
+    throw ReferenceError(pointer, "expected {\"dtype\", \"shape\", \"values\"}");
+  }
   Array a;
   const Json& dtype = j.at("dtype");
   if (dtype == "float64") {
@@ -111,7 +116,13 @@ Array decode_array(const Json& j, const std::string& pointer) {
         a.complex.emplace_back(element(v[0], ip + "/0"), element(v[1], ip + "/1"));
         break;
       case Dtype::Int64:
-        if (!v.is_number_integer()) throw ReferenceError(ip, "expected an integer");
+        // number_unsigned above INT64_MAX lies outside the dtype (ADR 0023, point 6)
+        if (!v.is_number_integer() ||
+            (v.is_number_unsigned() &&
+             v.get<std::uint64_t>() >
+                 static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))) {
+          throw ReferenceError(ip, "expected an integer in the range of int64");
+        }
         a.integer.push_back(v.get<std::int64_t>());
         break;
     }
@@ -125,6 +136,16 @@ double decode_float(const Json& j, const std::string& pointer) {
     return element(j.at("float"), pointer + "/float");
   }
   throw ReferenceError(pointer, "expected a number or {\"float\": ...}");
+}
+
+std::complex<double> decode_complex(const Json& j, const std::string& pointer) {
+  if (j.is_object() && j.size() == 1 && j.contains("complex")) {
+    const Json& v = j.at("complex");
+    const std::string p = pointer + "/complex";
+    if (v.is_array() && v.size() == 2) return {element(v[0], p + "/0"), element(v[1], p + "/1")};
+    throw ReferenceError(p, "expected [re, im]");
+  }
+  throw ReferenceError(pointer, "expected {\"complex\": [re, im]}");
 }
 
 FieldReference parse_field_reference(std::string_view text_in) {
