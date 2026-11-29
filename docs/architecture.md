@@ -608,7 +608,7 @@ Nach M1 können bis zu drei Agenten parallel arbeiten. M4 und M6 brauchen M2 und
 | **M6 Beugung** ✅ (0.8.0) | Zernike-Fit, FFT-PSF/MTF, Encircled Energy, Jones-Pupille, Retardance-Karten | Airy-Nullstelle, analytische MTF, Jones-Pupille eines Faltspiegels |
 | **M7 Toleranzierung** ✅ (0.9.0) | Toleranzen auf allen Ebenen, Kompensatoren, Sensitivität, Monte Carlo | Baugruppen-Kippung bewegt alle Kinder; Monte Carlo reproduzierbar |
 | **M8 Release v1.0** ✅ (1.0.0; teilweise schon in 0.10.0: Forbes Q-con/Q-bfs, ZMX-Import und -Export) | Forbes-, Zernike-, XY-, Grid-Flächen, ZMX-Import, CLI komplett, Doku, Beispiele | alle Referenzfälle grün; Benchmark-Ziel; ZMX-Testdateien korrekt importiert |
-| M9 Nicht-sequenziell (Stufe 1 ✅, #450; Streumodelle offen) | BVH, Quellen, Detektoren, Ray Splitting, Streumodelle, Strahlpfad-Reports | analytische NSC-Testfälle |
+| M9 Nicht-sequenziell (Stufe 1 ✅ in 1.1.0, #450; Streumodelle offen) | BVH, Quellen, Detektoren, Ray Splitting, Streumodelle, Strahlpfad-Reports | analytische NSC-Testfälle |
 | M10 Python-GUI | PySide6-Anwendung auf der öffentlichen API | – |
 
 **Erweiterungen:** Ergänzungen zu M6 bis M9 und weiterführende Pakete, gesammelt aus einem Vergleich mit einem kommerziellen Optikdesign-Programm, stehen mit ihrer Entscheidung (Issue, mit welchem Meilenstein, Ideenliste) in [roadmap-erweiterungen.md](roadmap-erweiterungen.md). Die Tabelle oben bleibt die Quelle für die Meilensteine.

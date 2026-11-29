@@ -4,8 +4,16 @@ Raytracing-Engine für Optikdesign: Linsen (sphärisch, asphärisch, anamorph), 
 Beschichtungen, Strahlteiler, Polarisatoren und Retarder; Polarisation von Anfang an.
 C++20 mit Python-API, Linux, Windows und macOS 26 (Apple Silicon), MIT-Lizenz.
 
-**Stand:** Version 1.0.0 (M8), auf PyPI (`pip install raytatouille`, Wheels für Python 3.10–3.14
-unter Linux x86-64, Windows x64 und macOS 26 arm64): Freiformflächen als Flächenterme
+**Stand:** Version 1.1.0, auf PyPI (`pip install raytatouille`, Wheels für Python 3.10–3.14
+unter Linux x86-64, Windows x64 und macOS 26 arm64): nichtsequenzielles Raytracing (M9 Stufe 1)
+mit geschlossenen Körpern, BVH, Monte Carlo oder vollem Splitting, Punkt-, kollimierten und
+Lambert-Quellen, Detektoren für Bestrahlungsstärke und polare Intensität und Strahlpfad-Report
+(`rt.nonseq.trace`, `rtt nonseq`); exakte Gleichheitsbedingungen in der Optimierung; paraxiales
+Modell, Analysen und Optimierung hinter ebenen Faltspiegeln; gekippte Objektebene; ZMX-Import
+mehrerer Konfigurationen, Import und Export der Zernike- und XY-Flächen; gechirpte Gitter; die
+Zielungsart als Lauf-Option der Optimierung und ein genauerer Differenzenschritt für kleine
+Variablen. Davor (1.0.0, M8):
+Freiformflächen als Flächenterme
 (`zernike_sag` nach Noll und `zernike_fringe_sag`, `xy_polynomial`, `grid_sag`) und
 Zernike-Flächenfehler als Toleranz; Aperturen als regelmäßiges Polygon und Polygon, Obskurationen
 an Flächen; die Kommandozeile komplett (`rtt trace`, `analyze`, `optimize`, `import`, mit
@@ -80,12 +88,12 @@ rtt validate tests/reference/m0/singlet.rtt.json   # Struktur und Semantik prüf
 rtt format meine_optik.rtt.json                     # in kanonische Form bringen
 ```
 
-Beispielsysteme liegen im Repository unter `tests/reference/` (je Meilenstein `m0/` bis `m7/`,
+Beispielsysteme liegen im Repository unter `tests/reference/` (je Meilenstein `m0/` bis `m9/`,
 dazu `r2/` und `r3/`), Python-Beispiele unter `examples/python/`.
 
 ## Dokumentation
 
-- **Benutzerhandbuch für die Python-API (1.0.0):** [PDF](https://github.com/PhotonPower/Raytatouille/releases/download/v1.0.0/raytatouille-handbuch-1.0.0.pdf), [LaTeX-Quelle](https://github.com/PhotonPower/Raytatouille/blob/main/docs/handbuch/README.md)
+- **Benutzerhandbuch für die Python-API (1.1.0):** [PDF](https://github.com/PhotonPower/Raytatouille/releases/download/v1.1.0/raytatouille-handbuch-1.1.0.pdf), [LaTeX-Quelle](https://github.com/PhotonPower/Raytatouille/blob/main/docs/handbuch/README.md)
 - [Architektur, Konventionen, Roadmap](https://github.com/PhotonPower/Raytatouille/blob/main/docs/architecture.md)
 - [Roadmap-Erweiterungen](https://github.com/PhotonPower/Raytatouille/blob/main/docs/roadmap-erweiterungen.md)
 - [Systemdateien `.rtt.json` schreiben (Kurzanleitung)](https://github.com/PhotonPower/Raytatouille/blob/main/docs/dateiformat.md)

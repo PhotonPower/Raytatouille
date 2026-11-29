@@ -6,6 +6,127 @@ Neue Einträge stehen bis zum nächsten Release als Fragmente in [`changelog.d/`
 
 ## [Unreleased]
 
+## [1.1.0] – Nichtsequenzielles Raytracing (M9 Stufe 1), Gleichheitsbedingungen und Faltspiegel
+
+### Hinzugefügt
+- Exakte Gleichheitsbedingungen in der Optimierung: Ein Operand mit `"constraint": "equal"`
+  (Schema 0.13.0) wird vom Löser exakt eingehalten statt als Strafgewicht minimiert, z. B.
+  „EFL = 100 mm“ neben minimalem Spot: gedämpfter KKT-Schritt mit linearisierter Bedingung und
+  Rückprojektion jedes Versuchs auf die Bedingungsfläche (ADR 0056; C++
+  `LmOptions::constraint_tolerances` im Löser `levenberg_marquardt`). Auch im
+  `compensator_merit` der Toleranzierung. Python `model.ConstraintKind`, `op.constraint`,
+  `OptimizeOptions(constraint_tolerance=...)`, `OperandValue.constraint` (Ergebnisformat 0.1.25);
+  neue Diagnosen `merit.constraint_weight`, `optim.constraint_infeasible`,
+  `optim.constraint_violated`, `optim.constraints_dependent`, `optim.constraints_too_many`. Neues
+  Beispiel `tests/reference/m5/singlet_constraint.rtt.json` (#196).
+- Zielungsart der Optimierung als Lauf-Option: `OptimizeOptions::aiming` (Python
+  `optimize(aiming=...)`, `MeritFunction(aiming=...)`, CLI `rtt optimize --aiming`), ebenso für
+  die Kriterien und Kompensatoren der Toleranzierung (`TrialOptions::aiming`,
+  `sensitivity`/`monte_carlo(aiming=...)`); Standard real wie bisher (ADR 0030, Nachtrag #291)
+  (#291).
+- Ebene Faltspiegel im paraxialen Modell und in den Analysen: Ein ebener Faltspiegel wird
+  ausgefaltet, sodass erste Ordnung, Seidel, die paraxiale Zielung, Spot, die Referenzkugel für
+  OPD, PSF und MTF, Felder als paraxiale Bildhöhe, Farblängsfehler, Verzeichnung,
+  Bildfeldwölbung, `prescription` und Optimierung auch hinter Faltspiegeln wie beim ungefalteten
+  Gegenstück rechnen; `FirstOrder` hat dafür `folds` und `image_space`. Der ZMX-Import warnt für
+  solche Systeme nicht mehr mit `zmx.paraxial_unavailable` (ADR 0054 mit Nachtrag PR B1) (#357).
+- Python: `FirstOrder.folds` und `FirstOrder.image_space` (`UnfoldedFrame` mit `to_global` und
+  `to_unfolded`) für Pfade mit ebenen Faltspiegeln; Ergebnisformat 0.1.24 mit beiden Feldern in
+  `FirstOrder` (ADR 0054, ADR 0023) (#357).
+- Gekippte Objektebene bei endlichem Objekt: `object.slope = [sx, sy]` (zwei Params) legt die
+  Objektebene auf z = z_obj + sx·x + sy·y; Objekthöhen und Feldwinkel liegen auf ihr, Zielung und
+  Strahlanalysen folgen. Der ZMX-Import liest `TILTSURF` an Fläche 0, der Export schreibt es
+  zurück. Schema 0.12.0, neue Diagnosen `object.slope_infinite` und
+  `fields.image_height_tilted_object` (ADR 0055) (#358).
+- `rtt::paraxial::paraxial_working_f_number`: die paraxiale Arbeits-F-Zahl allein, auch bei gekippter
+  Objektebene, für den Operanden `image_fnumber` (ADR 0055) (#358).
+- ZMX-Import mehrerer Konfigurationen (`MNUM` > 1): `THIC`, `CRVT`, `CONN`, `PRAM` und `APER` werden
+  Zeilen der Parametertabelle mit den Konfigurationen `C1` … `Cn`; das System jeder Konfiguration
+  ist bitgleich zum Import der Einzeldatei. Neuer Fehlercode `zmx.config_unsupported`
+  (ADR 0044, Nachtrag #361) (#361).
+- Neue Phasenschicht `chirped_grating` (Schema 0.15.0, ADR 0058): ein gechirptes Gitter, dessen
+  Liniendichte quer zu den Rillen ein Polynom G(u) = Σ G_k (u/R)^k ist, z. B. für gedruckte
+  Spektrometergitter. Die Koeffizienten sind Params und damit optimierbar; mit nur G_0 ist die
+  Schicht bitgleich zu `linear_grating`. Python: `rt.model.ChirpedGrating` (#363).
+- ZMX-Import der Flächentypen `SZERNSAG` (Zernike Standard Sag → `zernike_sag`), `FZERNSAG`
+  (Zernike Fringe Sag → `zernike_fringe_sag`) und `XPOLYNOM` (Extended Polynomial →
+  `xy_polynomial`), je auf ihrer Basis aus Konik bzw. gerader Asphäre. Neue Warnung
+  `zmx.zernike_extrapolate` für Extrapolate = 0 mit einem Halbdurchmesser über dem
+  Normierungsradius (ADR 0044, Nachtrag #430) (#430).
+- ZMX-Export von genau einem Flächenterm: `zernike_sag` als `SZERNSAG`, `zernike_fringe_sag`
+  als `FZERNSAG` (auf Ebene, Konik oder gerader Asphäre bis A16) und `xy_polynomial` als
+  `XPOLYNOM` (auf Ebene oder Konik); Import, Export und Import geben das System bitgleich zurück
+  (ADR 0045, Nachtrag #430) (#430).
+- ZMX-Export eines Zernike-Terms auf einer ungeraden Asphäre mit c = 0 und nur geraden Termen
+  A4 bis A16, wie sie der Import aus `SZERNSAG` oder `FZERNSAG` mit `CURV 0` macht
+  (ADR 0045, Nachtrag #436) (#436).
+- ZMX-Import mehrerer Konfigurationen: Dezentrierung und Kippung eines `COORDBRK` dürfen sich je
+  Konfiguration ändern (etwa ein Scanspiegel), `PPAR`-Pickups werden je Konfiguration aufgelöst
+  (ADR 0044, Nachtrag #440) (#440).
+- `rtt-math`: zählerbasierter Zufallsgenerator Philox-4×32-10 und `uniform53` in
+  `rtt/math/philox.hpp`, umgezogen aus `rtt-tolerance` (dort unter denselben Namen weiter
+  verfügbar, Ziehungen bitgleich); `rtt-trace`: `intersect_surface(ray, surface, t_min)` für den
+  nächsten Treffer hinter `t_min` (ADR 0057, Vorbereitung des nichtsequenziellen Raytracings,
+  #450).
+- Neue Bibliothek `rtt-nonseq` (ADR 0057, PR 2 von M9): Szene des nichtsequenziellen Tracers
+  aus einem `CompiledSystem`. Linsen und Platten werden zu geschlossenen Körpern mit Medien je
+  Seite und erzeugtem Mantel (Stufe und Ringschulter bei ungleichen Kreisradien, Bohrung bei
+  Innenradius); Prismen müssen konvex sein; Spiegel, dünne Elemente, Blenden (mit absorbierendem
+  Schirm) und Detektoren sind dünne Flächen. Hüllquader und BVH (SAH mit 12 Eimern) liefern den
+  nächsten Treffer. Neue Diagnosecodes `nonseq.aperture_missing`, `nonseq.plate_not_convex`,
+  `nonseq.rim_unsupported` und `nonseq.segment_thickness` (Erzeuger `nonseq`) (#450).
+- `rtt-nonseq` (ADR 0057, PR 3 von M9): Trace-Kern `rtt::nonseq::trace` für Startstrahlen
+  durch die Szene. An jedem Treffer teilt sich der Strahl nach ADR 0057, Punkt 4 (Brechung und
+  Reflexion, Beugungsordnungen, o- und e-Strahl, Strahlteiler), wahlweise per Monte Carlo
+  (Philox mit Seed) oder vollem Splitting mit Abbruch nach Tiefe und relativer Leistung.
+  Leistungsbilanz je Quelle und Wellenlänge (Detektoren, an Flächen und im Volumen absorbiert,
+  entkommen, abgeschnitten, nicht modelliert); Blöcke zu 4096 Startstrahlen machen das
+  Ergebnis unabhängig von der Thread-Zahl (#450).
+- `rtt-nonseq` (ADR 0057, PR 4 von M9): Quellen `rtt::nonseq::Source` (Punkt im Kegel,
+  kollimiert, Lambert; Kreis oder Rechteck; zufällig mit Seed oder auf einem Raster), die ihre
+  Leistung nach den Wellenlängengewichten teilen. Detektoren für die Bestrahlungsstärke
+  (W/mm², ebene Detector-Fläche mit Rechteckapertur, neue Codes `nonseq.detector_aperture` und
+  `nonseq.detector_shape`) und die polare Intensität entkommener Strahlen (W/sr). Strahlpfad-Report
+  je Quelle mit Pfaden nach Endpunkt und Leistung; auf Wunsch jeder Treffer auf einem Detektor (#450).
+- Dateiformat 0.14.0 mit dem Abschnitt `nonsequential` (ADR 0057, Punkt 9). Er beschreibt
+  Quellen (Punkt, kollimiert, Lambert; Zufall oder Raster; Pose relativ zu einem Knoten),
+  Detektoren (Bestrahlungsstärke auf einer Detektorfläche, polare Intensität), Körper mit
+  absorbierendem Mantel, Blendenschirme und die Vorgaben des Splittings. `validate` prüft den
+  Abschnitt (Codes `nonsequential.*`), die Migration 0.13 → 0.14 ändert nur die Version.
+  `rtt::nonseq::trace(system, section)` rechnet direkt aus dem Modell. Referenzsysteme der
+  Abnahmefälle liegen unter `tests/reference/m9/` (#450).
+- Nichtsequenzielles Raytracing aus Python und auf der Kommandozeile (ADR 0057):
+  `rt.nonseq.trace(system, …)` rechnet den Abschnitt `nonsequential` und liefert `NonseqResult`
+  mit den Detektorfeldern als NumPy-Arrays samt Zellgrenzen, der Leistungsbilanz als Arrays, der
+  Flächentabelle der Szene und dem Strahlpfad-Report. `rtt nonseq <datei>` schreibt dasselbe
+  Ergebnis als JSON; das Ergebnisformat 0.1.26 bekommt dafür den Typ `NonseqResult` (#450).
+- Nichtsequenzielles Raytracing, Abschluss von Stufe 1 (ADR 0057): Plots `rt.plot.irradiance`
+  und `rt.plot.intensity` für die Detektorfelder, ein Handbuchkapitel mit Beispiel, ein Rezept in
+  der Befehlsreferenz für Sprachmodelle und der Abnahmetest der Fälle 1–7 über die
+  Referenzsysteme `tests/reference/m9/` (#450).
+
+### Geändert
+- ZMX-Import: `zmx.multi_config` meldet nicht mehr jede Datei mit mehreren Konfigurationen
+  (die jetzt gelesen werden), sondern einen Konfigurationsblock, der sich nicht lesen lässt;
+  `zmx.config_mismatch` und `zmx.asphere_r2` decken zusätzlich die Fälle mehrerer Konfigurationen
+  bzw. der Zernike-Flächen ab. Das ist die bisher einzige Umdeutung eines Codes seit 1.0, als Ausnahme für
+  Fehler des ZMX-Imports (ADR 0022, Nachtrag 1.1.0) (#361).
+- Optimierung: Die Schrittweite der zentralen Differenzen skaliert bei Variablen ohne Grenze mit
+  ihrem Startwert (h = ε_f^(1/3)·max(|θ|, |θ₀|)), statt mindestens 1e−3 in ihrer Einheit zu sein.
+  Damit werden kleine Variablen wie Krümmungen genauer: An `m5/singlet_solve` liegt C1 1,3e−10/mm
+  statt 4,7e−7/mm neben dem Optimum, mit 12 statt 15 Iterationen. Variablen mit Startwert 0 oder
+  mit Grenzen rechnen wie bisher. Neue Warnung `optim.variable_stalled`, wenn eine Variable mit
+  winzigem Startwert stehen bleibt (ADR 0030, Nachtrag #448) (#448).
+
+### Behoben
+- ZMX-Import mehrerer Konfigurationen: Ein Pickup, dessen Quelle sich je Konfiguration ändert,
+  wurde still mit dem Wert der aktiven Konfiguration übernommen; jetzt wird ein `PPAR` je
+  Konfiguration aufgelöst und alles andere mit `zmx.config_unsupported` abgewiesen
+  (ADR 0044, Nachtrag #440) (#440).
+
+### Entfernt
+- Release: Das Ziel TestPyPI in `release.yml` entfällt; Releases gehen direkt auf PyPI (#437).
+
 ## [1.0.0] – Freiformflächen, CLI komplett und Handbuch (M8)
 
 ### Hinzugefügt

@@ -1,13 +1,13 @@
 % =============================================================================
-%  Raytatouille 1.0 – Benutzerhandbuch für die Python-API
+%  Raytatouille 1.1 – Benutzerhandbuch für die Python-API
 %  Übersetzen mit LuaLaTeX (oder XeLaTeX), zweimal für Verzeichnisse und Verweise:
 %      lualatex raytatouille-handbuch.tex
 %      lualatex raytatouille-handbuch.tex
 %  Benötigt: TeX Live mit babel-german, fontspec, listings, tcolorbox, booktabs,
 %  longtable, siunitx, hyperref; Schrift DejaVu Sans Mono (Code, enthält griechische
 %  Buchstaben). Die Abbildungen liegen im Unterordner abbildungen/.
-%  Alle Programmbeispiele und Ausgaben wurden mit raytatouille 1.0.0 (Release-Build des
-%  Quellstands von Tag v1.0.0, macOS 26 arm64) unter Python 3.14 ausgeführt; die Ausgaben sind
+%  Alle Programmbeispiele und Ausgaben wurden mit raytatouille 1.1.0 (Release-Build des
+%  Quellstands von Tag v1.1.0, macOS 26 arm64) unter Python 3.14 ausgeführt; die Ausgaben sind
 %  unverändert übernommen.
 %  Prüfen: python tools/handbuch_beispiele.py (zieht die Beispiele heraus, führt sie aus und
 %  vergleicht die Ausgaben).
@@ -154,7 +154,7 @@
 \setlength{\emergencystretch}{3em}
 \raggedbottom
 
-\hypersetup{pdftitle={Raytatouille 1.0 – Benutzerhandbuch für die Python-API},
+\hypersetup{pdftitle={Raytatouille 1.1 – Benutzerhandbuch für die Python-API},
   pdfauthor={Raytatouille-Dokumentation}, pdflang={de-DE}}
 
 \begin{document}
@@ -164,14 +164,14 @@
   \vspace*{30mm}
   {\sffamily\bfseries\fontsize{40}{46}\selectfont\color{rttblau} Raytatouille\par}
   \vspace{6mm}
-  {\sffamily\LARGE Version 1.0\par}
+  {\sffamily\LARGE Version 1.1\par}
   \vspace{18mm}
   {\sffamily\huge Benutzerhandbuch für die Python-API\par}
   \vspace{6mm}
   {\large Raytracing für Optikdesign in eigenen Python-Programmen\par}
   \vfill
   \begin{tabular}{rl}
-    Bibliothek: & \code{raytatouille} 1.0.0 (Git-Tag \code{v1.0.0}, PyPI)\\
+    Bibliothek: & \code{raytatouille} 1.1.0 (Git-Tag \code{v1.1.0}, PyPI)\\
     Dateiformat: & Schema 0.15.0, Ergebnisformat 0.1.26\\
     Python: & ab 3.10, NumPy ab 1.24, optional matplotlib ab 3.8\\
     Lizenz der Bibliothek: & MIT
@@ -195,7 +195,7 @@ aus Python zugänglich und liefert Ergebnisse als NumPy-Arrays. Die Bibliothek a
 eingebunden zu werden -- in Auswerteskripte, Parameterstudien, Optimierungsschleifen,
 Prüfstände, Web-Dienste oder eine eigene grafische Oberfläche.
 
-Dieses Handbuch richtet sich an Entwicklerinnen und Entwickler, die Raytatouille~1.0 in ihre
+Dieses Handbuch richtet sich an Entwicklerinnen und Entwickler, die Raytatouille~1.1 in ihre
 eigenen Python-Programme einbauen wollen. Es setzt Grundkenntnisse in Python und NumPy sowie
 in geometrischer Optik voraus (Brennweite, Pupillen, Bildfehler). Es erklärt
 \begin{itemize}
@@ -210,7 +210,7 @@ in geometrischer Optik voraus (Brennweite, Pupillen, Bildfehler). Es erklärt
 
 \section{Stand und Gültigkeit}
 
-Das Handbuch beschreibt genau die Version \textbf{1.0.0} (Git-Tag \code{v1.0.0}). Jedes
+Das Handbuch beschreibt genau die Version \textbf{1.1.0} (Git-Tag \code{v1.1.0}). Jedes
 Programmbeispiel wurde mit dem Quellstand dieser Version ausgeführt (Release-Build unter macOS~26
 arm64); die abgedruckten Ausgaben sind unverändert übernommen.
 
@@ -219,30 +219,40 @@ Ab 1.0 folgen die Versionen SemVer: Die öffentliche Python-API (die Namen in \c
 nur verträglich; inkompatible Änderungen kommen erst mit 2.0. Das Dateiformat erhöht bei
 Änderungen seine Version, ältere Dateien werden beim Lesen migriert
 (Abschnitt~\ref{sec:migration}). Die \emph{Diagnosecodes} (z.\,B. \code{material.unknown})
-werden nie umbenannt oder umgedeutet, nur ergänzt. Zahlen in den letzten Stellen können zwischen
+werden nie umbenannt oder umgedeutet, nur ergänzt; die einzige Ausnahme sind Fehler des
+ZMX-Imports (\code{zmx.*}), der nur im Kommandozeilenwerkzeug und in C++ läuft: Fällt eine
+Grenze des Imports weg, darf ihr Code eine neue Bedeutung bekommen (ADR~0022, Nachtrag zu 1.1.0).
+Zahlen in den letzten Stellen können zwischen
 Plattformen und Versionen abweichen.
 
-\begin{hinweis}[Neu seit der Ausgabe für 0.10]
-Eine Änderung ist nicht verträglich: Aperturmaße (\code{radius}, \code{inner_radius},
-\code{half_width_x}/\code{_y}, \ldots) sind seit Schema~0.11 \code{Param} statt \code{float}; den
-Wert liest man über \code{.value}, und die Bearbeitungsform schreibt sie als Objekt (ein Patch auf
-den Wert geht an \code{…/aperture/radius/value}). Die Beispiele in
-Kapitel~\ref{chap:format} sind entsprechend angepasst. Neu beschrieben sind:
+\begin{hinweis}[Neu seit der Ausgabe für 1.0]
+Dateien bis Schema~0.14 werden beim Lesen migriert. Eine Änderung ist nicht verträglich:
+\code{zmx.multi_config} meldet nicht mehr jede ZMX-Datei mit mehreren Konfigurationen, die jetzt
+gelesen werden, sondern einen Konfigurationsblock, der sich nicht lesen lässt.
+\code{zmx.config_mismatch} und \code{zmx.asphere_r2} decken zusätzlich die neuen Fälle mehrerer
+Konfigurationen bzw. der Zernike-Flächen ab. Neu beschrieben sind:
 \begin{itemize}
-  \item Schema~0.11: Freiformterme \code{zernike_sag}, \code{zernike_fringe_sag},
-        \code{xy_polynomial} und \code{grid_sag}, Aperturen als regelmäßiges Polygon und als
-        Polygon, Obskurationen an Flächen und Aperturmaße als Param
-        (Kapitel~\ref{chap:format}); die paraxiale Behandlung der Freiformterme
-        (Abschnitt~\ref{sec:freiform});
-  \item Zernike-Flächenfehler als Toleranzart \code{zernike} (Abschnitt~\ref{sec:tol-format});
-  \item Startsysteme mit \code{rt.design} und Linsenkataloge (Abschnitt~\ref{sec:design});
-  \item \code{rt.llm_reference}, die kompakte Befehlsreferenz für Sprachmodelle
-        (Kapitel~\ref{chap:api});
-  \item im Kommandozeilenwerkzeug \code{rtt trace}, \code{rtt analyze}, \code{rtt optimize} und
-        \code{rtt nonseq} mit Fortschritt und Abbruch (Anhang~\ref{chap:cli});
+  \item Schema~0.12: die gekippte Objektebene \code{object.slope} bei endlichem Objekt
+        (Kapitel~\ref{chap:format});
+  \item Schema~0.13: exakte Gleichheitsbedingungen in der Optimierung mit
+        \code{"constraint": "equal"} und \code{OptimizeOptions(constraint_tolerance=...)}
+        (Kapitel~\ref{chap:optim});
+  \item Optimierung: die Zielungsart als Lauf-Option \code{aiming} von Optimierung und
+        Toleranzierung und der Differenzenschritt relativ zum Startwert
+        (Kapitel~\ref{chap:optim});
   \item Schema~0.14: nichtsequenzielles Raytracing mit Quellen, Körpern und Detektoren,
-        \code{rt.nonseq.trace} und die Plots \code{irradiance} und \code{intensity}
-        (Kapitel~\ref{chap:nonseq}).
+        \code{rt.nonseq.trace}, \code{rtt nonseq} und die Plots \code{irradiance} und
+        \code{intensity} (Kapitel~\ref{chap:nonseq});
+  \item Schema~0.15: die Phasenschicht \code{chirped_grating}, ein Gitter mit polynomialer
+        Liniendichte (Kapitel~\ref{chap:format});
+  \item paraxiales Modell, Zielung, Referenzkugel, Bildfehlerkurven, \code{prescription} und
+        Optimierung auch hinter ebenen Faltspiegeln, mit \code{FirstOrder.folds} und
+        \code{image_space} (Kapitel~\ref{chap:paraxial});
+  \item im Kommandozeilenwerkzeug der ZMX-Import mehrerer Konfigurationen und der Flächen
+        \code{SZERNSAG}, \code{FZERNSAG} und \code{XPOLYNOM}, deren Export mit genau einem
+        Term, \code{TILTSURF} an Fläche~0 in beide Richtungen (Anhang~\ref{chap:cli});
+  \item Ergebnisformat 0.1.24 bis 0.1.26 (\code{FirstOrder.folds} und \code{image_space},
+        \code{OperandValue.constraint}, \code{NonseqResult}).
 \end{itemize}
 \end{hinweis}
 
@@ -252,7 +262,7 @@ Kapitel~\ref{chap:format} sind entsprechend angepasst. Neu beschrieben sind:
   \item[Teil I] führt ein: Installation, ein vollständiges erstes Programm und die
         Grundbegriffe (Lebenszyklus eines Systems, Einheiten, Koordinaten, Vorzeichen,
         Pupillenkoordinaten).
-  \item[Teil II] beschreibt, wie man Systeme formuliert: das Dateiformat Schema~0.11
+  \item[Teil II] beschreibt, wie man Systeme formuliert: das Dateiformat Schema~0.15
         vollständig, das Erzeugen von Systemen in Python, das Lesen des Modellbaums, das
         Ändern mit JSON Patch (mit Undo) und die Prüfung mit Diagnosen und Ausnahmen.
   \item[Teil III] behandelt das Rechnen: Materialien und Beschichtungen, Kompilieren und
@@ -281,7 +291,7 @@ import raytatouille as rt
 print(rt.__version__)
 \end{pycode}
 \begin{ausgabe}
-1.0.0
+1.1.0
 \end{ausgabe}
 \begin{itemize}
   \item Kästen »Hinweis« ergänzen, »Achtung« warnt vor typischen Fehlern, »Tipp« zeigt
@@ -329,7 +339,7 @@ mit scikit-build-core und nanobind gebaut; im Wurzelverzeichnis genügt:
 \begin{shell}
 git clone https://github.com/PhotonPower/Raytatouille.git
 cd Raytatouille
-git checkout v1.0.0
+git checkout v1.1.0
 pip install .              # oder: pip install ".[plot]"  (mit matplotlib)
 \end{shell}
 Unter Ubuntu~24.04 lassen sich die C++-Abhängigkeiten aus den Systempaketen installieren, unter
@@ -356,7 +366,7 @@ Formatieren als \code{rt.validate} und \code{System.to_json} zur Verfügung
 
 \begin{pycode}
 import raytatouille as rt
-print(rt.__version__)                      # 1.0.0
+print(rt.__version__)                      # 1.1.0
 print(rt.System().schema_version)          # 0.15.0 (Dateiformat, das geschrieben wird)
 print(rt.results.SCHEMA_VERSION)           # 0.1.26 (Ergebnisformat)
 \end{pycode}
@@ -1203,7 +1213,7 @@ unter anderem: \code{tolerances} braucht 0.6, \code{object.medium} 0.7, \code{ob
 Kapitel~\ref{chap:flaechen} 0.9, \code{active} 0.10 sowie \code{zernike_fringe_sag},
 \code{xy_polynomial}, \code{grid_sag}, die Aperturen \code{regular_polygon} und \code{polygon},
 \code{obscurations}, Aperturmaße als Param-Objekt und die Toleranzart \code{zernike} 0.11,
-\code{object.slope} 0.12, \code{constraint} an einem Operanden 0.13 und der Abschnitt
+\code{object.slope} 0.12, \code{constraint} an einem Operanden 0.13, der Abschnitt
 \code{nonsequential} 0.14 und die Phasenschicht \code{chirped_grating} 0.15. Eine
 Datei einer \emph{neueren} Version (z.\,B. 0.16) liest diese Version nicht.
 
@@ -1964,7 +1974,7 @@ In Bibliotheken und Diensten Warnungen nicht global abschalten, sondern lokal st
 
 \code{rt.diagnostics.CODES} bildet jeden Code auf \code{CodeInfo(code, severity, producer,
 summary)} ab; \code{producer} ist die Stufe, etwa \code{"validate"}, \code{"compile"},
-\code{"analysis"} oder \code{"tolerance"}. Version 1.0.0 kennt 267 Codes; die vollständige Liste steht in Anhang~\ref{chap:codes}. Codes
+\code{"analysis"} oder \code{"tolerance"}. Version 1.1.0 kennt 302 Codes; die vollständige Liste steht in Anhang~\ref{chap:codes}. Codes
 sind über Versionen stabil: Ein Programm darf auf \code{"material.unknown"} reagieren, ohne
 fürchten zu müssen, dass der Code später etwas anderes bedeutet.
 
@@ -3519,7 +3529,15 @@ Levenberg-Marquardt. Die Merit-Funktion steht \emph{im System} (Abschnitt \code{
 Abschnitt~\ref{sec:merit-format}); Variablen sind alle Params mit \code{"variable": true} und
 die variablen Zeilen der Parametertabelle. Grenzen \code{min}/\code{max} werden über eine
 Transformation eingehalten. Ableitungen bildet die Bibliothek mit zentralen Differenzen,
-parallel und bitgleich für jede Threadzahl.
+parallel und bitgleich für jede Threadzahl. Der Schritt im inneren Wert $\theta$ der Variablen
+(ohne Grenzen ihr Wert selbst, mit Grenzen der transformierte) ist
+$h = \varepsilon_f^{1/3} \max(|\theta|, s)$ mit $\varepsilon_f$ = \code{function_precision}; die
+Skala $s$ ist bei einer Variablen ohne Grenzen ihr Startwert $|\theta_0|$, bei Startwert 0 gleich 1
+in ihrer Einheit und bei Grenzen gleich 1 im transformierten Wert (ADR~0030, Nachtrag \#448).
+Kleine Variablen wie Krümmungen werden so genau getroffen. Bleibt eine Variable ohne Grenzen mit
+$0 < |\theta_0| < 1$ im ganzen Lauf unverändert und war ihre Spalte der Jacobi-Matrix am Start 0
+(der Schritt zu klein für eine sichtbare Wirkung) oder ihr Gradient dort nicht 0, warnt
+\code{optim.variable_stalled}; eine Variable, die 0 sein soll, setzt man auf genau 0.
 
 \begin{pycode}[title={\code{ex13_optimierung.py}}]
 """Optimierung: Variablen, Merit-Funktion im System, Levenberg-Marquardt, Ergebnis als Patch."""
@@ -4517,7 +4535,7 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
 \code{jones_pupil(start=…, chief=…)} gibt es eine Startstrahl-Form mit Phase).
 
 % -----------------------------------------------------------------------------
-\chapter{Bekannte Grenzen von Version 1.0}
+\chapter{Bekannte Grenzen von Version 1.1}
 \label{chap:grenzen}
 
 \begin{itemize}
@@ -4538,7 +4556,8 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
         Wellenfront-Generator), keine Feldkurven, Farbfehler und Geister-Startstrahlen; es laufen
         Strahlen, Spot, Strahl-Operanden und der Spot-Generator.
   \item \textbf{Keine globale Optimierung}; Levenberg-Marquardt findet das nächste lokale
-        Minimum.
+        Minimum. Variablen mit Startwert 0 (etwa Asphärenkoeffizienten) differenziert der Löser
+        mit dem festen Schritt $\varepsilon_f^{1/3}$ in ihrer Einheit.
   \item \textbf{Toleranzierung:} keine Korrelationen zwischen Toleranzen, Flächenfehler nur als
         Zernike-Terme, Strehl und MTF nicht als Kriterien, keine Materialtoleranz für Kristalle
         und Metalle.
@@ -4551,10 +4570,13 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
   \item \textbf{Geisterbilder} nur als Zweifachreflexionen, nicht für Basispfade mit
         Beugungsordnungen oder Kristallmoden.
   \item \textbf{ZMX-Import und -Export} nur im Kommandozeilenwerkzeug und in C++, nicht aus
-        Python (Anhang~\ref{chap:cli}); Gläser kommen aus AGF-Katalogen. Zernike-Sag- und
-        Extended-Polynomial-Flächen einer ZMX-Datei werden noch nicht importiert
-        (\code{zmx.surface_unsupported}); Fringe-Zernike und Grid-Sag ebenso nicht. Der Export
-        lehnt Freiformterme (\code{export.surface_unsupported}) und Polygon-Aperturen
+        Python (Anhang~\ref{chap:cli}); Gläser kommen aus AGF-Katalogen. Andere Flächentypen als die
+        in Anhang~\ref{chap:cli} genannten, etwa Grid Sag, werden nicht importiert
+        (\code{zmx.surface_unsupported}), Konfigurationen nur,
+        soweit sie Parameterwerte des Modells ändern (\code{zmx.config_unsupported}). Der Export
+        lehnt Grid-Sag, mehr als einen Freiformterm je Fläche und Terme auf einer Basis ohne
+        ZMX-Gegenstück oder auf einer im ZMX-Rahmen gedrehten Fläche
+        (\code{export.surface_unsupported}) sowie Polygon-Aperturen
         (\code{export.aperture_unsupported}) ab.
   \item \textbf{Pickle} nur für \code{System}; \code{CompiledSystem} und Ergebnisse werden
         über JSON ausgetauscht.
@@ -4569,7 +4591,7 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
 \chapter{Funktionsreferenz}
 \label{chap:api}
 
-Die Signaturen in diesem Kapitel sind automatisch aus der installierten Version 1.0.0 erzeugt
+Die Signaturen in diesem Kapitel sind automatisch aus der installierten Version 1.1.0 erzeugt
 (Typannotationen der Python-Module bzw. der Typ-Stubs der Erweiterung). \code{SystemLike}
 steht für \code{System | CompiledSystem}, \code{PupilSampling} für eine der
 Abtastungsklassen aus \code{rt.trace}. Parameter nach \code{*} sind nur als Schlüsselwort
@@ -5451,7 +5473,7 @@ add_catalog(path: str | os.PathLike) -> None
 
 Die folgende Tabelle listet alle Klassen der Erweiterung \code{raytatouille._core} mit ihren
 öffentlichen Attributen und Methoden (ohne \code{to_dict}, \code{to_json} und \code{to_csv},
-die jede Ergebnisklasse hat). Sie ist automatisch aus Version 1.0.0 erzeugt. Die Bedeutung der
+die jede Ergebnisklasse hat). Sie ist automatisch aus Version 1.1.0 erzeugt. Die Bedeutung der
 wichtigsten Attribute erklären die Kapitel des Teils~III; die englischen Docstrings zeigt
 \code{help(Klasse)}.
 
@@ -5463,6 +5485,7 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{Axicon} & \code{angle_deg} \\
 \code{Biconic} & \code{radius_x}, \code{radius_y}, \code{conic_x}, \code{conic_y} \\
 \code{CancelToken} & \code{cancel}, \code{cancelled} \\
+\code{ChirpedGrating} & \code{lines_per_mm}, \code{normalization_radius}, \code{orientation_deg} \\
 \code{ChromaticPair} & \code{first}, \code{second} \\
 \code{CircularAperture} & \code{radius}, \code{inner_radius} \\
 \code{CircularObscuration} & \code{radius}, \code{decenter_x}, \code{decenter_y} \\
@@ -5504,8 +5527,8 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{FieldCurvaturePoint} & \code{fraction}, \code{field}, \code{tangential}, \code{sagittal}, \code{astigmatism} \\
 \code{FieldCurvatureSweep} & \code{fraction}, \code{field_x}, \code{field_y}, \code{tangential}, \code{sagittal}, \code{astigmatism} \\
 \code{FieldSet} & \code{type}, \code{points} \\
-\code{FirstOrder} & \code{object_index}, \code{image_index}, \code{image_direction}, \code{power}, \code{efl}, \code{front_focal_length}, \code{rear_focal_length}, \code{ffl}, \code{bfl}, \code{front_focal_z}, \code{rear_focal_z}, \code{front_principal_z}, \code{rear_principal_z}, \code{image_z}, \code{lateral_magnification}, \code{angular_magnification}, \code{entrance_pupil}, \code{exit_pupil} \\
-\code{FirstOrderOperand} & \code{target}, \code{weight}, \code{configuration}, \code{quantity}, \code{path}, \code{wavelength} \\
+\code{FirstOrder} & \code{object_index}, \code{image_index}, \code{image_direction}, \code{power}, \code{efl}, \code{front_focal_length}, \code{rear_focal_length}, \code{ffl}, \code{bfl}, \code{front_focal_z}, \code{rear_focal_z}, \code{front_principal_z}, \code{rear_principal_z}, \code{image_z}, \code{lateral_magnification}, \code{angular_magnification}, \code{entrance_pupil}, \code{exit_pupil}, \code{folds}, \code{image_space} \\
+\code{FirstOrderOperand} & \code{target}, \code{weight}, \code{configuration}, \code{constraint}, \code{quantity}, \code{path}, \code{wavelength} \\
 \code{Foci} & \code{wavelength}, \code{paraxial_z}, \code{real_z} \\
 \code{GaussPupil} & \code{rings}, \code{arms} \\
 \code{GeneratorStats} & \code{rays_launched}, \code{rays_lost}, \code{mean_square}, \code{undefined} \\
@@ -5542,7 +5565,7 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{LongitudinalColour} & \code{pair}, \code{foci}, \code{paraxial}, \code{real} \\
 \code{MaterialLibrary} & \code{add_catalog}, \code{add_catalog_text}, \code{load_warnings}, \code{catalogs}, \code{index} \\
 \code{MeritEvaluation} & \code{values}, \code{residuals}, \code{undefined}, \code{warnings}, \code{generators}, \code{valid} \\
-\code{MeritFunction} & \code{variables}, \code{start}, \code{size}, \code{generator_sizes}, \code{evaluate} \\
+\code{MeritFunction} & \code{aiming}, \code{variables}, \code{start}, \code{size}, \code{generator_sizes}, \code{evaluate} \\
 \code{MonteCarloDefaults} & \code{seed}, \code{trials} \\
 \code{MonteCarloResult} & \code{seed}, \code{requested}, \code{nominal}, \code{items}, \code{criteria}, \code{yield_}, \code{trials}, \code{warnings}, \code{expansion}, \code{status} \\
 \code{Mtf} & \code{field}, \code{grid}, \code{centre}, \code{e_x}, \code{e_y}, \code{tangential}, \code{sagittal}, \code{frequency_matrix}, \code{map}, \code{otf_map}, \code{edge_energy_deficit}, \code{wavelengths}, \code{losses}, \code{warnings} \\
@@ -5559,23 +5582,23 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{NonseqSource} & \code{name}, \code{kind}, \code{pose}, \code{relative_to}, \code{shape}, \code{max_angle_deg}, \code{power}, \code{rays}, \code{sampling}, \code{wavelengths} \\
 \code{NonseqStop} & \code{element}, \code{screen_scale} \\
 \code{Nonsequential} & \code{splitting}, \code{seed}, \code{max_depth}, \code{min_relative_power}, \code{report_min_share}, \code{sources}, \code{detectors}, \code{bodies}, \code{stops} \\
-\code{ObjectSpace} & \code{at_infinity}, \code{distance}, \code{medium}, \code{reference} \\
+\code{ObjectSpace} & \code{at_infinity}, \code{distance}, \code{medium}, \code{reference}, \code{slope} \\
 \code{OddAsphere} & \code{curvature}, \code{conic}, \code{coefficients} \\
 \code{OpdFan} & \code{field}, \code{wavelength}, \code{sphere}, \code{tangential}, \code{sagittal}, \code{losses}, \code{warnings} \\
 \code{OpdMap} & \code{field}, \code{wavelength}, \code{sphere}, \code{points}, \code{rms}, \code{pv}, \code{arrived}, \code{vignetted}, \code{losses}, \code{warnings} \\
 \code{OpdPoints} & \code{px}, \code{py}, \code{w}, \code{status} \\
 \code{OpdPupilPoints} & \code{field}, \code{wavelength}, \code{sphere}, \code{points}, \code{losses}, \code{warnings} \\
-\code{OpdRmsOperand} & \code{target}, \code{weight}, \code{configuration}, \code{path}, \code{field}, \code{wavelength}, \code{grid} \\
+\code{OpdRmsOperand} & \code{target}, \code{weight}, \code{configuration}, \code{constraint}, \code{path}, \code{field}, \code{wavelength}, \code{grid} \\
 \code{OperandValue} & \code{pointer}, \code{value}, \code{target}, \code{weight}, \code{contribution}, \code{constraint} \\
 \code{OplDifferencePoints} & \code{px}, \code{py}, \code{delta}, \code{status} \\
 \code{OptimIterations} & \code{k}, \code{phi}, \code{mu}, \code{rho}, \code{step_norm}, \code{accepted}, \code{evaluations} \\
 \code{Optimization} & \code{operands}, \code{generators} \\
-\code{OptimizeOptions} & \code{max_iterations}, \code{ftol}, \code{xtol}, \code{gtol}, \code{tau}, \code{function_precision} \\
+\code{OptimizeOptions} & \code{max_iterations}, \code{ftol}, \code{xtol}, \code{gtol}, \code{tau}, \code{function_precision}, \code{aiming}, \code{constraint_tolerance} \\
 \code{OptimResult} & \code{status}, \code{system}, \code{patch}, \code{history}, \code{operands}, \code{generators}, \code{variables}, \code{diagnostics}, \code{iterations}, \code{evaluations}, \code{failed_evaluations} \\
 \code{OverrideStatus} & \code{index}, \code{effect}, \code{skip} \\
 \code{Param} & \code{value}, \code{variable}, \code{min}, \code{max}, \code{param} \\
 \code{ParameterRow} & \code{name}, \code{value}, \code{values}, \code{expression}, \code{variable}, \code{min}, \code{max} \\
-\code{ParamValueOperand} & \code{target}, \code{weight}, \code{configuration}, \code{parameter} \\
+\code{ParamValueOperand} & \code{target}, \code{weight}, \code{configuration}, \code{constraint}, \code{parameter} \\
 \code{Path} & \code{name}, \code{automatic}, \code{events} \\
 \code{PathOplDifference} & \code{path_a}, \code{path_b}, \code{image_surface}, \code{points}, \code{chief}, \code{losses_a}, \code{losses_b}, \code{warnings} \\
 \code{PathRays} & \code{px}, \code{py}, \code{weight}, \code{status} \\
@@ -5603,7 +5626,7 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{RayBatch} & \code{size}, \code{pos_x}, \code{pos_y}, \code{pos_z}, \code{dir_x}, \code{dir_y}, \code{dir_z}, \code{wl}, \code{opl}, \code{weight}, \code{field}, \code{pupil_x}, \code{pupil_y}, \code{wave_x}, \code{wave_y}, \code{wave_z}, \code{mode_index}, \code{last_surface}, \code{status}, \code{prt}, \code{prt_matrices}, \code{enable_q}, \code{has_q}, \code{q}, \code{q_matrices} \\
 \code{RayFan} & \code{field}, \code{wavelength}, \code{image_surface}, \code{chief}, \code{tangential}, \code{sagittal}, \code{losses}, \code{warnings} \\
 \code{RayLosses} & \code{launched}, \code{by_status}, \code{count}, \code{worst_surface}, \code{worst_surface_count} \\
-\code{RayOperand} & \code{target}, \code{weight}, \code{configuration}, \code{coordinate}, \code{path}, \code{surface}, \code{occurrence}, \code{field}, \code{px}, \code{py}, \code{wavelength} \\
+\code{RayOperand} & \code{target}, \code{weight}, \code{configuration}, \code{constraint}, \code{coordinate}, \code{path}, \code{surface}, \code{occurrence}, \code{field}, \code{px}, \code{py}, \code{wavelength} \\
 \code{RayPaths} & \code{slots}, \code{n_events}, \code{ray_count}, \code{ray_indices}, \code{event_surfaces}, \code{position}, \code{direction}, \code{opl}, \code{weight}, \code{status}, \code{count}, \code{lost_at}, \code{polarization}, \code{prt}, \code{q} \\
 \code{RayStart} & \code{z}, \code{y}, \code{u} \\
 \code{RaytraceReport} & \code{path}, \code{rows}, \code{rays}, \code{slots} \\
@@ -5621,7 +5644,7 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{SourceRectangle} & \code{half_width_x}, \code{half_width_y} \\
 \code{SpotDiagram} & \code{field}, \code{wavelength}, \code{image_surface}, \code{chief}, \code{stats}, \code{rays_launched}, \code{rays_arrived}, \code{vignetted_fraction}, \code{losses}, \code{warnings}, \code{x}, \code{y}, \code{wavelengths}, \code{weight} \\
 \code{SpotGenerator} & \code{path}, \code{configuration}, \code{fields}, \code{wavelengths}, \code{reference}, \code{rings}, \code{arms}, \code{weight} \\
-\code{SpotRmsOperand} & \code{target}, \code{weight}, \code{configuration}, \code{path}, \code{field}, \code{wavelength}, \code{polychromatic}, \code{reference}, \code{rings} \\
+\code{SpotRmsOperand} & \code{target}, \code{weight}, \code{configuration}, \code{constraint}, \code{path}, \code{field}, \code{wavelength}, \code{polychromatic}, \code{reference}, \code{rings} \\
 \code{SpotStatistics} & \code{centroid}, \code{rms_centroid}, \code{rms_chief}, \code{geo_centroid}, \code{geo_chief} \\
 \code{StokesPupil} & \code{path}, \code{field}, \code{wavelength}, \code{wavelength_um}, \code{e1}, \code{e2}, \code{x_in}, \code{y_in}, \code{x_out}, \code{y_out}, \code{px}, \code{py}, \code{status}, \code{s0}, \code{s1}, \code{s2}, \code{s3}, \code{orientation}, \code{ellipticity}, \code{warnings} \\
 \code{Surface} & \code{id}, \code{pose}, \code{shape}, \code{aperture}, \code{obscurations}, \code{phases}, \code{diffraction_efficiency}, \code{interaction} \\
@@ -5641,6 +5664,7 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{TraceStats} & \code{rays}, \code{count} \\
 \code{TrialResult} & \code{status}, \code{reason}, \code{criteria}, \code{compensators}, \code{lm_status}, \code{mu}, \code{lm_iterations}, \code{warnings} \\
 \code{TrialTable} & \code{trial}, \code{values}, \code{status}, \code{good}, \code{criteria}, \code{satisfied}, \code{compensator_start}, \code{compensator_end}, \code{at_bound}, \code{infeasible}, \code{lm_status}, \code{mu}, \code{lm_iterations}, \code{reason} \\
+\code{UnfoldedFrame} & \code{linear}, \code{offset}, \code{to_global}, \code{to_unfolded} \\
 \code{Variable} & \code{pointer}, \code{row}, \code{configuration}, \code{param_index}, \code{start}, \code{min}, \code{max} \\
 \code{VariableValue} & \code{pointer}, \code{row}, \code{configuration}, \code{start}, \code{end}, \code{changed}, \code{at_bound} \\
 \code{WavefrontGenerator} & \code{path}, \code{configuration}, \code{fields}, \code{wavelengths}, \code{rings}, \code{arms}, \code{weight} \\
@@ -5664,6 +5688,7 @@ Aufzählung & Werte \\ \midrule \endhead
 \code{ApertureKind} & \code{NONE}, \code{CIRCULAR}, \code{RECTANGULAR}, \code{ELLIPTICAL}, \code{REGULAR_POLYGON}, \code{POLYGON} \\
 \code{ApertureReading} & \code{PARAXIAL}, \code{REAL} \\
 \code{ClassSkip} & \code{NONE}, \code{PLANE}, \code{SPHERE}, \code{BOUND}, \code{NO_MATERIAL_IN_BEAM}, \code{NO_MATERIAL}, \code{CRYSTAL}, \code{METAL}, \code{CONST_ABBE}, \code{SHAPE_TYPE}, \code{INACTIVE} \\
+\code{ConstraintKind} & \code{EQUAL} \\
 \code{CriterionKind} & \code{LINEAR}, \code{QUADRATIC} \\
 \code{DetectorKind} & \code{IRRADIANCE}, \code{INTENSITY} \\
 \code{EeCentre} & \code{REFERENCE}, \code{LINEAR_PHASE} \\
@@ -5705,13 +5730,14 @@ Aufzählung & Werte \\ \midrule \endhead
 \chapter{Diagnosecodes}
 \label{chap:codes}
 
-Alle 267 registrierten Codes der Version 1.0.0, automatisch aus \code{rt.diagnostics.CODES}
+Alle 302 registrierten Codes der Version 1.1.0, automatisch aus \code{rt.diagnostics.CODES}
 erzeugt. Spalte »S« ist der Schweregrad (F = Fehler, W = Warnung), »Quelle« die Stufe, in der
 der Code entsteht: \code{validate}, \code{compile}, \code{analysis}, \code{trace},
 \code{optim}, \code{tolerance}, \code{edit}, \code{io} (Lesen), \code{agf}
 (Glaskataloge) sowie \code{zmx}, \code{export} und \code{table} (ZMX-Import, ZMX-Export und
 Flächentabelle, nur im Kommandozeilenwerkzeug und in C++). Die Kurztexte sind die englischen
-Originaltexte der Bibliothek. Codes werden nie umbenannt oder umgedeutet.
+Originaltexte der Bibliothek. Codes werden nie umbenannt oder umgedeutet, außer Fehlern des
+ZMX-Imports beim Wegfall einer Grenze (Abschnitt »Stand und Gültigkeit«).
 
 {\footnotesize
 \begin{longtable}{@{}L{6.1cm}cL{1.3cm}L{6.9cm}@{}}
@@ -5806,6 +5832,7 @@ Code & S & Quelle & Kurztext \\ \midrule \endhead
 \texttt{io.pickup\_dropped} & W & io & pickup of a file before schema 0.4 dropped on reading \\
 \texttt{material.unknown} & F & compile & material reference cannot be resolved \\
 \texttt{material.wavelength\_out\_of\_range} & F & compile & system wavelength outside the valid range of a material on a path \\
+\texttt{merit.constraint\_weight} & F & validate & a constraint operand has a weight (ADR 0056) \\
 \texttt{merit.index\_out\_of\_range} & F & validate & field or wavelength index of the merit function outside the system \\
 \texttt{merit.operand\_unsupported} & F & optim & operand or generator on a path or object its analysis does not support \\
 \texttt{merit.polychromatic\_wavelength} & F & validate & polychromatic spot operand with a wavelength \\
@@ -5821,11 +5848,40 @@ Code & S & Quelle & Kurztext \\ \midrule \endhead
 \texttt{node.name\_duplicate} & F & validate & assembly or element name used twice \\
 \texttt{node.name\_empty} & F & validate & empty assembly or element name \\
 \texttt{node.root\_inactive} & F & validate & the root assembly cannot be taken out of the computation (active false) \\
+\texttt{nonseq.aperture\_missing} & F & nonseq & a surface of a body in the non-sequential scene has no aperture \\
+\texttt{nonseq.detector\_aperture} & F & nonseq & an irradiance detector needs a rectangular aperture \\
+\texttt{nonseq.detector\_shape} & F & nonseq & an irradiance detector needs a plane surface without terms \\
+\texttt{nonseq.plate\_not\_convex} & F & nonseq & a plate of one material with more than two surfaces is not convex \\
+\texttt{nonseq.rim\_unsupported} & F & nonseq & no mantle can be generated between the two surfaces of a segment \\
+\texttt{nonseq.segment\_thickness} & F & nonseq & a segment of a body has centre thickness 0, or two segments overlap \\
+\texttt{nonsequential.angle\_invalid} & F & validate & a source or intensity detector angle outside (0, 180] degree (Lambert: (0, 90]), or an angle at a collimated source \\
+\texttt{nonsequential.bins\_invalid} & F & validate & a detector with 0 pixels or bins along an axis, or more than 2\textasciicircum{}24 cells \\
+\texttt{nonsequential.detector\_inactive} & F & validate & an irradiance detector on the surface of an inactive detector element \\
+\texttt{nonsequential.detector\_kind} & F & validate & an irradiance detector on a surface that does not belong to a detector element \\
+\texttt{nonsequential.element\_duplicate} & F & validate & an element listed twice among the bodies or among the stops \\
+\texttt{nonsequential.element\_kind} & F & validate & a body that is no lens or plate, or a stop entry that is no stop element \\
+\texttt{nonsequential.element\_unknown} & F & validate & a body or stop entry names no element \\
+\texttt{nonsequential.name\_duplicate} & F & validate & two sources or two detectors with the same name \\
+\texttt{nonsequential.name\_empty} & F & validate & a source or detector without name \\
+\texttt{nonsequential.option\_invalid} & F & validate & seed above 2\textasciicircum{}53 - 1, max\_depth 0, min\_relative\_power < 0 or report\_min\_share outside [0, 1] \\
+\texttt{nonsequential.pose\_param} & F & validate & the pose of a source or detector holds a Param that is not a plain number, or a reference \\
+\texttt{nonsequential.power\_invalid} & F & validate & a source power that is not finite and > 0 \\
+\texttt{nonsequential.rays\_invalid} & F & validate & a source with 0 or more than 2\textasciicircum{}40 start rays \\
+\texttt{nonsequential.relative\_to\_unknown} & F & validate & relative\_to of a source or detector names no node of the tree \\
+\texttt{nonsequential.screen\_scale\_invalid} & F & validate & a stop screen\_scale that is not finite and > 1 \\
+\texttt{nonsequential.shape\_invalid} & F & validate & a source shape dimension that is not finite and > 0, a shape at a point source, or none at a collimated or Lambert source \\
+\texttt{nonsequential.surface\_unknown} & F & validate & an irradiance detector names no surface \\
+\texttt{nonsequential.transparent\_conflict} & F & validate & two irradiance detectors on the same surface disagree on transparent \\
+\texttt{nonsequential.wavelength\_invalid} & F & validate & a source wavelength index out of range or listed twice \\
 \texttt{object.distance\_invalid} & F & validate & finite object distance not finite or <= 0 mm \\
 \texttt{object.medium\_infinite} & F & validate & a medium of the object space for an object at infinity \\
 \texttt{object.reference\_at\_infinity} & F & validate & a reference of the object distance for an object at infinity \\
 \texttt{object.reference\_surface\_unknown} & F & validate & the reference of the object distance names no surface \\
 \texttt{object.slope\_infinite} & F & validate & a tilted object plane for an object at infinity \\
+\texttt{optim.constraint\_infeasible} & F & optim & the start cannot be projected onto the exact constraints (ADR 0056, point 5) \\
+\texttt{optim.constraint\_violated} & W & optim & an exact constraint misses its tolerance in the final state (ADR 0056, point 7) \\
+\texttt{optim.constraints\_dependent} & F & optim & the exact constraints are linearly dependent; the run ended with status failed \\
+\texttt{optim.constraints\_too\_many} & F & optim & more exact constraints than variables (ADR 0056, point 2) \\
 \texttt{optim.evaluation\_failed} & W & optim & merit evaluations failed during the run; those trials were rejected \\
 \texttt{optim.jacobian\_failed} & F & optim & no valid evaluation for a Jacobian column; the run ended with status failed \\
 \texttt{optim.no\_operands} & F & optim & optimization without operands or generators \\
@@ -5833,6 +5889,7 @@ Code & S & Quelle & Kurztext \\ \midrule \endhead
 \texttt{optim.parameter\_at\_bound} & W & optim & result value of a variable lies at its bound \\
 \texttt{optim.rays\_lost} & W & optim & rays of a merit generator were lost in the final state \\
 \texttt{optim.variable\_inactive} & W & optim & variable Param in an inactive node; it is not a variable and keeps its value \\
+\texttt{optim.variable\_stalled} & W & optim & a variable with a small start value did not move; its difference step may be too small \\
 \texttt{param.bound\_conflict} & F & validate & bound Param with variable or bounds \\
 \texttt{param.unknown\_parameter} & F & validate & Param bound to an unknown parameter row \\
 \texttt{parameters.expression\_syntax} & F & validate & expression of a parameter row not of the grammar of ADR 0029 \\
@@ -5956,8 +6013,9 @@ Code & S & Quelle & Kurztext \\ \midrule \endhead
 \texttt{zmx.aperture\_dropped} & W & zmx & FLAP next to an automatic semi-diameter dropped \\
 \texttt{zmx.aperture\_invalid} & F & zmx & CLAP or FLAP with radius 0 or rmax <= rmin, or an aperture or obscuration size <= 0 \\
 \texttt{zmx.aperture\_unsupported} & F & zmx & ZMX aperture or system aperture setting without a mapping \\
-\texttt{zmx.asphere\_r2} & F & zmx & EVENASPH with alpha1 (r\textasciicircum{}2) != 0 \\
-\texttt{zmx.config\_mismatch} & F & zmx & THIC or CRVT of the single configuration differs from the surface data \\
+\texttt{zmx.asphere\_r2} & F & zmx & ZMX asphere term alpha1 (r\textasciicircum{}2 or y\textasciicircum{}2) != 0 \\
+\texttt{zmx.config\_mismatch} & F & zmx & an operand of the active configuration differs from the surface data \\
+\texttt{zmx.config\_unsupported} & F & zmx & a configuration changes more than parameter values of the model \\
 \texttt{zmx.coordbrk\_surface} & F & zmx & STOP or aperture on a ZMX coordinate break \\
 \texttt{zmx.encoding\_unsupported} & F & zmx & ZMX file in UTF-16 BE or malformed UTF-16 \\
 \texttt{zmx.environment\_unsupported} & F & zmx & ZMX environment other than 20 degC and 1 atm \\
@@ -5971,7 +6029,7 @@ Code & S & Quelle & Kurztext \\ \midrule \endhead
 \texttt{zmx.mirror\_in\_glass} & F & zmx & mirror inside glass (Mangin) \\
 \texttt{zmx.mode\_unsupported} & F & zmx & ZMX file not sequential \\
 \texttt{zmx.model\_glass} & F & zmx & model glass or MIL number glass in a ZMX file \\
-\texttt{zmx.multi\_config} & F & zmx & ZMX file with more than one configuration \\
+\texttt{zmx.multi\_config} & F & zmx & configuration block that cannot be read (number, active configuration, missing value) \\
 \texttt{zmx.object\_medium\_infinite} & F & zmx & glass in object space with the object at infinity \\
 \texttt{zmx.object\_medium\_unsupported} & F & zmx & glass object space whose first surface does not start a lens \\
 \texttt{zmx.paraxial\_medium} & F & zmx & ZMX paraxial lens not in air on both sides \\
@@ -5986,6 +6044,7 @@ Code & S & Quelle & Kurztext \\ \midrule \endhead
 \texttt{zmx.tilted\_image} & W & zmx & tilted ZMX image surface: image coordinates in the tilted plane \\
 \texttt{zmx.unit\_unsupported} & F & zmx & ZMX lens unit other than MM, CM, IN, METER \\
 \texttt{zmx.vignetting\_unsupported} & F & zmx & ZMX vignetting factors != 0 \\
+\texttt{zmx.zernike\_extrapolate} & W & zmx & ZMX Zernike terms with extrapolate = 0 beyond the normalization radius \\
 \bottomrule
 \end{longtable}
 }

@@ -2,7 +2,7 @@
 
 Jede Diagnose (`rtt::model::Diagnostic`, in Python `rt.Diagnostic`) trägt einen stabilen Code in Punktnotation `<gruppe>.<was>` (ADR 0022). Dazu kommen Schwere, JSON-Pointer und Meldung. Der Code ist die maschinenlesbare Ursache; die Meldung ist für Menschen und darf sich ändern.
 
-**Stabilitätsversprechen:** Ein Code wird nie umbenannt, wiederverwendet oder umgedeutet. Neue Codes kommen nur hinzu. Ein Code, der nicht mehr erzeugt wird, bleibt in dieser Liste und wird als „nicht mehr erzeugt“ markiert. Ausnahme: Ein Zwischencode zwischen zwei Releases (in der Bedeutung als „Zwischenstand“ markiert) darf vor dem nächsten Release wieder entfallen, weil er nie stabil veröffentlicht war (ADR 0022).
+**Stabilitätsversprechen:** Ein Code wird nie umbenannt, wiederverwendet oder umgedeutet. Neue Codes kommen nur hinzu. Ein Code, der nicht mehr erzeugt wird, bleibt in dieser Liste und wird als „nicht mehr erzeugt“ markiert. Ausnahme: Ein Zwischencode zwischen zwei Releases (in der Bedeutung als „Zwischenstand“ markiert) darf vor dem nächsten Release wieder entfallen, weil er nie stabil veröffentlicht war (ADR 0022). Zweite Ausnahme: Ein Fehler des ZMX-Imports (`zmx.*`, nur Kommandozeile und C++) darf eine neue Bedeutung bekommen, wenn die Grenze wegfällt, die er meldete; so `zmx.multi_config` in 1.1.0 (ADR 0022, Nachtrag 1.1.0).
 
 **Registry:** `libs/rtt-diagnostics/include/rtt/diagnostics/codes.hpp` (Schicht Basis, header-only), in Python `rt.diagnostics.CODES`.
 - Ein Erzeuger kann nur registrierte Codes verwenden. Der Typ `DiagnosticCode` prüft das beim Kompilieren, ein Tippfehler ist ein Compile-Fehler.
