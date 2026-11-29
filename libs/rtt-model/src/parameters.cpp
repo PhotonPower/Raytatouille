@@ -225,6 +225,10 @@ class ParamWalker {
       } else if (auto* r = std::get_if<RadialPhase>(&s.phases[k])) {
         visit_(phase + "/normalization_radius", r->normalization_radius);
         list(r->coefficients, phase + "/coefficients");
+      } else if (auto* c = std::get_if<ChirpedGrating>(&s.phases[k])) {
+        // In the order of the file (ADR 0058, point 1): the G_k, then R.
+        list(c->lines_per_mm, phase + "/lines_per_mm");
+        visit_(phase + "/normalization_radius", c->normalization_radius);
       }
     }
     // The ideal lenses (ADR 0031, point 1): focal length, then object distance if set.

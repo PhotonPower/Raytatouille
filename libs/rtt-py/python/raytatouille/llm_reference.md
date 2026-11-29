@@ -41,14 +41,14 @@ analyses parallelise internally (`threads=`). `import raytatouille as rt`.
 | Indices of lists | `field`, `wavelength` are 0-based indices; `path` is an index or a name |
 | Determinism | bitwise equal for any thread count; randomness only with a seed |
 
-## Minimal system file (schema 0.14.0)
+## Minimal system file (schema 0.15.0)
 
 ```python
 import json
 import raytatouille as rt
 
 SINGLET = {
-    "schema_version": "0.14.0",
+    "schema_version": "0.15.0",
     "name": "Singlet",
     "units": {"length": "mm", "wavelength": "um"},
     "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": True}, {"um": 0.6563}],
@@ -100,7 +100,9 @@ Format essentials (`rt.schema("system")` returns the full JSON schema as a dict)
   `decenter_x`, `decenter_y` and (not the circle) `rotation_deg`; a ray inside ends VIGNETTED,
   e.g. a spider or a secondary mirror shadow. `phases`: `linear_grating`
   (`lines_per_mm`, `orientation_deg`), `radial_phase` (`normalization_radius`, `coefficients`
-  in rad), with optional `diffraction_efficiency`. `shape.terms` adds to the base: `zernike_sag`
+  in rad), `chirped_grating` (schema 0.15: `lines_per_mm` [G0, G1, ...] in 1/mm for (u/R)^k,
+  `normalization_radius` R, `orientation_deg`; u along the grating vector), with optional
+  `diffraction_efficiency`. `shape.terms` adds to the base: `zernike_sag`
   (Noll, orthonormal as `analysis.zernike`, `coefficients[0]` is j = 1, up to 231) and
   `zernike_fringe_sag` (Fringe set, 1 at the rim, `coefficients[k]` is term k + 1, up to 37) and
   `xy_polynomial` (sum of c_k (x/R)^i (y/R)^j in the order x, y, x^2, xy, y^2, x^3, ..., up to

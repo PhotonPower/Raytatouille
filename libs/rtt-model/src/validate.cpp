@@ -1101,6 +1101,27 @@ class Validator {
         report("phase.radius_invalid", loc + "/normalization_radius",
                "normalization radius must be > 0 mm");
       }
+    } else if (const auto* c = std::get_if<ChirpedGrating>(&p)) {
+      // ADR 0058, point 4: at least one coefficient, G_0 > 0, R > 0.
+      if (c->lines_per_mm.empty()) {
+        report("phase.lines_per_mm_invalid", loc + "/lines_per_mm",
+               "a chirped grating needs at least one lines_per_mm value");
+      }
+      for (std::size_t k = 0; k < c->lines_per_mm.size(); ++k) {
+        // G_0 is checked below (phase.lines_per_mm_invalid also for a value that is not finite).
+        check_param(c->lines_per_mm[k], idx(loc + "/lines_per_mm", k), k == 0);
+      }
+      if (!c->lines_per_mm.empty() && !c->lines_per_mm[0].is_bound() &&
+          !finite_positive(c->lines_per_mm[0].value)) {
+        report("phase.lines_per_mm_invalid", idx(loc + "/lines_per_mm", 0), "must be > 0");
+      }
+      check_param(c->normalization_radius, loc + "/normalization_radius", true);
+      if (!c->normalization_radius.is_bound() && !finite_positive(c->normalization_radius.value)) {
+        report("phase.radius_invalid", loc + "/normalization_radius",
+               "normalization radius must be > 0 mm");
+      }
+      if (!std::isfinite(c->orientation_deg))
+        report("value.not_finite", loc + "/orientation_deg", "orientation must be finite");
     }
   }
 

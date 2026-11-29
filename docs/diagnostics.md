@@ -207,7 +207,7 @@ Pointer-Platzhalter: `…/el` steht für ein Element, z. B. `/root/children/1`; 
 | `paths.transmit_medium_change` | Warnung | `transmit` an einer Fläche mit anderem Medium auf der anderen Seite: Das Medium bleibt (#335) | compile | `/paths/i/events/k` |
 | `paths.uniform_plate_automatic` | Fehler | Platte aus einem Material mit mehr als 2 Flächen auf einem automatischen Pfad | compile | `…/el/surfaces` |
 | `paths.unknown_surface` | Fehler | Ereignis an einer unbekannten Flächen-ID | validate | `/paths/i/events/k/surface` |
-| `phase.lines_per_mm_invalid` | Fehler | Liniendichte des Gitters nicht endlich oder ≤ 0 | validate | `…/s/phases/i/lines_per_mm` |
+| `phase.lines_per_mm_invalid` | Fehler | Liniendichte des Gitters nicht endlich oder ≤ 0; beim gechirpten Gitter (ADR 0058) G_0, oder die Liste ist leer | validate | `…/s/phases/i/lines_per_mm`, `…/lines_per_mm/0` |
 | `phase.radius_invalid` | Fehler | Normierungsradius der Phase nicht endlich oder ≤ 0 mm | validate | `…/s/phases/i/normalization_radius` |
 | `pose.no_preceding` | Fehler | `relative_to_preceding`, aber in Baumreihenfolge steht keine Fläche davor | validate | `…/pose/reference` |
 | `pose.no_sibling` | Fehler | `relative_to_sibling` am ersten Kind oder an der Wurzel | validate | `…/pose/reference` |

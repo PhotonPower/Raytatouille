@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/PhotonPower/Raytatouille/schema/raytatouille.schema.json",
-  "title": "Raytatouille system file (.rtt.json), schema 0.14",
-  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.13); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
+  "title": "Raytatouille system file (.rtt.json), schema 0.15",
+  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.14); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "units", "wavelengths", "aperture", "fields", "root", "paths"],
   "properties": {
-    "schema_version": {"type": "string", "pattern": "^0\\.14\\.[0-9]+$"},
+    "schema_version": {"type": "string", "pattern": "^0\\.15\\.[0-9]+$"},
     "name": {"type": "string"},
     "units": {
       "type": "object",
@@ -924,6 +924,17 @@
             "type": {"const": "radial_phase"},
             "normalization_radius": {"$ref": "#/$defs/param"},
             "coefficients": {"$ref": "#/$defs/param_list"}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["type", "lines_per_mm", "normalization_radius"],
+          "description": "Grating with a polynomial line density (schema 0.15, ADR 0058): G(u) = sum_k G_k (u / R)^k in 1/mm with u = x cos psi + y sin psi, phi = 2 pi integral_0^u G du' in rad; lines_per_mm G_0, G_1, ... in 1/mm (at least one, G_0 > 0, checked by validate), normalization_radius R in mm, orientation_deg psi as for linear_grating. With only G_0 it is linear_grating.",
+          "properties": {
+            "type": {"const": "chirped_grating"},
+            "lines_per_mm": {"$ref": "#/$defs/param_list"},
+            "normalization_radius": {"$ref": "#/$defs/param"},
+            "orientation_deg": {"type": "number"}
           }
         }
       ]

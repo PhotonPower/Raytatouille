@@ -27,7 +27,7 @@ from raytatouille import model
 #: Every optional key is missing, so each first instance of a class in this system carries the
 #: parser's defaults. Required keys have arbitrary values; the stop-size aperture has no value.
 DEFAULTS_TEXT = """{
-  "schema_version": "0.14.0",
+  "schema_version": "0.15.0",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.5}],
   "aperture": {"type": "stop_size"},
@@ -105,6 +105,7 @@ VARIANT_CLASSES: dict[str, type] = {
     "elliptical": model.EllipticalAperture, "regular_polygon": model.RegularPolygonAperture,
     "polygon": model.PolygonAperture,
     "linear_grating": model.LinearGrating, "radial_phase": model.RadialPhase,
+    "chirped_grating": model.ChirpedGrating,
     "fresnel": model.Fresnel, "ideal_mirror": model.IdealMirror,
     "ideal_anti_reflection": model.IdealAntiReflection, "absorber": model.Absorber,
     "ideal_beam_splitter": model.IdealBeamSplitter, "coating": model.CoatingRef,
@@ -233,6 +234,14 @@ _with_grid["root"]["children"][0]["surfaces"][3].setdefault("shape", {})["terms"
     {"type": "grid_sag", "nx": 3, "ny": 3, "spacing_x": 1.0, "spacing_y": 1.0,
      "sag": [0.0] * 9}]
 for _cls, _obj in first_instances(rt.System.from_json(json.dumps(_with_grid))).items():
+    DEFAULTS.setdefault(_cls, _obj)
+
+#: A chirped grating with only its required keys (schema 0.15, ADR 0058: orientation_deg is
+#: optional), added to DEFAULTS in the same way.
+_with_chirp = json.loads(DEFAULTS_TEXT)
+_with_chirp["root"]["children"][0]["surfaces"][3]["phases"].append(
+    {"type": "chirped_grating", "lines_per_mm": [1.0], "normalization_radius": 1.0})
+for _cls, _obj in first_instances(rt.System.from_json(json.dumps(_with_chirp))).items():
     DEFAULTS.setdefault(_cls, _obj)
 
 #: One entry of every class of the tolerance set with only its required keys (#253), added to
@@ -487,14 +496,16 @@ def test_every_variant_class_appears_in_the_reference_systems() -> None:
     # feature_tour without an ideal lens (ADR 0031, #178); the line above covers r2/ideal_lens,
     # m8/hexagon_mirror the polygon apertures and m8/spider_telescope the obscurations
     # (ADR 0050), m8/zernike_mirror the Fringe term, m8/xy_mirror the XY polynomial and
-    # m8/grid_sag_mirror the grid sag (ADR 0051).
+    # m8/grid_sag_mirror the grid sag (ADR 0051), m4/chirped_grating the chirped grating
+    # (ADR 0058).
     assert set(VARIANT_CLASSES.values()) - {model.IdealMirror, model.IdealLens,
                                              model.IdealCylinderLens,
                                              model.RegularPolygonAperture,
                                              model.PolygonAperture,
                                              model.ZernikeFringeSag,
                                              model.XyPolynomial,
-                                             model.GridSag} <= tour
+                                             model.GridSag,
+                                             model.ChirpedGrating} <= tour
 
 
 def test_copies_are_read_only_and_not_constructible() -> None:

@@ -12,10 +12,11 @@
 /// - Sign: phi grows along the gradient; order m adds m phi lambda_0 / (2 pi) to the optical
 ///   path (a larger phase is a delay, ADR 0025, point 3) and m lambda_0 / (2 pi) times the
 ///   tangential gradient to n t (ADR 0025, point 2, Mansuripur Eq. (7b)).
-/// - The model (rtt::model::LinearGrating, RadialPhase) and the file format store the same
-///   numbers: lines per mm, coefficients in rad (no factor 2 pi, not in waves), coefficient k
-///   for rho^(2k) starting at k = 1. A conversion only turns parameters into values and
-///   orientation_deg into rad, without a factor 2 pi and without a change of sign.
+/// - The model (rtt::model::LinearGrating, RadialPhase, ChirpedGrating) and the file format store
+///   the same numbers: lines per mm, coefficients in rad (no factor 2 pi, not in waves),
+///   coefficient k for rho^(2k) starting at k = 1; the chirped grating its frequency
+///   coefficients G_k in 1/mm for (u/R)^k starting at k = 0. A conversion only turns parameters
+///   into values and orientation_deg into rad, without a factor 2 pi and without a change of sign.
 /// - Gradients are in rad/mm. The functions do not throw; input errors are rejected by the
 ///   constructors (std::invalid_argument).
 
@@ -97,9 +98,51 @@ class RadialPhasePolynomial {
   std::vector<T> coefficients_;
 };
 
+/// Grating with a polynomial line density along its grating vector (ADR 0058, point 2):
+/// G(u) = sum_k G_k s^k, k = 0..N, s = u / R, u = x cos psi + y sin psi, and
+/// phi = 2 pi integral_0^u G du' = 2 pi u sum_k G_k s^k / (k + 1), so phi(0, 0) = 0 and
+/// grad phi = 2 pi G(u) (cos psi, sin psi). The term k = 0 is computed exactly as
+/// LinearGratingPhase(G_0, psi); the others are added only if present (ADR 0058, point 3), so a
+/// grating with only G_0 is bitwise the linear grating. The local grating equation (ADR 0025,
+/// point 2) holds for a line density that varies with position (M. Mansuripur, Proc. SPIE 6620,
+/// 66200N (2007), Eq. (7b)).
+template <rtt::math::Real T>
+class ChirpedGratingPhase {
+ public:
+  /// @param lines_per_mm         G_0, G_1, ... in 1/mm for s^0, s^1, ...; finite, at least one
+  /// @param normalization_radius R in mm, finite and > 0
+  /// @param orientation          psi in rad, from the local x axis towards the local y axis,
+  ///                             finite
+  /// @throws std::invalid_argument for an empty list, R <= 0 or a value that is not finite
+  ChirpedGratingPhase(std::vector<T> lines_per_mm, T normalization_radius, T orientation);
+
+  /// G_0, G_1, ... in 1/mm.
+  [[nodiscard]] const std::vector<T>& lines_per_mm() const noexcept { return lines_per_mm_; }
+  /// R in mm.
+  [[nodiscard]] T normalization_radius() const noexcept { return radius_; }
+  /// psi in rad.
+  [[nodiscard]] T orientation() const noexcept { return orientation_; }
+
+  /// phi(x, y) in rad at the local point (x, y) in mm.
+  [[nodiscard]] T phase(T x, T y) const noexcept;
+
+  /// (dphi/dx, dphi/dy) = 2 pi G(u) (cos psi, sin psi) in rad/mm at (x, y) in mm.
+  [[nodiscard]] std::pair<T, T> grad(T x, T y) const noexcept;
+
+ private:
+  std::vector<T> lines_per_mm_;
+  T radius_;
+  T orientation_;
+  T cos_;  ///< cos psi
+  T sin_;  ///< sin psi
+  T gx_;   ///< 2 pi G_0 cos psi, rad/mm, as LinearGratingPhase
+  T gy_;   ///< 2 pi G_0 sin psi, rad/mm
+};
+
 /// One phase layer of a surface.
 template <rtt::math::Real T>
-using PhaseFunction = std::variant<LinearGratingPhase<T>, RadialPhasePolynomial<T>>;
+using PhaseFunction =
+    std::variant<LinearGratingPhase<T>, RadialPhasePolynomial<T>, ChirpedGratingPhase<T>>;
 
 /// Phase of a surface: the sum of its layers at (x, y) in mm, in rad; 0 without layers.
 template <rtt::math::Real T>
@@ -180,6 +223,65 @@ std::pair<T, T> RadialPhasePolynomial<T>::grad(T x, T y) const noexcept {
 }
 
 template <rtt::math::Real T>
+ChirpedGratingPhase<T>::ChirpedGratingPhase(std::vector<T> lines_per_mm,
+                                            T normalization_radius,
+                                            T orientation)
+    : lines_per_mm_(std::move(lines_per_mm)),
+      radius_(normalization_radius),
+      orientation_(orientation),
+      cos_(T(1)),
+      sin_(T(0)),
+      gx_(T(0)),
+      gy_(T(0)) {
+  using std::cos;
+  using std::isfinite;
+  using std::sin;
+  if (lines_per_mm_.empty()) {
+    throw std::invalid_argument("geom: chirped grating needs at least one lines_per_mm value");
+  }
+  for (const T& g : lines_per_mm_) {
+    if (!isfinite(g)) throw std::invalid_argument("geom: chirped grating lines_per_mm not finite");
+  }
+  if (!isfinite(radius_) || !(radius_ > T(0))) {
+    throw std::invalid_argument("geom: chirped grating normalization_radius must be > 0");
+  }
+  if (!isfinite(orientation)) {
+    throw std::invalid_argument("geom: chirped grating orientation must be finite");
+  }
+  cos_ = cos(orientation);
+  sin_ = sin(orientation);
+  // As LinearGratingPhase(G_0, psi), so that only G_0 gives the same bits (ADR 0058, point 3).
+  const T k = T(2.0 * std::numbers::pi) * lines_per_mm_[0];
+  gx_ = k * cos_;
+  gy_ = k * sin_;
+}
+
+template <rtt::math::Real T>
+T ChirpedGratingPhase<T>::phase(T x, T y) const noexcept {
+  const T linear = gx_ * x + gy_ * y;
+  if (lines_per_mm_.size() == 1) return linear;
+  // 2 pi u sum_{k>=1} G_k s^k / (k + 1) = 2 pi u s (G_1/2 + s (G_2/3 + ...)), Horner in s.
+  const T u = x * cos_ + y * sin_;
+  const T s = u / radius_;
+  T acc = T(0);
+  for (std::size_t k = lines_per_mm_.size() - 1; k >= 1; --k) {
+    acc = acc * s + lines_per_mm_[k] / T(static_cast<double>(k + 1));
+  }
+  return linear + T(2.0 * std::numbers::pi) * u * s * acc;
+}
+
+template <rtt::math::Real T>
+std::pair<T, T> ChirpedGratingPhase<T>::grad(T x, T y) const noexcept {
+  if (lines_per_mm_.size() == 1) return {gx_, gy_};
+  // 2 pi (sum_{k>=1} G_k s^k) (cos psi, sin psi) = 2 pi s (G_1 + s (G_2 + ...)), Horner in s.
+  const T s = (x * cos_ + y * sin_) / radius_;
+  T acc = T(0);
+  for (std::size_t k = lines_per_mm_.size() - 1; k >= 1; --k) acc = acc * s + lines_per_mm_[k];
+  const T higher = T(2.0 * std::numbers::pi) * s * acc;
+  return {gx_ + higher * cos_, gy_ + higher * sin_};
+}
+
+template <rtt::math::Real T>
 T phase(std::span<const PhaseFunction<T>> layers, T x, T y) noexcept {
   T sum = T(0);
   for (const PhaseFunction<T>& layer : layers) {
@@ -188,6 +290,8 @@ T phase(std::span<const PhaseFunction<T>> layers, T x, T y) noexcept {
       sum += grating->phase(x, y);
     } else if (const auto* radial = std::get_if<RadialPhasePolynomial<T>>(&layer)) {
       sum += radial->phase(x, y);
+    } else if (const auto* chirped = std::get_if<ChirpedGratingPhase<T>>(&layer)) {
+      sum += chirped->phase(x, y);
     }
   }
   return sum;
@@ -203,6 +307,8 @@ std::pair<T, T> phase_grad(std::span<const PhaseFunction<T>> layers, T x, T y) n
       g = grating->grad(x, y);
     } else if (const auto* radial = std::get_if<RadialPhasePolynomial<T>>(&layer)) {
       g = radial->grad(x, y);
+    } else if (const auto* chirped = std::get_if<ChirpedGratingPhase<T>>(&layer)) {
+      g = chirped->grad(x, y);
     }
     gx += g.first;
     gy += g.second;

@@ -102,6 +102,12 @@ std::vector<geom::PhaseFunction<double>> compile_phases(
             for (const model::Param& c : p.coefficients) coefficients.push_back(c.value);
             return geom::RadialPhasePolynomial<double>(p.normalization_radius.value,
                                                        std::move(coefficients));
+          } else if constexpr (std::is_same_v<P, model::ChirpedGrating>) {
+            std::vector<double> lines;
+            lines.reserve(p.lines_per_mm.size());
+            for (const model::Param& g : p.lines_per_mm) lines.push_back(g.value);
+            return geom::ChirpedGratingPhase<double>(std::move(lines), p.normalization_radius.value,
+                                                     math::deg_to_rad(p.orientation_deg));
           } else {
             static_assert(kUnhandledPhase<P>, "compile_phases: unhandled phase layer");
           }

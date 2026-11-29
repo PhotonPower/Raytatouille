@@ -297,7 +297,19 @@ struct RadialPhase {
   bool operator==(const RadialPhase&) const = default;
 };
 
-using PhaseLayer = std::variant<LinearGrating, RadialPhase>;
+/// Grating with a polynomial line density along its grating vector (ADR 0058):
+/// G(u) = sum_k lines_per_mm[k] (u / normalization_radius)^k in 1/mm, u = x cos psi + y sin psi
+/// in mm with psi = orientation_deg (as LinearGrating: from the local x towards the local y axis,
+/// psi = 0 puts the grooves parallel to the local y axis); phi = 2 pi integral_0^u G du'. With
+/// only lines_per_mm[0] it is LinearGrating.
+struct ChirpedGrating {
+  std::vector<Param> lines_per_mm;  ///< G_0, G_1, ... in 1/mm, at least one
+  Param normalization_radius;       ///< R in mm, > 0
+  double orientation_deg = 0.0;
+  bool operator==(const ChirpedGrating&) const = default;
+};
+
+using PhaseLayer = std::variant<LinearGrating, RadialPhase, ChirpedGrating>;
 
 // ---------------------------------------------------------- interaction -----
 
