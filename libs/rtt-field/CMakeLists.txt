@@ -2,8 +2,10 @@
 # One file per line, sorted: parallel PRs then add lines at different places and do not
 # conflict in these lists.
 add_library(rtt_field
+  src/delaunay.cpp
   src/fft.cpp
   src/fourier.cpp
+  src/mesh.cpp
   src/propagation.cpp
   src/types.cpp)
 add_library(rtt::field ALIAS rtt_field)
@@ -20,6 +22,7 @@ if(RTT_BUILD_TESTS)
       tests/test_fft.cpp
       tests/test_field_reference.cpp
       tests/test_fourier.cpp
+      tests/test_mesh.cpp
       tests/test_propagation.cpp
       tests/test_types.cpp
     LIBS rtt::field rtt::json)
