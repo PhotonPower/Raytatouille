@@ -3,6 +3,8 @@
 # conflict in these lists.
 add_library(rtt_field
   src/fft.cpp
+  src/fourier.cpp
+  src/propagation.cpp
   src/types.cpp)
 add_library(rtt::field ALIAS rtt_field)
 target_include_directories(rtt_field PUBLIC
@@ -17,6 +19,8 @@ if(RTT_BUILD_TESTS)
       tests/field_reference.cpp
       tests/test_fft.cpp
       tests/test_field_reference.cpp
+      tests/test_fourier.cpp
+      tests/test_propagation.cpp
       tests/test_types.cpp
     LIBS rtt::field rtt::json)
 endif()
