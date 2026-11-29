@@ -219,19 +219,27 @@ Ab 1.0 folgen die Versionen SemVer: Die öffentliche Python-API (die Namen in \c
 nur verträglich; inkompatible Änderungen kommen erst mit 2.0. Das Dateiformat erhöht bei
 Änderungen seine Version, ältere Dateien werden beim Lesen migriert
 (Abschnitt~\ref{sec:migration}). Die \emph{Diagnosecodes} (z.\,B. \code{material.unknown})
-werden nie umbenannt oder umgedeutet, nur ergänzt. Zahlen in den letzten Stellen können zwischen
+werden nie umbenannt oder umgedeutet, nur ergänzt; die einzige Ausnahme sind Fehler des
+ZMX-Imports (\code{zmx.*}), der nur im Kommandozeilenwerkzeug und in C++ läuft: Fällt eine
+Grenze des Imports weg, darf ihr Code eine neue Bedeutung bekommen (ADR~0022, Nachtrag zu 1.1.0).
+Zahlen in den letzten Stellen können zwischen
 Plattformen und Versionen abweichen.
 
 \begin{hinweis}[Neu seit der Ausgabe für 1.0]
-Alle Änderungen sind verträglich; Dateien bis Schema~0.14 werden beim Lesen migriert. Neu
-beschrieben sind:
+Dateien bis Schema~0.14 werden beim Lesen migriert. Eine Änderung ist nicht verträglich:
+\code{zmx.multi_config} meldet nicht mehr jede ZMX-Datei mit mehreren Konfigurationen, die jetzt
+gelesen werden, sondern einen Konfigurationsblock, der sich nicht lesen lässt.
+\code{zmx.config_mismatch} und \code{zmx.asphere_r2} decken zusätzlich die neuen Fälle mehrerer
+Konfigurationen bzw. der Zernike-Flächen ab. Neu beschrieben sind:
 \begin{itemize}
   \item Schema~0.12: die gekippte Objektebene \code{object.slope} bei endlichem Objekt
         (Kapitel~\ref{chap:format});
   \item Schema~0.13: exakte Gleichheitsbedingungen in der Optimierung mit
-        \code{"constraint": "equal"} und \code{OptimizeOptions(constraint_tolerance=...)}, die
-        Zielungsart als Lauf-Option \code{aiming} von Optimierung und Toleranzierung und der
-        Differenzenschritt relativ zum Startwert (Kapitel~\ref{chap:optim});
+        \code{"constraint": "equal"} und \code{OptimizeOptions(constraint_tolerance=...)}
+        (Kapitel~\ref{chap:optim});
+  \item Optimierung: die Zielungsart als Lauf-Option \code{aiming} von Optimierung und
+        Toleranzierung und der Differenzenschritt relativ zum Startwert
+        (Kapitel~\ref{chap:optim});
   \item Schema~0.14: nichtsequenzielles Raytracing mit Quellen, Körpern und Detektoren,
         \code{rt.nonseq.trace}, \code{rtt nonseq} und die Plots \code{irradiance} und
         \code{intensity} (Kapitel~\ref{chap:nonseq});
@@ -239,10 +247,12 @@ beschrieben sind:
         Liniendichte (Kapitel~\ref{chap:format});
   \item paraxiales Modell, Zielung, Referenzkugel, Bildfehlerkurven, \code{prescription} und
         Optimierung auch hinter ebenen Faltspiegeln, mit \code{FirstOrder.folds} und
-        \code{image_space};
+        \code{image_space} (Kapitel~\ref{chap:paraxial});
   \item im Kommandozeilenwerkzeug der ZMX-Import mehrerer Konfigurationen und der Flächen
         \code{SZERNSAG}, \code{FZERNSAG} und \code{XPOLYNOM}, deren Export mit genau einem
-        Term (Anhang~\ref{chap:cli}).
+        Term, \code{TILTSURF} an Fläche~0 in beide Richtungen (Anhang~\ref{chap:cli});
+  \item Ergebnisformat 0.1.24 bis 0.1.26 (\code{FirstOrder.folds} und \code{image_space},
+        \code{OperandValue.constraint}, \code{NonseqResult}).
 \end{itemize}
 \end{hinweis}
 
@@ -1203,7 +1213,7 @@ unter anderem: \code{tolerances} braucht 0.6, \code{object.medium} 0.7, \code{ob
 Kapitel~\ref{chap:flaechen} 0.9, \code{active} 0.10 sowie \code{zernike_fringe_sag},
 \code{xy_polynomial}, \code{grid_sag}, die Aperturen \code{regular_polygon} und \code{polygon},
 \code{obscurations}, Aperturmaße als Param-Objekt und die Toleranzart \code{zernike} 0.11,
-\code{object.slope} 0.12, \code{constraint} an einem Operanden 0.13 und der Abschnitt
+\code{object.slope} 0.12, \code{constraint} an einem Operanden 0.13, der Abschnitt
 \code{nonsequential} 0.14 und die Phasenschicht \code{chirped_grating} 0.15. Eine
 Datei einer \emph{neueren} Version (z.\,B. 0.16) liest diese Version nicht.
 
@@ -3519,12 +3529,15 @@ Levenberg-Marquardt. Die Merit-Funktion steht \emph{im System} (Abschnitt \code{
 Abschnitt~\ref{sec:merit-format}); Variablen sind alle Params mit \code{"variable": true} und
 die variablen Zeilen der Parametertabelle. Grenzen \code{min}/\code{max} werden über eine
 Transformation eingehalten. Ableitungen bildet die Bibliothek mit zentralen Differenzen,
-parallel und bitgleich für jede Threadzahl. Der Schritt ist
+parallel und bitgleich für jede Threadzahl. Der Schritt im inneren Wert $\theta$ der Variablen
+(ohne Grenzen ihr Wert selbst, mit Grenzen der transformierte) ist
 $h = \varepsilon_f^{1/3} \max(|\theta|, s)$ mit $\varepsilon_f$ = \code{function_precision}; die
-Skala $s$ ist bei einer Variablen ohne Grenzen ihr Startwert $|\theta_0|$, sonst (Grenzen oder
-Startwert 0) gleich 1 in ihrer Einheit (ADR~0030, Nachtrag \#448). Kleine Variablen wie
-Krümmungen werden so genau getroffen; bleibt eine Variable mit winzigem Startwert unverändert
-stehen, warnt \code{optim.variable_stalled}.
+Skala $s$ ist bei einer Variablen ohne Grenzen ihr Startwert $|\theta_0|$, bei Startwert 0 gleich 1
+in ihrer Einheit und bei Grenzen gleich 1 im transformierten Wert (ADR~0030, Nachtrag \#448).
+Kleine Variablen wie Krümmungen werden so genau getroffen. Bleibt eine Variable ohne Grenzen mit
+$0 < |\theta_0| < 1$ im ganzen Lauf unverändert und war ihre Spalte der Jacobi-Matrix am Start 0
+(der Schritt zu klein für eine sichtbare Wirkung) oder ihr Gradient dort nicht 0, warnt
+\code{optim.variable_stalled}; eine Variable, die 0 sein soll, setzt man auf genau 0.
 
 \begin{pycode}[title={\code{ex13_optimierung.py}}]
 """Optimierung: Variablen, Merit-Funktion im System, Levenberg-Marquardt, Ergebnis als Patch."""
@@ -4543,7 +4556,8 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
         Wellenfront-Generator), keine Feldkurven, Farbfehler und Geister-Startstrahlen; es laufen
         Strahlen, Spot, Strahl-Operanden und der Spot-Generator.
   \item \textbf{Keine globale Optimierung}; Levenberg-Marquardt findet das nächste lokale
-        Minimum.
+        Minimum. Variablen mit Startwert 0 (etwa Asphärenkoeffizienten) differenziert der Löser
+        mit dem festen Schritt $\varepsilon_f^{1/3}$ in ihrer Einheit.
   \item \textbf{Toleranzierung:} keine Korrelationen zwischen Toleranzen, Flächenfehler nur als
         Zernike-Terme, Strehl und MTF nicht als Kriterien, keine Materialtoleranz für Kristalle
         und Metalle.
@@ -4556,11 +4570,13 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
   \item \textbf{Geisterbilder} nur als Zweifachreflexionen, nicht für Basispfade mit
         Beugungsordnungen oder Kristallmoden.
   \item \textbf{ZMX-Import und -Export} nur im Kommandozeilenwerkzeug und in C++, nicht aus
-        Python (Anhang~\ref{chap:cli}); Gläser kommen aus AGF-Katalogen. Grid-Sag-Flächen einer
-        ZMX-Datei werden nicht importiert (\code{zmx.surface_unsupported}), Konfigurationen nur,
+        Python (Anhang~\ref{chap:cli}); Gläser kommen aus AGF-Katalogen. Andere Flächentypen als die
+        in Anhang~\ref{chap:cli} genannten, etwa Grid Sag, werden nicht importiert
+        (\code{zmx.surface_unsupported}), Konfigurationen nur,
         soweit sie Parameterwerte des Modells ändern (\code{zmx.config_unsupported}). Der Export
         lehnt Grid-Sag, mehr als einen Freiformterm je Fläche und Terme auf einer Basis ohne
-        ZMX-Gegenstück (\code{export.surface_unsupported}) sowie Polygon-Aperturen
+        ZMX-Gegenstück oder auf einer im ZMX-Rahmen gedrehten Fläche
+        (\code{export.surface_unsupported}) sowie Polygon-Aperturen
         (\code{export.aperture_unsupported}) ab.
   \item \textbf{Pickle} nur für \code{System}; \code{CompiledSystem} und Ergebnisse werden
         über JSON ausgetauscht.
@@ -5720,7 +5736,8 @@ der Code entsteht: \code{validate}, \code{compile}, \code{analysis}, \code{trace
 \code{optim}, \code{tolerance}, \code{edit}, \code{io} (Lesen), \code{agf}
 (Glaskataloge) sowie \code{zmx}, \code{export} und \code{table} (ZMX-Import, ZMX-Export und
 Flächentabelle, nur im Kommandozeilenwerkzeug und in C++). Die Kurztexte sind die englischen
-Originaltexte der Bibliothek. Codes werden nie umbenannt oder umgedeutet.
+Originaltexte der Bibliothek. Codes werden nie umbenannt oder umgedeutet, außer Fehlern des
+ZMX-Imports beim Wegfall einer Grenze (Abschnitt »Stand und Gültigkeit«).
 
 {\footnotesize
 \begin{longtable}{@{}L{6.1cm}cL{1.3cm}L{6.9cm}@{}}

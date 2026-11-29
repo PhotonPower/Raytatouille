@@ -9,32 +9,27 @@ Neue Einträge stehen bis zum nächsten Release als Fragmente in [`changelog.d/`
 ## [1.1.0] – Nichtsequenzielles Raytracing (M9 Stufe 1), Gleichheitsbedingungen und Faltspiegel
 
 ### Hinzugefügt
-- `rtt-optim`: exakte Gleichheitsbedingungen im Löser `levenberg_marquardt`
-  (`LmOptions::constraint_tolerances`): gedämpfter KKT-Schritt mit linearisierter Bedingung und
-  Rückprojektion jedes Versuchs auf die Bedingungsfläche (ADR 0056). Das Dateiformat folgt in einem
-  zweiten Schritt (#196).
 - Exakte Gleichheitsbedingungen in der Optimierung: Ein Operand mit `"constraint": "equal"`
   (Schema 0.13.0) wird vom Löser exakt eingehalten statt als Strafgewicht minimiert, z. B.
-  „EFL = 100 mm“ neben minimalem Spot (ADR 0056). Auch im `compensator_merit` der Toleranzierung.
-  Python `model.ConstraintKind`, `op.constraint`, `OptimizeOptions(constraint_tolerance=...)`,
-  `OperandValue.constraint` (Ergebnisformat 0.1.25); neue Diagnosen `merit.constraint_weight`,
-  `optim.constraint_infeasible`, `optim.constraint_violated`, `optim.constraints_dependent`,
-  `optim.constraints_too_many`. Neues Beispiel `tests/reference/m5/singlet_constraint.rtt.json`
-  (#196).
+  „EFL = 100 mm“ neben minimalem Spot: gedämpfter KKT-Schritt mit linearisierter Bedingung und
+  Rückprojektion jedes Versuchs auf die Bedingungsfläche (ADR 0056; C++
+  `LmOptions::constraint_tolerances` im Löser `levenberg_marquardt`). Auch im
+  `compensator_merit` der Toleranzierung. Python `model.ConstraintKind`, `op.constraint`,
+  `OptimizeOptions(constraint_tolerance=...)`, `OperandValue.constraint` (Ergebnisformat 0.1.25);
+  neue Diagnosen `merit.constraint_weight`, `optim.constraint_infeasible`,
+  `optim.constraint_violated`, `optim.constraints_dependent`, `optim.constraints_too_many`. Neues
+  Beispiel `tests/reference/m5/singlet_constraint.rtt.json` (#196).
 - Zielungsart der Optimierung als Lauf-Option: `OptimizeOptions::aiming` (Python
   `optimize(aiming=...)`, `MeritFunction(aiming=...)`, CLI `rtt optimize --aiming`), ebenso für
   die Kriterien und Kompensatoren der Toleranzierung (`TrialOptions::aiming`,
   `sensitivity`/`monte_carlo(aiming=...)`); Standard real wie bisher (ADR 0030, Nachtrag #291)
   (#291).
-- Paraxiales Modell für eben gefaltete Pfade: Ein ebener Faltspiegel wird ausgefaltet, sodass
-  erste Ordnung, Seidel, die paraxiale Zielung und Spot auch hinter Faltspiegeln gehen;
-  `FirstOrder` hat dafür `folds` und `image_space`. Der ZMX-Import warnt für solche Systeme nicht
-  mehr mit `zmx.paraxial_unavailable`. Referenzkugel (OPD, PSF, MTF), Bildhöhenfelder,
-  Farblängsfehler, Verzeichnung, Bildfeldwölbung, `prescription` und Optimierung folgen und geben
-  bis dahin einen Fehler (ADR 0054) (#357).
-- Gefaltete Pfade (ebene Faltspiegel) auch im Bildraum: Referenzkugel für OPD, PSF und MTF,
-  Felder als paraxiale Bildhöhe, Farblängsfehler, Verzeichnung, Bildfeldwölbung, `prescription`
-  und Optimierung rechnen wie beim ungefalteten Gegenstück (ADR 0054, Nachtrag PR B1) (#357).
+- Ebene Faltspiegel im paraxialen Modell und in den Analysen: Ein ebener Faltspiegel wird
+  ausgefaltet, sodass erste Ordnung, Seidel, die paraxiale Zielung, Spot, die Referenzkugel für
+  OPD, PSF und MTF, Felder als paraxiale Bildhöhe, Farblängsfehler, Verzeichnung,
+  Bildfeldwölbung, `prescription` und Optimierung auch hinter Faltspiegeln wie beim ungefalteten
+  Gegenstück rechnen; `FirstOrder` hat dafür `folds` und `image_space`. Der ZMX-Import warnt für
+  solche Systeme nicht mehr mit `zmx.paraxial_unavailable` (ADR 0054 mit Nachtrag PR B1) (#357).
 - Python: `FirstOrder.folds` und `FirstOrder.image_space` (`UnfoldedFrame` mit `to_global` und
   `to_unfolded`) für Pfade mit ebenen Faltspiegeln; Ergebnisformat 0.1.24 mit beiden Feldern in
   `FirstOrder` (ADR 0054, ADR 0023) (#357).
@@ -79,27 +74,27 @@ Neue Einträge stehen bis zum nächsten Release als Fragmente in [`changelog.d/`
   Innenradius); Prismen müssen konvex sein; Spiegel, dünne Elemente, Blenden (mit absorbierendem
   Schirm) und Detektoren sind dünne Flächen. Hüllquader und BVH (SAH mit 12 Eimern) liefern den
   nächsten Treffer. Neue Diagnosecodes `nonseq.aperture_missing`, `nonseq.plate_not_convex`,
-  `nonseq.rim_unsupported` und `nonseq.segment_thickness` (Erzeuger `nonseq`).
+  `nonseq.rim_unsupported` und `nonseq.segment_thickness` (Erzeuger `nonseq`) (#450).
 - `rtt-nonseq` (ADR 0057, PR 3 von M9): Trace-Kern `rtt::nonseq::trace` für Startstrahlen
   durch die Szene. An jedem Treffer teilt sich der Strahl nach ADR 0057, Punkt 4 (Brechung und
   Reflexion, Beugungsordnungen, o- und e-Strahl, Strahlteiler), wahlweise per Monte Carlo
   (Philox mit Seed) oder vollem Splitting mit Abbruch nach Tiefe und relativer Leistung.
   Leistungsbilanz je Quelle und Wellenlänge (Detektoren, an Flächen und im Volumen absorbiert,
   entkommen, abgeschnitten, nicht modelliert); Blöcke zu 4096 Startstrahlen machen das
-  Ergebnis unabhängig von der Thread-Zahl.
+  Ergebnis unabhängig von der Thread-Zahl (#450).
 - `rtt-nonseq` (ADR 0057, PR 4 von M9): Quellen `rtt::nonseq::Source` (Punkt im Kegel,
   kollimiert, Lambert; Kreis oder Rechteck; zufällig mit Seed oder auf einem Raster), die ihre
   Leistung nach den Wellenlängengewichten teilen. Detektoren für die Bestrahlungsstärke
   (W/mm², ebene Detector-Fläche mit Rechteckapertur, neue Codes `nonseq.detector_aperture` und
   `nonseq.detector_shape`) und die polare Intensität entkommener Strahlen (W/sr). Strahlpfad-Report
-  je Quelle mit Pfaden nach Endpunkt und Leistung; auf Wunsch jeder Treffer auf einem Detektor.
+  je Quelle mit Pfaden nach Endpunkt und Leistung; auf Wunsch jeder Treffer auf einem Detektor (#450).
 - Dateiformat 0.14.0 mit dem Abschnitt `nonsequential` (ADR 0057, Punkt 9). Er beschreibt
   Quellen (Punkt, kollimiert, Lambert; Zufall oder Raster; Pose relativ zu einem Knoten),
   Detektoren (Bestrahlungsstärke auf einer Detektorfläche, polare Intensität), Körper mit
   absorbierendem Mantel, Blendenschirme und die Vorgaben des Splittings. `validate` prüft den
   Abschnitt (Codes `nonsequential.*`), die Migration 0.13 → 0.14 ändert nur die Version.
   `rtt::nonseq::trace(system, section)` rechnet direkt aus dem Modell. Referenzsysteme der
-  Abnahmefälle liegen unter `tests/reference/m9/`.
+  Abnahmefälle liegen unter `tests/reference/m9/` (#450).
 - Nichtsequenzielles Raytracing aus Python und auf der Kommandozeile (ADR 0057):
   `rt.nonseq.trace(system, …)` rechnet den Abschnitt `nonsequential` und liefert `NonseqResult`
   mit den Detektorfeldern als NumPy-Arrays samt Zellgrenzen, der Leistungsbilanz als Arrays, der
@@ -111,6 +106,11 @@ Neue Einträge stehen bis zum nächsten Release als Fragmente in [`changelog.d/`
   Referenzsysteme `tests/reference/m9/` (#450).
 
 ### Geändert
+- ZMX-Import: `zmx.multi_config` meldet nicht mehr jede Datei mit mehreren Konfigurationen
+  (die jetzt gelesen werden), sondern einen Konfigurationsblock, der sich nicht lesen lässt;
+  `zmx.config_mismatch` und `zmx.asphere_r2` decken zusätzlich die Fälle mehrerer Konfigurationen
+  bzw. der Zernike-Flächen ab. Das ist die bisher einzige Umdeutung eines Codes seit 1.0, als Ausnahme für
+  Fehler des ZMX-Imports (ADR 0022, Nachtrag 1.1.0) (#361).
 - Optimierung: Die Schrittweite der zentralen Differenzen skaliert bei Variablen ohne Grenze mit
   ihrem Startwert (h = ε_f^(1/3)·max(|θ|, |θ₀|)), statt mindestens 1e−3 in ihrer Einheit zu sein.
   Damit werden kleine Variablen wie Krümmungen genauer: An `m5/singlet_solve` liegt C1 1,3e−10/mm

@@ -10,7 +10,9 @@ mit geschlossenen Körpern, BVH, Monte Carlo oder vollem Splitting, Punkt-, koll
 Lambert-Quellen, Detektoren für Bestrahlungsstärke und polare Intensität und Strahlpfad-Report
 (`rt.nonseq.trace`, `rtt nonseq`); exakte Gleichheitsbedingungen in der Optimierung; paraxiales
 Modell, Analysen und Optimierung hinter ebenen Faltspiegeln; gekippte Objektebene; ZMX-Import
-mehrerer Konfigurationen und der Zernike- und XY-Flächen; gechirpte Gitter. Davor (1.0.0, M8):
+mehrerer Konfigurationen, Import und Export der Zernike- und XY-Flächen; gechirpte Gitter; die
+Zielungsart als Lauf-Option der Optimierung und ein genauerer Differenzenschritt für kleine
+Variablen. Davor (1.0.0, M8):
 Freiformflächen als Flächenterme
 (`zernike_sag` nach Noll und `zernike_fringe_sag`, `xy_polynomial`, `grid_sag`) und
 Zernike-Flächenfehler als Toleranz; Aperturen als regelmäßiges Polygon und Polygon, Obskurationen
