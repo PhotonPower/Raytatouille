@@ -23,10 +23,13 @@ raytatouille.trace). Units of the values: those of the field or row (mm, um, deg
 Notes for use (ADR 0030, addendum #281):
 
 - ``OptimizeOptions.function_precision`` (eps_f) sets only the step of the central differences,
-  h = eps_f**(1/3) * max(|theta|, 1) in internal values; it is not a convergence test. The
-  default 1e-9 gives h >= 1e-3, i.e. 1 um or more for a length in mm, and wide bounds widen the
-  external step. A merit function that changes over less than h (a working distance against a
-  depth of focus below 1 um) is seen only on average. A smaller eps_f shrinks h but must stay
+  h = eps_f**(1/3) * max(|theta|, s) in internal values, with the scale s = |theta| at the start
+  for a variable without bounds (1 for a start at 0 or with bounds; addendum #448); it is not a
+  convergence test. The default 1e-9 gives h = 1e-3 * max(|theta|, s), a thousandth of the start
+  value without bounds (1e-3 in the unit for a start at 0), and wide bounds widen the external
+  step. A tiny start such as 1e-18 gives a tiny step: set a variable that should be 0 to exactly
+  0 (warning optim.variable_stalled otherwise). A merit function that changes over less than h (a
+  working distance against a depth of focus below 1 um) is seen only on average. A smaller eps_f shrinks h but must stay
   above the noise of the real aiming.
 - The system aperture value (``object_na``, ``epd``) can be variable, and so can the dimensions
   of a surface aperture (Params since schema 0.11, ADR 0050), e.g. the stop radius with

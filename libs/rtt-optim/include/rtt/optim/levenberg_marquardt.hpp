@@ -44,7 +44,9 @@ struct LmOptions {
   /// mu_0 = tau max_i (J_z^T J_z)_ii (MNT eq. (3.14)).
   double tau = 1e-3;
   /// eps_f: absolute noise of the residuals relative to the fixed scale ||f(theta_0)||_inf;
-  /// sets the central-difference step h_j = eps_f^(1/3) max(|theta_j|, 1). Default eps_M.
+  /// sets the central-difference step h_j = eps_f^(1/3) max(|theta_j|, s_j) with s_j = |theta_j| at
+  /// the start for a variable without bounds, 1 for a start at 0 or with bounds (ADR 0030,
+  /// addendum #448). Default eps_M.
   double function_precision = 2.220446049250313e-16;
   /// Equality constraints (ADR 0056): one absolute tolerance per constraint (> 0, finite, in the
   /// unit of its residual). With p entries the last p residuals are the constraints g, the first
@@ -84,6 +86,10 @@ struct LmResult {
   std::vector<double> p;
   std::vector<std::uint8_t> changed;   ///< 1 if theta_j differs from the start
   std::vector<std::uint8_t> at_bound;  ///< 1 if p_j lies at a bound (bounds.hpp, at_bound)
+  /// 1 for a variable without bounds whose start 0 < |theta_0| < 1 sets a step below eps_f^(1/3)
+  /// (ADR 0030, addendum #448) and that did not change although its column of the start Jacobian
+  /// was 0 or its gradient there was not 0: the step may be too small for f to resolve.
+  std::vector<std::uint8_t> stalled;
   /// Residuals at p; empty if the run was cancelled before the start evaluation.
   std::vector<double> f;
   double F = 0.0;                      ///< 1/2 f^T f; NaN if f is empty
