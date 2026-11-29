@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "delaunay.hpp"
@@ -320,6 +321,9 @@ CloudJacobian mesh_jacobian(std::span<const Vec2> start,
   if (start.size() != landing.size()) {
     throw std::invalid_argument("mesh_jacobian: start and landing must have equal size");
   }
+  if (!std::isfinite(options.caustic_threshold) || options.caustic_threshold < 0.0) {
+    throw std::invalid_argument("mesh_jacobian: caustic_threshold must be finite and >= 0");
+  }
   CloudJacobian r;
   r.triangles = triangles.empty() ? triangulate(start, options) : triangles;
   const AreaRatio ratio = triangle_area_ratio(start, landing, r.triangles);
@@ -357,7 +361,7 @@ CloudJacobian mesh_jacobian(std::span<const Vec2> start,
     if (std::abs(det) < options.caustic_threshold) r.caustic[i] = 1;
   }
   // A sign change of J along a mesh edge between valid nodes marks both ends.
-  const auto sign = [](double v) { return (v > 0.0) - (v < 0.0); };
+  const auto sign = [](double v) { return static_cast<int>(v > 0.0) - static_cast<int>(v < 0.0); };
   for (const auto& [a, b] : edges(r.triangles)) {
     if (r.valid[a] != 0 && r.valid[b] != 0 && sign(r.determinant[a]) != sign(r.determinant[b])) {
       r.caustic[a] = 1;

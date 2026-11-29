@@ -13,6 +13,7 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
@@ -23,6 +24,7 @@
 #include "../src/delaunay.hpp"
 #include "field_reference.hpp"
 #include "rtt/field/mesh.hpp"
+#include "rtt/math/complex.hpp"
 #include "rtt/math/philox.hpp"
 
 using rtt::field::CloudJacobian;
@@ -73,12 +75,19 @@ struct Propagated {
   std::vector<int> maslov;
 };
 
+// Independent of the library's case split: both eigenvalues (tr +- sqrt(tr^2 - 4 det)) / 2 in
+// complex arithmetic with the principal root of rtt-math (ADR 0046; Eigen's EigenSolver trips
+// GCC 13's -Wnull-dereference at -O3).
 int maslov_of(const Mat2& m) {
-  const double half = 0.5 * m.trace();
-  const double disc = half * half - m.determinant();
-  if (disc < 0.0) return half < 0.0 ? 2 : 0;
-  const double root = std::sqrt(disc);
-  return static_cast<int>(half - root < 0.0) + static_cast<int>(half + root < 0.0);
+  const double tr = m(0, 0) + m(1, 1);
+  const double det = m(0, 0) * m(1, 1) - m(0, 1) * m(1, 0);
+  const std::complex<double> root =
+      rtt::math::principal_sqrt(std::complex<double>{tr * tr - 4.0 * det});
+  int count = 0;
+  for (const std::complex<double>& lambda : {0.5 * (tr + root), 0.5 * (tr - root)}) {
+    count += lambda.real() < 0.0 ? 1 : 0;
+  }
+  return count;
 }
 
 // Geometric propagation by d of a field with phase gradient g and Hessian H at each point.
@@ -271,7 +280,8 @@ TEST_CASE("uniform random clouds converge", "[field][mesh]") {
         CHECK(c.valid[i] != 0);
       }
     }
-    CHECK(unmeshed * 1000 <= n);
+    INFO("unmeshed " << unmeshed << " of " << n);
+    CHECK(unmeshed * 1000 <= n);  // at most 1 per mille (none for n = 400)
     double worst = 0.0;
     for (std::size_t i = 0; i < n; ++i) {
       if (c.valid[i] != 0) {
@@ -322,6 +332,36 @@ TEST_CASE("Delaunay: empty circumcircles, counter-clockwise, Euler count", "[fie
     k = m;
   }
   CHECK(tri.size() == 2 * pts.size() - hull - 2);
+  // The triangles cover the convex hull exactly (no hull triangle missing): area of the hull by
+  // Andrew's monotone chain and the shoelace formula.
+  std::vector<Vec2> sorted = pts;
+  std::sort(sorted.begin(), sorted.end(), [](const Vec2& a, const Vec2& b) {
+    return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+  });
+  const auto cross = [](const Vec2& o, const Vec2& a, const Vec2& b) {
+    return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+  };
+  std::vector<Vec2> chain;
+  for (int pass = 0; pass < 2; ++pass) {
+    const std::size_t base = chain.size();
+    for (const Vec2& q : sorted) {
+      while (chain.size() >= base + 2 && cross(chain[chain.size() - 2], chain.back(), q) <= 0.0) {
+        chain.pop_back();
+      }
+      chain.push_back(q);
+    }
+    chain.pop_back();
+    std::reverse(sorted.begin(), sorted.end());
+  }
+  double hull_area = 0.0;
+  for (std::size_t i = 0; i < chain.size(); ++i) {
+    const Vec2& a = chain[i];
+    const Vec2& b = chain[(i + 1) % chain.size()];
+    hull_area += 0.5 * (a.x() * b.y() - a.y() * b.x());
+  }
+  double covered = 0.0;
+  for (const auto& t3 : tri) covered += area(pts, t3);
+  CHECK(std::abs(covered - hull_area) <= 1e-12 * hull_area);
 }
 
 TEST_CASE("regular grid (co-circular points): valid triangulation, quadratic map exact",
@@ -344,7 +384,9 @@ TEST_CASE("regular grid (co-circular points): valid triangulation, quadratic map
       REQUIRE(area(pts, t) > 0.0);
       covered += area(pts, t);
     }
-    // Sum of 2 (n - 1)^2 areas of about 0.01: rounding a few 1e-12 at most.
+    // The rounded grid points form a tensor grid and tile the square exactly; summing the
+    // N = 2 (n - 1)^2 areas (0.02 or 0.005) errs by at most N u sum |a| ~ 3200 * 1.1e-16 * 16
+    // ~ 5.7e-12.
     CHECK(std::abs(covered - 4.0 * kHalf * kHalf) < 1e-11);
     // Quadratic map: the fit is exact (Fieldtracing compares with lpia.mesh_jacobian, which is
     // exact for it as well; here the analytic derivative).
@@ -458,6 +500,7 @@ TEST_CASE("caustic in the target plane is flagged", "[field][mesh]") {
     const Propagated ref = propagate(pts, d, aberrated(f, b));
     REQUIRE(std::count(ref.maslov.begin(), ref.maslov.end(), 0) > 0);
     REQUIRE(std::count(ref.maslov.begin(), ref.maslov.end(), 1) > 0);
+    REQUIRE(std::count(ref.maslov.begin(), ref.maslov.end(), 2) == 0);  // exactly {0, 1}
     MeshOptions no_threshold;
     no_threshold.caustic_threshold = 0.0;
     const CloudJacobian c = mesh_jacobian(pts, ref.landing, no_threshold);
@@ -501,6 +544,13 @@ TEST_CASE("invalid input, collinear points, duplicates, a lone triangle", "[fiel
   const Triangles t = triangulate(square, keep_all);
   CHECK(t.size() == 2);
   for (const auto& tr : t) CHECK(std::find(tr.begin(), tr.end(), std::size_t{4}) == tr.end());
+  // A near-duplicate (1 ulp from a vertex) gets no triangle and creates no degenerate ones.
+  const std::vector<Vec2> near{
+      {0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}, {std::nextafter(1.0, 2.0), 0.0}};
+  for (const auto& tr : triangulate(near, keep_all)) CHECK(area(near, tr) > 0.0);
+  MeshOptions bad_threshold;
+  bad_threshold.caustic_threshold = -1.0;
+  CHECK_THROWS_AS(mesh_jacobian(tri3, tri3, bad_threshold), std::invalid_argument);
   // A lone triangle has too few neighbours for the quadratic fit.
   const CloudJacobian c = mesh_jacobian(tri3, tri3);
   for (std::size_t i = 0; i < 3; ++i) {

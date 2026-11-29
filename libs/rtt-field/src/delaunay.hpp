@@ -25,11 +25,14 @@ namespace rtt::field::detail {
 [[nodiscard]] int incircle(const Vec2& a, const Vec2& b, const Vec2& c, const Vec2& d) noexcept;
 
 /// Delaunay triangulation of the points, counter-clockwise triangles of point indices. Points are
-/// inserted in input order (deterministic); an exact duplicate of an earlier point gets no
-/// triangle. Where the predicates cannot decide (co-circular points, as on a regular grid), the
-/// result is one of the valid Delaunay triangulations.
+/// inserted in input order (deterministic); an exact duplicate of an earlier point, or one that
+/// the predicates cannot tell from a vertex, gets no triangle. Where the predicates cannot decide
+/// (co-circular or nearly co-circular points, as on a regular grid), the result is a valid
+/// triangulation that is Delaunay up to the rounding bound. Hull triangles with a circumradius
+/// beyond about 99 extents (shape quality below 0.01) may be missing.
 /// @throws std::invalid_argument if fewer than 3 points, a coordinate is not finite, or all
 ///         points are collinear
+/// @throws std::logic_error if the cavity boundary is not closed (an internal error)
 [[nodiscard]] std::vector<std::array<std::size_t, 3>> delaunay(std::span<const Vec2> points);
 
 }  // namespace rtt::field::detail

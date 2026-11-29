@@ -94,10 +94,11 @@ std::vector<std::array<std::size_t, 3>> delaunay(std::span<const Vec2> input) {
   const double extent = std::max(xmax - xmin, ymax - ymin);
   if (!(extent > 0.0)) throw std::invalid_argument("triangulate: all points coincide");
 
-  // Points plus the three vertices of a super-triangle far outside: its vertices lie at
-  // 100 extents from the centre, outside the circumcircle of every triangle with circumradius up
-  // to about 40 extents. Hull triangles lost to the super-triangle are therefore slivers
-  // (shape quality below about 0.02), which `triangulate` peels anyway.
+  // Points plus the three vertices of a super-triangle far outside: its incircle has radius
+  // 100 extents and its vertices lie at 200 extents from the centre, outside the circumcircle of
+  // every triangle with circumradius up to about 99 extents. Hull triangles lost to the
+  // super-triangle are therefore slivers (shape quality q <= (sqrt(6)/3) E/R below 0.01), which
+  // `triangulate` peels anyway for min_quality >= 0.01.
   std::vector<Vec2> pts(input.begin(), input.end());
   const Vec2 centre{0.5 * (xmin + xmax), 0.5 * (ymin + ymax)};
   const double s = 100.0 * extent;
@@ -215,6 +216,22 @@ std::vector<std::array<std::size_t, 3>> delaunay(std::span<const Vec2> input) {
       }
       if (bad == kNone) break;
       in[bad] = 0;
+    }
+    // A forced triangle with a boundary edge that does not see p strictly on its left means p is
+    // numerically on top of a vertex (a near-duplicate): skip it like an exact duplicate instead
+    // of creating triangles of zero or negative area.
+    bool near_duplicate = false;
+    for (const std::size_t f : forced) {
+      const Triangle& tri = tris[f];
+      for (std::size_t e = 0; e < 3; ++e) {
+        const std::size_t nb = tri.n[e];
+        if (nb != kNone && in[nb] != 0) continue;
+        if (orient(pts[tri.v[e]], pts[tri.v[(e + 1) % 3]], p) <= 0) near_duplicate = true;
+      }
+    }
+    if (near_duplicate) {
+      for (const std::size_t t : touched) in[t] = 0;
+      continue;
     }
 
     // Fan of new triangles (a, b, p) over the boundary edges (a, b) of the cavity.

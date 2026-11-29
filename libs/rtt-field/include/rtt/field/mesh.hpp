@@ -45,19 +45,23 @@ struct MeshOptions {
 };
 
 /// Delaunay mesh of a 2D point cloud without triangles over holes (own Bowyer-Watson, ADR 0059,
-/// addendum #285). Exact duplicates of earlier points get no triangle. On co-circular points
-/// (regular grids) the triangulation is one of the valid Delaunay triangulations.
+/// addendum #285). Duplicates of earlier points (also within rounding) get no triangle. On
+/// co-circular points (regular grids) the result is a valid triangulation that is Delaunay up to
+/// the rounding bound of the predicates. With min_quality below about 0.01, very flat hull
+/// triangles of the exact Delaunay triangulation may be missing.
 /// @param points start points in mm
 /// @param options max_edge_mm, region and min_quality are used
 /// @return counter-clockwise triangles
 /// @throws std::invalid_argument if fewer than 3 points, a point is not finite, all points are
 ///         collinear, max_edge_mm is not > 0, or min_quality is negative or not finite
+/// @throws std::logic_error on an internal inconsistency of the triangulation
 [[nodiscard]] Triangles triangulate(std::span<const Vec2> points, const MeshOptions& options = {});
 
 /// Signed area ratio per triangle and its mean per node.
 struct AreaRatio {
-  std::vector<double> triangle;  ///< dA_2/dA_1 of every triangle; negative for a flipped one
-  std::vector<double> node;      ///< start-area-weighted mean at the nodes; NaN without triangle
+  std::vector<double> triangle;  ///< dA_2/dA_1 per triangle, dimensionless; negative if flipped
+  std::vector<double> node;      ///< start-area-weighted mean per node, dimensionless; NaN without
+                                 ///< triangle
 };
 
 /// Signed area ratio dA_2/dA_1 of every triangle (the determinant of the affine map from its
@@ -72,7 +76,7 @@ struct AreaRatio {
 
 /// Derivatives of a sampled field from the quadratic fit over the two-ring of mesh neighbours.
 struct Derivatives {
-  std::size_t components = 0;
+  std::size_t components = 0;  ///< components per point, as passed to `fit_derivatives`
   /// d v_c / d(x, y) per node and component, index (i * components + c) * 2 + j; unit of v per mm.
   std::vector<double> gradient;
   /// Second derivatives per node and component, symmetric, index (i * components + c) * 4 +
@@ -102,24 +106,29 @@ struct Derivatives {
 /// Jacobian of a ray map on an unstructured cloud.
 struct CloudJacobian {
   Triangles triangles;                 ///< mesh of the start points
-  std::vector<double> triangle_ratio;  ///< signed dA_2/dA_1 per triangle
-  std::vector<double> area_ratio;      ///< start-area-weighted mean per node (O(h))
-  std::vector<Mat2> matrix;            ///< d rho_2 / d rho_1 from the fit (O(h^2)); NaN if invalid
-  std::vector<double> determinant;     ///< J = det d rho_2 / d rho_1, signed; NaN if invalid
-  std::vector<int> maslov;             ///< number of eigenvalues of the matrix with real part < 0
-  std::vector<std::uint8_t> caustic;   ///< |J| below the threshold or a sign change of J to a
-                                       ///< mesh neighbour; the geometric amplitude fails there
-  std::vector<std::uint8_t> valid;     ///< false where the fit is undetermined
+  std::vector<double> triangle_ratio;  ///< signed dA_2/dA_1 per triangle, dimensionless
+  std::vector<double> area_ratio;      ///< start-area-weighted mean per node (O(h)), dimensionless
+  std::vector<Mat2>
+      matrix;  ///< d rho_2 / d rho_1 from the fit (O(h^2)), dimensionless; NaN if invalid
+  std::vector<double>
+      determinant;          ///< J = det d rho_2 / d rho_1, signed, dimensionless; NaN if invalid
+  std::vector<int> maslov;  ///< number of eigenvalues of the matrix with real part < 0
+  std::vector<std::uint8_t> caustic;  ///< |J| below the threshold or a sign change of J to a
+                                      ///< mesh neighbour; the geometric amplitude fails there
+  std::vector<std::uint8_t> valid;    ///< false where the fit is undetermined
 };
 
 /// d rho_2 / d rho_1, J, Maslov index mu and caustic flags of a ray cloud. The Maslov index is
-/// the number of negative eigenvalues of d rho_2 / d rho_1 (homogeneous medium; Fieldtracing
-/// docs/konventionen.md: line focus mu = 1, point focus mu = 2); 0 where the fit is invalid.
+/// the number of eigenvalues of d rho_2 / d rho_1 with negative real part (homogeneous medium;
+/// line focus mu = 1, point focus mu = 2), a convention of Fieldtracing docs/konventionen.md
+/// without a checked source until #467 (maintainer's decision on #466); 0 where the fit is
+/// invalid.
 /// @param start ray start points in mm (any arrangement)
 /// @param landing landing points of the same rays on the target plane in mm
 /// @param options mesh options (used when `triangles` is empty) and caustic_threshold
 /// @param triangles mesh of the start points; built with `triangulate(start, options)` if empty
-/// @throws std::invalid_argument as `triangulate`, `triangle_area_ratio` or `fit_derivatives`
+/// @throws std::invalid_argument as `triangulate`, `triangle_area_ratio` or `fit_derivatives`,
+///         or if caustic_threshold is negative or not finite
 [[nodiscard]] CloudJacobian mesh_jacobian(std::span<const Vec2> start,
                                           std::span<const Vec2> landing,
                                           const MeshOptions& options = {},
