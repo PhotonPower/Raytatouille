@@ -1,6 +1,6 @@
 # raytatouille – compact reference for language models and agents
 
-Version 1.0.0. Read this first; then `help(obj)` for details (all docstrings are English) and
+Version 1.1.0. Read this first; then `help(obj)` for details (all docstrings are English) and
 `raytatouille/_core.pyi` for exact types. Everything below works with the installed wheel alone.
 The code blocks run in order as one session (a test checks that).
 
