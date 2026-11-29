@@ -42,7 +42,14 @@ namespace rtt::field {
                                                    double step);
 
 /// Fourier transform of samples on a 2D centred grid, rows x cols, row-major (rows y, columns
-/// x), both axes with the same step: F(k), convention (2 pi)^-2 \int f exp(-i k.x) d^2 x.
+/// x), both axes with the same step: F(k), convention (2 pi)^-2 \int f exp(-i k.x) d^2 x. The
+/// result lies on k_x = `centered_grid(cols, frequency_step(cols, step))` and k_y =
+/// `centered_grid(rows, frequency_step(rows, step))`; for rows != cols the two k steps differ,
+/// and the 2D `ift` (one k step) cannot invert it.
+/// @param f samples f(x_c, y_r) at index r * cols + c
+/// @param rows samples along y
+/// @param cols samples along x
+/// @param step grid step dx = dy in mm (or 1/mm for a transform from the frequency domain)
 /// @throws std::invalid_argument if rows or cols is 0, f.size() != rows * cols, or step is not
 ///         finite and > 0
 [[nodiscard]] std::vector<std::complex<double>> ft(std::span<const std::complex<double>> f,
@@ -60,6 +67,10 @@ namespace rtt::field {
 /// Inverse of the 2D `ft`, rows x cols, row-major, with the same k_step on both axes. The grids
 /// conjugate to a non-square array have different steps 2 pi / (n dx) per axis, so the array
 /// must be square (Fieldtracing takes one step as well, without the check).
+/// @param spectrum samples F(k_x, k_y) at index r * cols + c
+/// @param rows samples along k_y
+/// @param cols samples along k_x, equal to rows
+/// @param k_step frequency step dk in 1/mm (or mm)
 /// @throws std::invalid_argument as the 2D `ft`, or if rows != cols
 [[nodiscard]] std::vector<std::complex<double>> ift(std::span<const std::complex<double>> spectrum,
                                                     std::size_t rows,

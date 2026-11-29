@@ -74,6 +74,7 @@ TEST_CASE("angular_spectrum_tilted_wave: against the reference file and the exac
   const std::vector<double> x = centered_grid(n, step);
   const C kz = longitudinal_wavenumber(kx * kx + ky * ky, k);
   REQUIRE(kz.imag() == 0.0);  // content guard: a propagating wave, phase changes with dz
+  REQUIRE(std::abs(std::exp(C{0.0, kz.real() * dz}) - 1.0) > 0.1);  // output differs from input
   for (std::size_t row = 0; row < n; ++row) {
     for (std::size_t col = 0; col < n; ++col) {
       const std::size_t i = row * n + col;
@@ -115,6 +116,27 @@ TEST_CASE("angular spectrum 1D: plane wave, evanescent decay, dz = 0, back and f
   for (std::size_t i = 0; i < n; ++i) {
     CHECK(std::abs(same[i] - wave[i]) <= 1e-13);
     CHECK(std::abs(back[i] - wave[i]) <= 1e-12);
+  }
+}
+
+TEST_CASE("angular spectrum n x n: evanescent plane wave decays", "[field][propagation]") {
+  const std::size_t n = 16;
+  const double step = 0.02;
+  const double dk = frequency_step(n, step);
+  const std::vector<double> x = centered_grid(n, step);
+  const double kx = 2.0 * dk;
+  const double ky = -3.0 * dk;
+  const double k = 2.5 * dk;  // |k_perp| = sqrt(13) dk > k
+  std::vector<C> wave(n * n);
+  for (std::size_t r = 0; r < n; ++r) {
+    for (std::size_t c = 0; c < n; ++c) wave[r * n + c] = std::exp(C{0.0, kx * x[c] + ky * x[r]});
+  }
+  const double dz = 0.01;
+  const std::vector<C> out = angular_spectrum(wave, n, step, k, dz);
+  const double kappa = std::sqrt(kx * kx + ky * ky - k * k);
+  REQUIRE(std::exp(-kappa * dz) < 0.9);  // content guard: a visible decay
+  for (std::size_t i = 0; i < wave.size(); ++i) {
+    CHECK(std::abs(out[i] - wave[i] * std::exp(-kappa * dz)) <= 1e-12);
   }
 }
 

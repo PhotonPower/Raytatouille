@@ -25,13 +25,14 @@ namespace rtt::field {
 
 /// Propagates samples of a forward field on a 1D centred grid by dz with the angular spectrum:
 /// U(x, z + dz) = \int F(k_x) exp(i (k_x x + k_z dz)) dk_x with F the transform of U(x, z)
-/// (Stamnes Eq. (0.1.6) and (0.1.9) in one dimension; BSc Optics Eq. (6.9)). Exact up to the
-/// sampling; the transform is periodic, so the window must hold the propagated field (no zero
-/// padding is added).
+/// (Stamnes Eq. (0.1.5), (0.1.6), (0.1.9), reduced to one dimension; BSc Optics Eq. (6.9)). Exact
+/// up to the sampling; the transform is periodic, so the window must hold the propagated field (no
+/// zero padding is added).
 /// @param field samples U(x_i, z), i = 0 .. n-1
 /// @param step grid step in mm
 /// @param k wave number of the medium in 1/mm
-/// @param dz propagation distance in mm (may be negative)
+/// @param dz propagation distance in mm; negative dz back-propagates, which amplifies evanescent
+///        components by exp(kappa |dz|) (ill-posed; rounding noise at high frequencies grows too)
 /// @return U(x_i, z + dz) on the same grid
 /// @throws std::invalid_argument if field is empty, step is not finite and > 0, k is not finite
 ///         and > 0, or dz is not finite
@@ -40,7 +41,13 @@ namespace rtt::field {
 
 /// Propagates samples of a forward field on an n x n centred grid (row-major, rows y, columns
 /// x) by dz with the angular spectrum, U(x, y, z + dz) = \int F(k_x, k_y) exp(i (k_x x + k_y y +
-/// k_z dz)) d^2 k (Stamnes Eq. (0.1.6), (0.1.9)). Same conditions as the 1D form.
+/// k_z dz)) d^2 k (Stamnes Eq. (0.1.5), (0.1.6), (0.1.9)). Same conditions as the 1D form.
+/// @param field samples U(x_c, y_r, z) at index r * n + c
+/// @param n samples per axis
+/// @param step grid step dx = dy in mm
+/// @param k wave number of the medium in 1/mm
+/// @param dz propagation distance in mm (negative: as in the 1D form)
+/// @return U(x_c, y_r, z + dz) on the same grid
 /// @throws std::invalid_argument as the 1D form, or if n is 0 or field.size() != n * n
 [[nodiscard]] std::vector<std::complex<double>> angular_spectrum(
     std::span<const std::complex<double>> field, std::size_t n, double step, double k, double dz);
@@ -51,7 +58,8 @@ namespace rtt::field {
 /// in z < 0. K_d = -(1 / 2 pi) d/dz (exp(i k r) / r) at z = d (Stamnes Eq. (0.1.18), (0.1.19)).
 /// In 1/mm².
 /// @param dx, dy transverse offsets rho_2 - rho_1 in mm
-/// @param d distance of the planes in mm, > 0
+/// @param d distance of the planes in mm, > 0 (not checked: d < 0 flips the sign, r = 0 gives
+///        a non-finite value)
 /// @param k wave number of the medium in 1/mm
 [[nodiscard]] std::complex<double> rayleigh_sommerfeld_kernel(double dx,
                                                               double dy,
@@ -62,6 +70,9 @@ namespace rtt::field {
 /// with S = n r): k d / (2 pi i r^2) exp(i k r) = (1 / (i lambda)) (d / r) exp(i k r) / r with
 /// lambda = 2 pi / k (BSc Optics Eq. (6.13), (6.14)). The full kernel is this one times
 /// 1 + i / (k r). In 1/mm².
+/// @param dx, dy transverse offsets rho_2 - rho_1 in mm
+/// @param d distance of the planes in mm, > 0 (not checked, as rayleigh_sommerfeld_kernel)
+/// @param k wave number of the medium in 1/mm
 [[nodiscard]] std::complex<double> van_vleck_kernel(double dx,
                                                     double dy,
                                                     double d,

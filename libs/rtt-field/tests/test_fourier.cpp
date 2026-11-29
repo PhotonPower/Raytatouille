@@ -2,9 +2,10 @@
 //
 // Reference file fourier_gaussian (Fieldtracing): `expected` is the same algorithm (rel 1e-12,
 // abs 1e-14), `reference` the analytic transform (abs 1e-15). Independently, the transform of a
-// Gaussian follows from BSc Optics Eq. (E.15): with exp(-pi a^2 x^2) -> (1/|a|) exp(-pi xi^2/a^2)
-// and k = 2 pi xi, f(x) = exp(-x^2 / (2 sigma^2)) has F(k) = sigma / sqrt(2 pi) exp(-sigma^2 k^2 /
-// 2) in the convention (2 pi)^-1 \int f exp(-i k x) dx; in 2D the product of two such factors.
+// Gaussian follows from BSc Optics Eq. (E.15) (2D and separable, so per axis): with exp(-pi a^2
+// x^2) -> (1/|a|) exp(-pi xi^2/a^2) and k = 2 pi xi, f(x) = exp(-x^2 / (2 sigma^2)) has F(k) =
+// sigma / sqrt(2 pi) exp(-sigma^2 k^2 / 2) in the convention (2 pi)^-1 \int f exp(-i k x) dx; in 2D
+// the product of two such factors.
 
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <numbers>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "field_reference.hpp"
@@ -46,6 +48,7 @@ TEST_CASE("centered_grid and frequency_step", "[field][fourier]") {
   CHECK(centered_grid(1, 2.0) == std::vector<double>{0.0});
   CHECK(frequency_step(8, 0.25) == 2.0 * std::numbers::pi / 2.0);
   CHECK_THROWS_AS(centered_grid(0, 1.0), std::invalid_argument);
+  CHECK_THROWS_AS(centered_grid(3, std::nan("")), std::invalid_argument);
   CHECK_THROWS_AS(frequency_step(4, 0.0), std::invalid_argument);
   CHECK_THROWS_AS(frequency_step(0, 1.0), std::invalid_argument);
 }
@@ -144,6 +147,36 @@ TEST_CASE("1D: a shifted delta gives exp(-i k x_0) / (2 pi), odd n", "[field][fo
   for (std::size_t i = 0; i < n; ++i) CHECK(std::abs(back[i] - f[i]) <= 1e-14);
 }
 
+TEST_CASE("2D: a shifted delta on odd rows and columns, ift on an odd square grid",
+          "[field][fourier]") {
+  // f = 1/(dx dy) at (x_0, y_0): F = exp(-i (k_x x_0 + k_y y_0)) / (2 pi)^2 exactly; rows 5 and
+  // cols 7 exercise the shift by n/2 along both axes with odd n.
+  const std::size_t rows = 5;
+  const std::size_t cols = 7;
+  const double step = 0.2;
+  const std::vector<double> x = centered_grid(cols, step);
+  const std::vector<double> y = centered_grid(rows, step);
+  const std::vector<double> kx = centered_grid(cols, frequency_step(cols, step));
+  const std::vector<double> ky = centered_grid(rows, frequency_step(rows, step));
+  const std::size_t r0 = 1;  // y_0 = -dy
+  const std::size_t c0 = 6;  // x_0 = 3 dx
+  std::vector<C> f(rows * cols, C{0.0});
+  f[r0 * cols + c0] = C{1.0 / (step * step)};
+  const std::vector<C> spectrum = ft(f, rows, cols, step);
+  const double norm = 1.0 / (4.0 * std::numbers::pi * std::numbers::pi);
+  for (std::size_t r = 0; r < rows; ++r) {
+    for (std::size_t c = 0; c < cols; ++c) {
+      const C expected = std::polar(norm, -(kx[c] * x[c0] + ky[r] * y[r0]));
+      CHECK(std::abs(spectrum[r * cols + c] - expected) <= 1e-15);
+    }
+  }
+  const std::size_t n = 5;
+  std::vector<C> g(n * n);
+  for (std::size_t i = 0; i < g.size(); ++i) g[i] = C{static_cast<double>(i), 1.0};
+  const std::vector<C> back = ift(ft(g, n, n, step), n, n, frequency_step(n, step));
+  for (std::size_t i = 0; i < g.size(); ++i) CHECK(std::abs(back[i] - g[i]) <= 1e-13);
+}
+
 TEST_CASE("ft and ift reject bad input", "[field][fourier]") {
   const std::vector<C> f(6);
   CHECK_THROWS_AS(ft(std::vector<C>{}, 1.0), std::invalid_argument);
@@ -154,4 +187,9 @@ TEST_CASE("ft and ift reject bad input", "[field][fourier]") {
   CHECK_THROWS_AS(ift(f, -1.0), std::invalid_argument);
   CHECK_THROWS_AS(ift(f, 3, 3, 1.0), std::invalid_argument);
   CHECK_THROWS_AS(ift(f, 2, 3, 1.0), std::invalid_argument);  // not square
+  const std::vector<C> sq(4);
+  CHECK_THROWS_AS(ft(sq, 2, 2, std::nan("")), std::invalid_argument);
+  CHECK_THROWS_AS(ft(sq, 2, 2, -1.0), std::invalid_argument);
+  CHECK_THROWS_AS(ift(sq, 2, 2, 0.0), std::invalid_argument);
+  CHECK_THROWS_AS(ift(sq, 2, 2, std::nan("")), std::invalid_argument);
 }

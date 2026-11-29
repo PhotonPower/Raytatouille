@@ -3,7 +3,6 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
-#include <string>
 
 #include "rtt/field/fourier.hpp"
 
@@ -27,8 +26,9 @@ void check(double step, double k, double dz) {
 
 C longitudinal_wavenumber(double k_perp_sq, double k) noexcept {
   // Stamnes, PHYS 261 Part 2, Eq. (0.1.8): real root for k^2 >= |k_perp|^2, +i sqrt(...)
-  // otherwise. The difference k^2 - |k_perp|^2 as in Fieldtracing (same algorithm, the reference
-  // files compare against it).
+  // otherwise. The difference k^2 - |k_perp|^2 as in Fieldtracing (the reference files compare
+  // against it; ift normalises differently from numpy, so the results agree to rounding, not
+  // bitwise).
   const double a = k * k - k_perp_sq;
   return a >= 0.0 ? C{std::sqrt(a), 0.0} : C{0.0, std::sqrt(-a)};
 }
