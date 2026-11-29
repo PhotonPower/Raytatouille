@@ -247,9 +247,12 @@ TEST_CASE("crystal: path rules give a code at the event (ADR 0026, point 4)", "[
     REQUIRE(only(errors(s, lib), "crystal.unsupported", "/paths/0/events/0"));
   }
   SECTION("transmit inside a crystal with an order") {
-    std::get<Element>(s.root.children[0].value)
-        .surfaces[1]
-        .phases.emplace_back(rtt::model::LinearGrating{Param(300.0), 0.0});
+    // A named grating instead of a temporary Param: GCC 13 at -O3 reports a false
+    // -Wmaybe-uninitialized for the temporary (as #370; maintainer approval on #363).
+    rtt::model::LinearGrating grating;
+    grating.lines_per_mm.value = 300.0;
+    const rtt::model::PhaseLayer layer = grating;
+    std::get<Element>(s.root.children[0].value).surfaces[1].phases.push_back(layer);
     s.paths = {{"x",
                 false,
                 {event("P.S1", EventKind::Ordinary), event("P.S2", EventKind::Transmit, 1),

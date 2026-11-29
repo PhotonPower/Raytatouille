@@ -15,6 +15,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -115,7 +116,8 @@ void pose(const json& p, const std::string& where) {
 
 /// A variant object: its keys by "type". Where `params_inside` is set (shapes and phases; not
 /// apertures, whose values are plain numbers), radius, conic, normalization_radius and
-/// lines_per_mm hold a Param and coefficients a list of Params.
+/// lines_per_mm hold a Param and coefficients a list of Params; lines_per_mm of a chirped grating
+/// is a list of Params (ADR 0058).
 void variant(const json& o,
              const std::map<std::string, Keys>& by_type,
              const std::string& where,
@@ -131,7 +133,12 @@ void variant(const json& o,
   if (!params_inside) return;
   for (const char* k : {"radius", "conic", "normalization_radius", "lines_per_mm", "focal_length",
                         "object_distance"}) {
-    if (o.contains(k)) param(o[k], where + "/" + k);
+    // lines_per_mm of a chirped grating is a list of Params (ADR 0058).
+    if (o.contains(k) && type == "chirped_grating" && std::string_view(k) == "lines_per_mm") {
+      params(o[k], where + "/" + k);
+    } else if (o.contains(k)) {
+      param(o[k], where + "/" + k);
+    }
   }
   if (o.contains("coefficients")) params(o["coefficients"], where + "/coefficients");
 }
@@ -183,7 +190,9 @@ void surface_keys(const json& s, const std::string& at) {
   for (const json& ph : s["phases"]) {
     variant(ph,
             {{"linear_grating", {"type", "lines_per_mm", "orientation_deg"}},
-             {"radial_phase", {"type", "normalization_radius", "coefficients"}}},
+             {"radial_phase", {"type", "normalization_radius", "coefficients"}},
+             {"chirped_grating",  // ADR 0058
+              {"type", "lines_per_mm", "normalization_radius", "orientation_deg"}}},
             at + "/phases");
   }
   variant(s["interaction"],

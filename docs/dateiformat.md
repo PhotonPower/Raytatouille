@@ -1,8 +1,8 @@
 # Systemdateien `.rtt.json` erzeugen
 
 Kurzanleitung für das Dateiformat, das die Engine, die CLI (`rtt`) und der Raytatouille Explorer
-laden. Alle Beispiele hier wurden gegen Schema `0.14.x` geprüft (Schema 0.14). Dateien mit
-Schema 0.1 bis 0.13 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.14; ein `pickup` aus
+laden. Alle Beispiele hier wurden gegen Schema `0.15.x` geprüft (Schema 0.15). Dateien mit
+Schema 0.1 bis 0.14 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.15; ein `pickup` aus
 einer Datei vor 0.4 fällt dabei weg, mit der Warnung `io.pickup_dropped` (siehe
 „Parametertabelle“).
 Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/architecture.md`.
@@ -32,7 +32,7 @@ Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/a
 
 | Feld | Pflicht | Inhalt |
 | --- | --- | --- |
-| `schema_version` | ja | `"0.14.0"` (Muster `0.14.x`) |
+| `schema_version` | ja | `"0.15.0"` (Muster `0.15.x`) |
 | `name` | nein | Anzeigename |
 | `units` | ja | genau `{"length": "mm", "wavelength": "um"}` |
 | `environment` | nein | `temperature_c`, `pressure_atm`, `medium` (Standard: Luft nach Ciddor, 20 °C, 1 atm) |
@@ -92,7 +92,7 @@ braucht das Substrat, ohne `material` ist es ein Kompilierfehler.
 | `shape.base` | `{"type": "plane"}`, `{"type": "conic", "radius": R, "conic": k}` oder `{"type": "even_asphere", "radius": R, "conic": k, "coefficients": [A4, A6, …]}`; ab Schema 0.9 (ADR 0042) die anamorphen Formen `{"type": "biconic", "radius_x": R_x, "radius_y": R_y, "conic_x": k_x, "conic_y": k_y}`, `{"type": "toroid", "radius": R, "conic": k, "coefficients": [A4, A6, …], "radius_of_rotation": R_rot}` und `{"type": "cylinder", "radius": R, "conic": k, "coefficients": [A4, A6, …]}` sowie (ADR 0043) `{"type": "odd_asphere", "curvature": c, "conic": k, "coefficients": [A1, A2, A3, …]}`, `{"type": "axicon", "angle_deg": α}`, `{"type": "qcon", "curvature": c, "conic": k, "normalization_radius": ρ, "coefficients": [a0, a1, …]}` und `{"type": "qbfs", …}` mit denselben Schlüsseln (siehe unten) |
 | `aperture` | `circular` (`radius`, optional `inner_radius`), `rectangular` (`half_width_x`, `half_width_y`), `elliptical` (`semi_axis_x`, `semi_axis_y`), ab Schema 0.11 `regular_polygon` (`sides` 3 … 1024, `circumradius` R, optional `rotation_deg` θ₀: Eckpunkt k bei R (cos φ_k, sin φ_k), φ_k = θ₀ + 360° k/`sides`, von +x nach +y; θ₀ = 0 legt den ersten Eckpunkt auf +x) oder `polygon` (`vertices`: [[x, y], …] in mm, mindestens 3, einfach, konvex oder konkav, in beliebigem Umlaufsinn; der letzte Punkt wird mit dem ersten verbunden). Der Rand gehört zur Apertur (Toleranz 1e-9 mm). Als Blende bei `stop_size` und im ZMX- und CSV-Export ist nur der Kreis abbildbar (`export.aperture_unsupported`). Alle Maße in mm außer den Eckpunkten von `polygon` sind ab Schema 0.11 Params (ADR 0050): eine Zahl, `{"value", "variable", "min", "max"}` oder `{"param": "NAME"}`; so lässt sich z. B. der Blendenradius bei `stop_size` optimieren. Aperturmaße und Zeilen der Parametertabelle, an die eines gebunden ist, sind keine Toleranz- und keine Kompensatorziele. Eine Datei vor 0.11 mit einem Objekt an einem Aperturmaß ist ein Lesefehler. |
 | `obscurations` | ab Schema 0.11 (ADR 0050, Punkt 3): Liste von Obskurationen, `{"type": "circular", "radius": r}`, `{"type": "rectangular", "half_width_x": h_x, "half_width_y": h_y}` oder `{"type": "elliptical", "semi_axis_x": a, "semi_axis_y": b}`, jeweils optional `decenter_x`, `decenter_y` (Mitte in lokalen Koordinaten, mm, Standard 0) und bei Rechteck und Ellipse `rotation_deg` θ (von +x nach +y, Standard 0). Maße und Versatz sind Params, keine Toleranzziele. Ein Strahl echt im Inneren einer Obskuration endet `Vignetted` an der Fläche; der Rand gehört zur Apertur (Toleranz 1e-9 mm). Auch ohne `aperture` erlaubt (z. B. Fenster mit Spinne). Eine zentrierte Kreis-Obskuration an der Blende wirkt wie `inner_radius` (exakte Ringzellen der PSF). Die Obskurationen schneiden das Profil im Layout nicht. ZMX-Export: eine Obskuration ohne Apertur und ohne Drehung; CSV: keine. Eine Datei vor 0.11 mit dem Schlüssel ist ein Lesefehler. |
-| `phases` | Phasenschichten: `{"type": "linear_grating", "lines_per_mm": G, "orientation_deg": ψ}` oder `{"type": "radial_phase", "normalization_radius": R, "coefficients": [c1, c2, …]}` (ADR 0025). Einheiten: G in 1/mm, ψ in Grad von der lokalen x- zur lokalen y-Achse (ψ = 0: Rillen parallel zur lokalen y-Achse), φ = 2πG(x cos ψ + y sin ψ); R in mm, Koeffizienten c_k in **rad** (nicht in Wellen, kein Faktor 2π), c1 gehört zu ρ², φ = Σ c_k ρ^{2k} mit ρ = r/R. Die Werte gelten unverändert für jede Wellenlänge; das Vorzeichen von φ und der Ordnung nach ADR 0025, Punkte 1 bis 3 |
+| `phases` | Phasenschichten: `{"type": "linear_grating", "lines_per_mm": G, "orientation_deg": ψ}` oder `{"type": "radial_phase", "normalization_radius": R, "coefficients": [c1, c2, …]}` (ADR 0025), ab Schema 0.15 auch `{"type": "chirped_grating", "lines_per_mm": [G0, G1, …], "normalization_radius": R, "orientation_deg": ψ}` (ADR 0058). Einheiten: G in 1/mm, ψ in Grad von der lokalen x- zur lokalen y-Achse (ψ = 0: Rillen parallel zur lokalen y-Achse), φ = 2πG(x cos ψ + y sin ψ); R in mm, Koeffizienten c_k in **rad** (nicht in Wellen, kein Faktor 2π), c1 gehört zu ρ², φ = Σ c_k ρ^{2k} mit ρ = r/R. Gechirptes Gitter: Liniendichte G(u) = Σ G_k (u/R)^k in 1/mm mit u = x cos ψ + y sin ψ (ψ wie beim linearen Gitter), φ = 2π ∫₀^u G du′; mindestens ein G_k, G_0 > 0 und R > 0 in mm (`phase.lines_per_mm_invalid`, `phase.radius_invalid`); G_k und R sind Params; mit nur G_0 ist es `linear_grating`. Die Werte gelten unverändert für jede Wellenlänge; das Vorzeichen von φ und der Ordnung nach ADR 0025, Punkte 1 bis 3 |
 | `diffraction_efficiency` | nur an Flächen mit `phases`: Leistungsanteil je Beugungsordnung, z. B. `[{"order": 1, "efficiency": 0.8}]`; fehlt das Feld, hat jede Ordnung 1, sonst haben nicht aufgeführte Ordnungen 0 |
 | `interaction` | `fresnel` (Standard), `ideal_mirror`, `ideal_anti_reflection`, `absorber`, `ideal_beam_splitter` (`reflectance_s`, `reflectance_p`), `ideal_polarizer` (`transmission_axis`, `extinction_ratio`), `ideal_retarder` (`fast_axis`, `retardance_waves`), `ideal_lens` (`focal_length`, `object_distance`), `ideal_cylinder_lens` (`focal_length`, `axis_deg`, `object_distance`; ab Schema 0.5, siehe unten) oder `{"type": "coating", "name": "KATALOG:NAME"}`. Die Achsen von Polarisator und Retarder stehen in Elementkoordinaten. |
 
@@ -226,6 +226,31 @@ in mm ist Pflicht (endlich und > 0, sonst `shape.normalization_radius_invalid`),
   Halbachse, mehr als 10⁻⁹ relativ), warnt `shape.normalization_radius_exceeded`.
 - Toleranzen wie bei `odd_asphere`: `curvature_relative` stört c, `conic` stört k, `radius` ist
   `tolerances.target_invalid`; ρ und die Koeffizienten gehen über `param`.
+
+## Gechirptes Gitter `chirped_grating` (ab Schema 0.15, ADR 0058)
+
+Eine Phasenschicht, deren Liniendichte sich quer zu den Rillen als Polynom ändert, etwa für ein
+gedrucktes Spektrometergitter mit einer Periode von etwa 644 bis 854 nm über 38 µm:
+
+```json
+"phases": [
+  {"type": "chirped_grating", "lines_per_mm": [1350.0, -187.5, 12.0, -3.0],
+   "normalization_radius": 0.019, "orientation_deg": 0.0}
+]
+```
+
+- u = x cos ψ + y sin ψ ist die lokale Koordinate längs des Gittervektors (ψ = `orientation_deg`
+  wie bei `linear_grating`, ψ = 0: Rillen parallel zur lokalen y-Achse), s = u/R.
+- Liniendichte G(u) = Σ_k G_k s^k in 1/mm, `lines_per_mm[k]` gehört zu s^k; die Phase ist
+  φ = 2π ∫₀^u G du′ = 2π u Σ_k G_k s^k/(k + 1), also φ(0, 0) = 0.
+- Eine Beugungsordnung m folgt der lokalen Gittergleichung mit der Liniendichte am
+  Auftreffpunkt (ADR 0025, Punkt 2), an einer ebenen Fläche sin β = m λ₀ G(u) − sin α.
+- Mindestens ein G_k, G_0 > 0 und R > 0 (sonst `phase.lines_per_mm_invalid` bzw.
+  `phase.radius_invalid`). G_k und R sind Params (variabel, Parametertabelle), ψ ist eine Zahl.
+- Mit nur G_0 ist die Schicht bitgleich zu `linear_grating` mit G = G_0.
+
+Die Migration 0.14 → 0.15 ändert nur die Version; ein `chirped_grating` in einer Datei vor 0.15
+ist ein Lesefehler. Beispiel: `tests/reference/m4/chirped_grating.rtt.json`.
 
 ## Ideale Linse und ideale Zylinderlinse (ab Schema 0.5, ADR 0031)
 
@@ -591,7 +616,7 @@ dahinter, der Detektor im paraxialen Fokus bei z = 106,442 mm.
 
 ```json
 {
-  "schema_version": "0.14.0",
+  "schema_version": "0.15.0",
   "name": "Plankonvex-Singlet",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": true}, {"um": 0.6563}],
@@ -672,7 +697,7 @@ def singlet(r1, r2, dicke, glas="CONST:1.5168", epd=20.0, bild_abstand=95.0, hal
 
     z_linse = 5.0
     return {
-        "schema_version": "0.14.0", "name": f"Singlet R1={r1} R2={r2}",
+        "schema_version": "0.15.0", "name": f"Singlet R1={r1} R2={r2}",
         "units": {"length": "mm", "wavelength": "um"},
         "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": True}, {"um": 0.6563}],
         "aperture": {"type": "epd", "value": epd},

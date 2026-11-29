@@ -50,6 +50,7 @@
 // docs/quellen.md. G in lines/mm, lambda0 in mm; F = phi / (2 pi) = G x for a linear grating.
 
 using rtt::compile::CompiledSurface;
+using rtt::geom::ChirpedGratingPhase;
 using rtt::geom::LinearGratingPhase;
 using rtt::geom::RadialPhasePolynomial;
 using rtt::math::Mat3;
@@ -777,5 +778,70 @@ TEST_CASE("ray aiming through an absorbing medium: directions from Re(n) only (#
     REQUIRE(ra.dir_x()[i] == rb.dir_x()[i]);
     REQUIRE(ra.dir_y()[i] == rb.dir_y()[i]);
     REQUIRE(ra.dir_z()[i] == rb.dir_z()[i]);
+  }
+}
+
+TEST_CASE("chirped grating: the local frequency G(u) of the hit point in Palmer (2-1) (ADR 0058)",
+          "[diffraction]") {
+  // ADR 0058, point 2: grad phi = 2 pi G(u) (cos psi, sin psi) with G(u) = sum_k G_k (u/R)^k, so
+  // at a plane surface in vacuum the order m leaves with sin beta = m lambda0 G(u) - sin alpha
+  // (Palmer, Eq. (2-1), the grating equation with the local line density; Mansuripur (7b)).
+  // psi = 0: u = x of the hit point. G = (300, 60, -8)/mm, R = 5 mm; rays at normal incidence and
+  // at alpha = 10 deg through x = -4, 0, 2.5 mm; the arithmetic is a few operations on numbers of
+  // order 1: 1e-12.
+  const std::vector<double> g{300.0, 60.0, -8.0};
+  const double r = 5.0;
+  CompiledSurface s;
+  s.shape = rtt::geom::Plane<double>{};
+  s.phase_functions = {ChirpedGratingPhase<double>(g, r, 0.0)};
+  for (const double alpha_deg : {0.0, 10.0}) {
+    const double alpha = deg(alpha_deg);
+    const Vec3 d(-std::sin(alpha), 0.0, std::cos(alpha));
+    for (const double x : {-4.0, 0.0, 2.5}) {
+      const double gu = g[0] + g[1] * (x / r) + g[2] * (x / r) * (x / r);
+      for (const int m : {-1, 1, 2}) {
+        INFO("alpha = " << alpha_deg << " deg, x = " << x << ", m = " << m);
+        RayState in = ray_along(d);
+        in.pos += Vec3(x, 0.0, 0.0);  // hits the plane at (x, 0, 0)
+        const RayState out = step(in, s, EventKind::Transmit, m, media(1.0, 1.0));
+        REQUIRE(out.status == RayStatus::Alive);
+        const double sin_beta = m * kLambdaMm * gu - std::sin(alpha);
+        CHECK(near(out.dir, Vec3(sin_beta, 0.0, std::sqrt(1.0 - sin_beta * sin_beta)), 1e-12));
+      }
+    }
+  }
+  // Content guard: the frequency differs between the hit points (G(-4) = 247.1, G(2.5) = 328).
+  const RayState left = [&] {
+    RayState in = ray_along(Vec3::UnitZ());
+    in.pos += Vec3(-4.0, 0.0, 0.0);
+    return step(in, s, EventKind::Transmit, 1, media(1.0, 1.0));
+  }();
+  const RayState right = [&] {
+    RayState in = ray_along(Vec3::UnitZ());
+    in.pos += Vec3(2.5, 0.0, 0.0);
+    return step(in, s, EventKind::Transmit, 1, media(1.0, 1.0));
+  }();
+  CHECK(right.dir.x() - left.dir.x() > 0.04);
+}
+
+TEST_CASE("chirped grating with only G0 traces bitwise as the linear grating (ADR 0058)",
+          "[diffraction]") {
+  const double psi = deg(25.0);
+  CompiledSurface chirp;
+  chirp.shape = rtt::geom::Plane<double>{};
+  chirp.phase_functions = {ChirpedGratingPhase<double>({420.0}, 3.0, psi)};
+  const CompiledSurface lin = grating(420.0, psi);
+  for (const Vec3& d : {Vec3(0.0, 0.0, 1.0), Vec3(0.2, -0.1, 1.0).normalized()}) {
+    for (const int m : {-1, 0, 1}) {
+      RayState in = ray_along(d);
+      in.pos += Vec3(1.3, -0.7, 0.0);
+      const RayState a = step(in, chirp, EventKind::Transmit, m, media(1.0, 1.5));
+      const RayState b = step(in, lin, EventKind::Transmit, m, media(1.0, 1.5));
+      INFO("m = " << m);
+      CHECK(a.status == b.status);
+      CHECK(a.dir == b.dir);
+      CHECK(a.pos == b.pos);
+      CHECK(a.opl == b.opl);
+    }
   }
 }

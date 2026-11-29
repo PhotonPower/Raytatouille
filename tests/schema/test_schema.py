@@ -954,3 +954,40 @@ def test_0_14_needs_the_current_version():
     doc["schema_version"] = "0.13.0"
     with pytest.raises(jsonschema.ValidationError):
         VALIDATOR.validate(doc)
+
+
+CHIRPED = ROOT / "tests" / "reference" / "m4" / "chirped_grating.rtt.json"
+
+
+def _chirped_phase(doc):
+    return doc["root"]["children"][1]["surfaces"][0]["phases"][0]
+
+
+def test_0_15_chirped_grating_is_accepted():
+    # ADR 0058, point 1: Params as numbers or objects, orientation optional
+    doc = load(CHIRPED)
+    _chirped_phase(doc).update(lines_per_mm=[300.0, {"value": 60.0, "variable": True},
+                                             {"param": "G2"}],
+                               normalization_radius={"value": 5.0}, orientation_deg=30.0)
+    VALIDATOR.validate(doc)
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda p: p.pop("lines_per_mm"),
+    lambda p: p.pop("normalization_radius"),
+    lambda p: p.update(lines_per_mm=300.0),
+    lambda p: p.update(orientation_deg="x"),
+    lambda p: p.update(coefficients=[1.0]),
+], ids=["no_lines", "no_radius", "lines_scalar", "orientation", "extra_key"])
+def test_0_15_chirped_grating_errors_are_rejected(mutate):
+    doc = load(CHIRPED)
+    mutate(_chirped_phase(doc))
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)
+
+
+def test_0_15_needs_the_current_version():
+    doc = load(CHIRPED)
+    doc["schema_version"] = "0.14.0"
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)

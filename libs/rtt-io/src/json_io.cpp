@@ -572,7 +572,18 @@ PhaseLayer read_phase(const Json& j, const Ctx& c) {
     read_opt(j, "coefficients", c, r.coefficients, read_param_list);
     return r;
   }
-  c.at("type").fail("unknown phase type '" + type + "', expected linear_grating or radial_phase");
+  if (type == "chirped_grating") {
+    // ADR 0058, point 1.
+    expect_object(j, c, {"type", "lines_per_mm", "normalization_radius", "orientation_deg"});
+    ChirpedGrating g;
+    g.lines_per_mm = read_param_list(require(j, "lines_per_mm", c), c.at("lines_per_mm"));
+    g.normalization_radius =
+        read_param(require(j, "normalization_radius", c), c.at("normalization_radius"));
+    read_opt(j, "orientation_deg", c, g.orientation_deg, read_number);
+    return g;
+  }
+  c.at("type").fail("unknown phase type '" + type +
+                    "', expected linear_grating, radial_phase or chirped_grating");
 }
 
 Interaction read_interaction(const Json& j, const Ctx& c) {
@@ -820,6 +831,7 @@ struct Migration {
   bool before_0_12 = false;  ///< no tilted object plane (ADR 0055)
   bool before_0_13 = false;  ///< no exact constraints in the merit function (ADR 0056)
   bool before_0_14 = false;  ///< no section "nonsequential" (ADR 0057)
+  bool before_0_15 = false;  ///< no phase layer "chirped_grating" (ADR 0058)
 };
 
 /// Checks the schema version of `j` and tells which migrations to the current version it needs.
@@ -848,6 +860,8 @@ struct Migration {
 /// - 0.11 -> 0.12 (ADR 0055): content unchanged, only "object.slope" is new.
 /// - 0.12 -> 0.13 (ADR 0056): content unchanged, only the key "constraint" of an operand is new.
 /// - 0.13 -> 0.14 (ADR 0057, point 9): content unchanged, only the section "nonsequential" is new.
+/// - 0.14 -> 0.15 (ADR 0058, point 6): content unchanged, only the phase layer "chirped_grating"
+///   is new.
 Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
   const std::string ours(kSchemaVersion);
   const std::string mm = major_minor(version);
@@ -856,37 +870,44 @@ Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
     if (const Json* root = find(j, "root")) {
       check_material_forms(*root, Ctx().at("root"), mm == "0.2");
     }
-    return {true, true, true, true, true, true, true, true, true, true, true, true};
+    return {true, true, true, true, true, true, true, true, true, true, true, true, true};
   }
-  if (mm == "0.3") return {false, true, true, true, true, true, true, true, true, true, true, true};
+  if (mm == "0.3")
+    return {false, true, true, true, true, true, true, true, true, true, true, true, true};
   if (mm == "0.4")
-    return {false, false, true, true, true, true, true, true, true, true, true, true};
+    return {false, false, true, true, true, true, true, true, true, true, true, true, true};
   if (mm == "0.5")
-    return {false, false, false, true, true, true, true, true, true, true, true, true};
+    return {false, false, false, true, true, true, true, true, true, true, true, true, true};
   if (mm == "0.6")
-    return {false, false, false, false, true, true, true, true, true, true, true, true};
+    return {false, false, false, false, true, true, true, true, true, true, true, true, true};
   if (mm == "0.7")
-    return {false, false, false, false, false, true, true, true, true, true, true, true};
+    return {false, false, false, false, false, true, true, true, true, true, true, true, true};
   if (mm == "0.8") {
-    return {false, false, false, false, false, false, true, true, true, true, true, true};
+    return {false, false, false, false, false, false, true, true, true, true, true, true, true};
   }
   if (mm == "0.9") {
-    return {false, false, false, false, false, false, false, true, true, true, true, true};
+    return {false, false, false, false, false, false, false, true, true, true, true, true, true};
   }
   if (mm == "0.10") {
-    return {false, false, false, false, false, false, false, false, true, true, true, true};
+    return {false, false, false, false, false, false, false, false, true, true, true, true, true};
   }
   if (mm == "0.11") {
-    return {false, false, false, false, false, false, false, false, false, true, true, true};
+    return {false, false, false, false, false, false, false, false, false, true, true, true, true};
   }
   if (mm == "0.12") {
-    return {false, false, false, false, false, false, false, false, false, false, true, true};
+    return {false, false, false, false, false, false, false, false, false, false, true, true, true};
   }
   if (mm == "0.13") {
-    return {false, false, false, false, false, false, false, false, false, false, false, true};
+    return {false, false, false, false, false, false, false,
+            false, false, false, false, true,  true};
   }
-  c.fail("incompatible schema_version '" + version + "', this build reads " + ours +
-         " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12 and 0.13");
+  if (mm == "0.14") {
+    return {false, false, false, false, false, false, false,
+            false, false, false, false, false, true};
+  }
+  c.fail(
+      "incompatible schema_version '" + version + "', this build reads " + ours +
+      " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12, 0.13 and 0.14");
 }
 
 /// Files before 0.13 (ADR 0056): the key "constraint" of an operand (of the merit function, the
@@ -1065,6 +1086,35 @@ void check_0_10_forms(const Json& node, const Ctx& c) {
   if (const Json* children = find(node, "children"); children != nullptr && children->is_array()) {
     for (std::size_t i = 0; i < children->size(); ++i) {
       check_0_10_forms((*children)[i], c.at("children").at(i));
+    }
+  }
+}
+
+/// Files before 0.15 (ADR 0058): a phase layer "chirped_grating" is an error at its type.
+void check_0_15_forms(const Json& node, const Ctx& c) {
+  if (!node.is_object()) return;  // structural errors are reported by the reader
+  if (const Json* surfaces = find(node, "surfaces"); surfaces != nullptr && surfaces->is_array()) {
+    for (std::size_t i = 0; i < surfaces->size(); ++i) {
+      const Json* phases = find((*surfaces)[i], "phases");
+      if (phases == nullptr || !phases->is_array()) continue;
+      for (std::size_t k = 0; k < phases->size(); ++k) {
+        const Json* type = find((*phases)[k], "type");
+        if (type != nullptr && type->is_string() && *type == "chirped_grating") {
+          c.at("surfaces")
+              .at(i)
+              .at("phases")
+              .at(k)
+              .at("type")
+              .fail(
+                  "the phase layer 'chirped_grating' needs schema_version 0.15 or later (ADR "
+                  "0058)");
+        }
+      }
+    }
+  }
+  if (const Json* children = find(node, "children"); children != nullptr && children->is_array()) {
+    for (std::size_t i = 0; i < children->size(); ++i) {
+      check_0_15_forms((*children)[i], c.at("children").at(i));
     }
   }
 }
@@ -1787,6 +1837,10 @@ System read_system_tree(const Json& j, std::vector<Diagnostic>* warnings) {
     c.at("nonsequential")
         .fail("a section nonsequential needs schema_version 0.14 or later (ADR 0057)");
   }
+  // Files before 0.15 (ADR 0058, point 6): a chirped grating is an error at its type.
+  if (m.before_0_15) {
+    if (const Json* root = find(j, "root")) check_0_15_forms(*root, c.at("root"));
+  }
   if (!m.before_0_4) return read_migrated(j, m);
   Json current = j;
   migrate_0_4(current, c, warnings, true);
@@ -2429,6 +2483,11 @@ class Writer {
       o["type"] = "radial_phase";
       o["normalization_radius"] = param(r->normalization_radius);
       if (edit_ || !r->coefficients.empty()) o["coefficients"] = param_list(r->coefficients);
+    } else if (const auto* c = std::get_if<ChirpedGrating>(&p)) {
+      o["type"] = "chirped_grating";
+      o["lines_per_mm"] = param_list(c->lines_per_mm);
+      o["normalization_radius"] = param(c->normalization_radius);
+      if (edit_ || c->orientation_deg != 0.0) o["orientation_deg"] = num(c->orientation_deg);
     }
     return o;
   }

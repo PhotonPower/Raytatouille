@@ -19,6 +19,7 @@
 // curved-surface case is checked against M. Mansuripur, Proc. SPIE 6620, 66200N (2007),
 // Eqs. (9)-(11) (docs/quellen.md).
 
+using rtt::geom::ChirpedGratingPhase;
 using rtt::geom::Conic;
 using rtt::geom::LinearGratingPhase;
 using rtt::geom::PhaseFunction;
@@ -245,4 +246,123 @@ TEST_CASE("phase functions reject invalid parameters (#126)", "[phase]") {
   REQUIRE_THROWS_AS(RadialPhasePolynomial<double>(nan, {1.0}), std::invalid_argument);
   REQUIRE_THROWS_AS(RadialPhasePolynomial<double>(2.0, {1.0, inf}), std::invalid_argument);
   REQUIRE_NOTHROW(RadialPhasePolynomial<double>(2.0, {}));
+}
+
+// ---------------------------------------------------------------- chirped grating -----
+// ADR 0058, point 2: G(u) = sum_k G_k (u/R)^k, u = x cos psi + y sin psi,
+// phi = 2 pi integral_0^u G du' = 2 pi u sum_k G_k s^k / (k + 1), grad phi = 2 pi G(u)
+// (cos psi, sin psi). The expected values below sum the polynomials directly (no Horner).
+
+namespace {
+
+/// G(u) in 1/mm by the direct sum over the coefficients.
+double frequency(const std::vector<double>& g, double radius, double u) {
+  double sum = 0.0;
+  for (std::size_t k = 0; k < g.size(); ++k) sum += g[k] * std::pow(u / radius, k);
+  return sum;
+}
+
+/// phi(u) in rad by the direct sum: 2 pi sum_k G_k R s^(k+1) / (k + 1).
+double integral_phase(const std::vector<double>& g, double radius, double u) {
+  double sum = 0.0;
+  for (std::size_t k = 0; k < g.size(); ++k) {
+    sum += g[k] * radius * std::pow(u / radius, k + 1) / static_cast<double>(k + 1);
+  }
+  return 2.0 * kPi * sum;
+}
+
+/// The grating of #363: period 650 ... 860 nm over 38 um (G(-R) = 1552.5 and G(R) = 1171.5 /mm,
+/// periods 644 to 854 nm), R = 19 um.
+const std::vector<double> kChirp{1350.0, -187.5, 12.0, -3.0};
+constexpr double kRadius = 0.019;
+
+}  // namespace
+
+TEST_CASE("chirped grating with only G0 is bitwise the linear grating (ADR 0058)", "[phase]") {
+  for (const double psi : {0.0, 0.3, kPi / 2.0, -2.0}) {
+    const LinearGratingPhase<double> lin(1200.0, psi);
+    const ChirpedGratingPhase<double> chirp({1200.0}, 0.5, psi);
+    for (const auto& [x, y] : {std::pair{0.0, 0.0}, std::pair{0.3, -0.7}, std::pair{-12.0, 4.5}}) {
+      INFO("psi = " << psi << ", x = " << x << ", y = " << y);
+      CHECK(chirp.phase(x, y) == lin.phase(x, y));
+      CHECK(chirp.grad(x, y) == lin.grad(x, y));
+    }
+  }
+}
+
+TEST_CASE("chirped grating: phi and dphi/du against the direct sums (ADR 0058)", "[phase]") {
+  // psi = 30 deg; points on the grating vector at u and shifted along the grooves by t: phi and
+  // grad depend only on u. Tolerances: the sums have 4 terms of size <= 2 pi 1350 R ~ 160 rad
+  // resp. 2 pi 1550 rad/mm; a few ulp of that, 1e-12 relative.
+  const double psi = kPi / 6.0;
+  const ChirpedGratingPhase<double> g(kChirp, kRadius, psi);
+  const double c = std::cos(psi);
+  const double s = std::sin(psi);
+  for (const double u : {-0.019, -0.007, 0.0, 0.004, 0.019, 0.05}) {
+    for (const double t : {0.0, 1.5}) {
+      INFO("u = " << u << ", t = " << t);
+      const double x = u * c - t * s;
+      const double y = u * s + t * c;
+      const double phi = integral_phase(kChirp, kRadius, u);
+      CHECK(near_abs(g.phase(x, y), phi, 1e-12 * (1.0 + std::abs(phi))));
+      const double k = 2.0 * kPi * frequency(kChirp, kRadius, u);
+      const auto [gx, gy] = g.grad(x, y);
+      CHECK(near_abs(gx, k * c, 1e-12 * std::abs(k)));
+      CHECK(near_abs(gy, k * s, 1e-12 * std::abs(k)));
+    }
+  }
+  // phi(0, 0) = 0 and continuity across u = 0: phi(+-e) is the direct sum and tends to 0 with
+  // slope 2 pi G0 (|phi(+-e)| < 2 pi 1400 e).
+  CHECK(g.phase(0.0, 0.0) == 0.0);
+  const double e = 1e-9;
+  for (const double u : {e, -e}) {
+    const double phi = g.phase(u * c, u * s);
+    CHECK(near_abs(phi, integral_phase(kChirp, kRadius, u), 1e-12 * std::abs(phi)));
+    CHECK(std::abs(phi) < 2.0 * kPi * 1400.0 * e);
+    CHECK((phi > 0.0) == (u > 0.0));
+  }
+  // The local period of #363 at the ends of the 38 um: 1/G(-R) and 1/G(R) in nm.
+  CHECK(near_rel(1e6 / frequency(kChirp, kRadius, -kRadius), 1e6 / 1552.5, 1e-15));
+  CHECK(near_rel(1e6 / frequency(kChirp, kRadius, kRadius), 1e6 / 1171.5, 1e-15));
+}
+
+TEST_CASE("chirped grating: gradient equals the central difference of phi (ADR 0058)", "[phase]") {
+  // Central difference with step h along x: error <= h^2/6 max|phi_xxx| + eps |phi| / h. Along
+  // x, phi_xxx = 2 pi G''(u) cos^3 psi with G'' = sum_k k (k - 1) G_k s^(k-2) / R^2; with
+  // |s| <= 1.1, |G''| <= (2 12 + 6 3 1.1) / R^2. h = 1e-5 mm.
+  const double psi = 0.4;
+  const ChirpedGratingPhase<double> g(kChirp, kRadius, psi);
+  const double h = 1e-5;
+  const double g2max = (2.0 * 12.0 + 6.0 * 3.0 * 1.1) / (kRadius * kRadius);
+  for (const double x : {-0.015, 0.0, 0.009, 0.017}) {
+    const double y = 0.003;
+    const double fd = (g.phase(x + h, y) - g.phase(x - h, y)) / (2.0 * h);
+    const double tol =
+        h * h / 6.0 * 2.0 * kPi * g2max +
+        4.0 * std::numeric_limits<double>::epsilon() * (1.0 + std::abs(g.phase(x, y))) / h;
+    INFO("x = " << x);
+    CHECK(near_abs(g.grad(x, y).first, fd, tol));
+  }
+}
+
+TEST_CASE("chirped grating rejects invalid parameters (ADR 0058)", "[phase]") {
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  REQUIRE_THROWS_AS(ChirpedGratingPhase<double>({}, 1.0, 0.0), std::invalid_argument);
+  REQUIRE_THROWS_AS(ChirpedGratingPhase<double>({1.0}, 0.0, 0.0), std::invalid_argument);
+  REQUIRE_THROWS_AS(ChirpedGratingPhase<double>({1.0}, -1.0, 0.0), std::invalid_argument);
+  REQUIRE_THROWS_AS(ChirpedGratingPhase<double>({1.0, inf}, 1.0, 0.0), std::invalid_argument);
+  REQUIRE_THROWS_AS(ChirpedGratingPhase<double>({1.0}, 1.0, nan), std::invalid_argument);
+  REQUIRE_NOTHROW(ChirpedGratingPhase<double>({1.0, -2.0}, 1.0, 0.0));
+}
+
+TEST_CASE("chirped grating in the sum of the layers (ADR 0058)", "[phase]") {
+  const std::vector<PhaseFunction<double>> layers{ChirpedGratingPhase<double>(kChirp, kRadius, 0.0),
+                                                  LinearGratingPhase<double>(100.0, 0.0)};
+  const ChirpedGratingPhase<double> alone(kChirp, kRadius, 0.0);
+  const double x = 0.011;
+  CHECK(rtt::geom::phase<double>(layers, x, 0.0) ==
+        alone.phase(x, 0.0) + LinearGratingPhase<double>(100.0, 0.0).phase(x, 0.0));
+  CHECK(rtt::geom::phase_grad<double>(layers, x, 0.0).first ==
+        alone.grad(x, 0.0).first + LinearGratingPhase<double>(100.0, 0.0).grad(x, 0.0).first);
 }

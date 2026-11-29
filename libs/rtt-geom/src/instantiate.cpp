@@ -68,6 +68,7 @@ template VertexExpansion<double> stack_expansion<double>(const VertexExpansion<d
                                                          std::span<const VertexExpansion<double>>);
 template class LinearGratingPhase<double>;
 template class RadialPhasePolynomial<double>;
+template class ChirpedGratingPhase<double>;
 template double phase<double>(std::span<const PhaseFunction<double>>, double, double) noexcept;
 template std::pair<double, double> phase_grad<double>(std::span<const PhaseFunction<double>>,
                                                       double,

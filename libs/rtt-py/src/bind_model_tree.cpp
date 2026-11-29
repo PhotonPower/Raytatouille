@@ -919,6 +919,17 @@ void bind_model_tree(nb::module_& m) {
               "Normalization radius in mm (Param).")
       .def_ro("coefficients", &model::RadialPhase::coefficients,
               "c_1, c_2, ... in radian; coefficients[0] belongs to rho^2 (Param each).");
+  read_only_class<model::ChirpedGrating>(
+      m, "ChirpedGrating",
+      "Grating with a polynomial line density G(u) = sum_k lines_per_mm[k] (u / "
+      "normalization_radius)^k, u = x cos psi + y sin psi (schema 0.15, ADR 0058; read-only "
+      "copy).")
+      .def_ro("lines_per_mm", &model::ChirpedGrating::lines_per_mm,
+              "G_0, G_1, ... in lines per mm; G_k belongs to (u / R)^k (Param each).")
+      .def_ro("normalization_radius", &model::ChirpedGrating::normalization_radius,
+              "Normalization radius R in mm (Param).")
+      .def_ro("orientation_deg", &model::ChirpedGrating::orientation_deg,
+              "Orientation psi of the grating vector in degree, as LinearGrating.");
 
   // ---------------------------------------------------------- interaction -----
   read_only_class<model::Fresnel>(
@@ -1001,7 +1012,8 @@ void bind_model_tree(nb::module_& m) {
       .def_ro("obscurations", &model::Surface::obscurations,
               "Obscurations (CircularObscuration, RectangularObscuration, "
               "EllipticalObscuration, ADR 0050): a ray strictly inside one ends Vignetted.")
-      .def_ro("phases", &model::Surface::phases, "Phase layers (LinearGrating, RadialPhase).")
+      .def_ro("phases", &model::Surface::phases,
+              "Phase layers (LinearGrating, RadialPhase, ChirpedGrating).")
       .def_ro("diffraction_efficiency", &model::Surface::diffraction_efficiency,
               "Efficiency per diffraction order (DiffractionEfficiency); None: every order has "
               "efficiency 1. If given, orders not listed have efficiency 0.")
