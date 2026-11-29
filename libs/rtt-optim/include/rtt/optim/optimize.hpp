@@ -29,7 +29,7 @@ namespace rtt::optim {
 /// largest relative noise is 8.17e-11 (m2/telecentric_4f, opd_rms on axis: rounding noise of a
 /// perfectly corrected afocal relay, whose ||f(theta_0)||_inf is small without an EFL), the
 /// second 3.11e-12 (m1/telecentric_singlet), all others <= 1.5e-13. Times 10 and rounded up to a
-/// power of ten: 1e-9, so the difference step is h = 1e-3 max(|theta|, 1). Pairs with a step or
+/// power of ten: 1e-9, so the difference step is h = 1e-3 max(|theta|, s). Pairs with a step or
 /// a kink (telecentric aiming threshold, an RMS at its minimum) are listed, not counted.
 inline constexpr double kMeritPrecision = 1e-9;
 
@@ -42,14 +42,16 @@ struct OptimizeOptions {
   double gtol = 0.0;                    ///< scaled gradient test, off (point 8)
   double tau = 1e-3;                    ///< mu_0 = tau max diag(J^T J) (point 7)
   /// eps_f, the relative noise of a merit evaluation (point 9). It sets only the step of the
-  /// central differences, h = eps_f^(1/3) max(|theta|, 1) in internal values theta; it is not a
-  /// convergence test (those are ftol, xtol and gtol). The default 1e-9 gives h = 1e-3
-  /// max(|theta|, 1): 1 um or more for a length in mm without bounds. With two bounds a, b the
-  /// external step is about (b - a)/2 cos(theta) h, so wide bounds widen it; with one bound it is
-  /// at most h. If the merit function changes over less than h (e.g. a working distance against
-  /// a depth of focus of 0.6 um at NA 0.95), the Jacobian sees only the average; a smaller eps_f
-  /// makes h smaller, but must stay above the noise of the evaluation (real aiming), else the
-  /// noise dominates the Jacobian (ADR 0030, addendum #281).
+  /// central differences, h = eps_f^(1/3) max(|theta|, s) in internal values theta, with the
+  /// scale s = |theta| at the start (1 for a start at 0 or two bounds; ADR 0030, addendum #448);
+  /// it is not a convergence test (those are ftol, xtol and gtol). The default 1e-9 gives
+  /// h = 1e-3 max(|theta|, s): a thousandth of the start value of a variable without bounds, e.g.
+  /// 1.7e-5 /mm for a curvature of 0.017 /mm, and 1e-3 in its unit for a start at 0. With two
+  /// bounds a, b the external step is about (b - a)/2 cos(theta) h, so wide bounds widen it; with
+  /// one bound it is at most h. If the merit function changes over less than h (e.g. a working
+  /// distance against a depth of focus of 0.6 um at NA 0.95), the Jacobian sees only the average; a
+  /// smaller eps_f makes h smaller, but must stay above the noise of the evaluation (real aiming),
+  /// else the noise dominates the Jacobian (ADR 0030, addendum #281).
   double function_precision = kMeritPrecision;
   /// Aiming of every ray of the merit function, also of the parabasal rays of a trial (ADR 0030,
   /// addendum #291), as `aiming` of the analyses; real by default, bit for bit as before.

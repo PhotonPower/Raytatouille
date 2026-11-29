@@ -34,12 +34,14 @@ bool has(const OptimResult& r, const std::string& code, const std::string& locat
 
 TEST_CASE("ideal lens: an evaluation at f = 0 is invalid, the run ends without exception",
           "[optim][ideal]") {
-  // Start f = h mm, unbounded (theta = p): the Jacobian steps by h = cbrt(eps_f) max(|theta|, 1)
-  // (levenberg_marquardt.cpp); for theta = h < 1 that is h itself, so theta - h = 0 exactly,
-  // provided the test has the same h as the solver to the last bit. Both therefore call cbrt at
-  // run time on the same value (volatile: no folding by the compiler, which rounds correctly while
-  // a C library need not; GCC 13 -O3 folded cbrt(kMeritPrecision) in CI). No exactness of cbrt is
-  // assumed: glibc's cbrt is not correctly rounded, even for an exact cube such as 2^-30.
+  // The focal length is bound to the row F = X - K of the parameter table, X a variable row with
+  // start 1 and K = 1 - h. The Jacobian steps the unbounded X by h = cbrt(eps_f) max(|theta|, s)
+  // with s = |theta| at the start = 1 (levenberg_marquardt.cpp; ADR 0030, addendum #448), so
+  // theta - h = 1 - h = K and F = 0 exactly, provided the test has the same h as the solver to the
+  // last bit. Both therefore call cbrt at run time on the same value (volatile: no folding by the
+  // compiler, which rounds correctly while a C library need not; GCC 13 -O3 folded
+  // cbrt(kMeritPrecision) in CI). No exactness of cbrt is assumed: glibc's cbrt is not correctly
+  // rounded, even for an exact cube such as 2^-30.
   // The operand is a ray of a path that bypasses the lenses (STO -> IMG): every evaluation
   // compiles the whole system, the lens included, so only f = 0 fails. Only the side theta - h of
   // the Jacobian column is invalid, so the column is one-sided (ADR 0030, addendum #289) and 0,
@@ -50,11 +52,23 @@ TEST_CASE("ideal lens: an evaluation at f = 0 is invalid, the run ends without e
   volatile double eps_f = rtt::optim::kMeritPrecision;  // not a constant for the compiler
   options.function_precision = eps_f;
   const double h = std::cbrt(static_cast<double>(eps_f));
-  // Precondition, checked loudly: theta - h_solver = 0 with the solver's formula.
+  // Precondition, checked loudly: 1 - h_solver = K with the solver's formula, F = 0 there.
+  const double k = 1.0 - h * std::max(std::abs(1.0), 1.0);
   REQUIRE(h < 1.0);
-  REQUIRE(h - h * std::max(std::abs(h), 1.0) == 0.0);
+  REQUIRE((1.0 - h) - k == 0.0);
+  rtt::model::ParameterRow x;
+  x.name = "X";
+  x.form = 1.0;
+  x.variable = true;
+  rtt::model::ParameterRow kr;
+  kr.name = "K";
+  kr.form = k;
+  rtt::model::ParameterRow fr;
+  fr.name = "F";
+  fr.form = rtt::model::ParameterExpression{"X - K"};
+  s.parameters = {x, kr, fr};
   Param f(h);
-  f.variable = true;
+  f.param = "F";
   std::get<IdealLens>(std::get<Element>(s.root.children[1].value).surfaces[0].interaction)
       .focal_length = f;
   using rtt::model::EventKind;
@@ -75,8 +89,7 @@ TEST_CASE("ideal lens: an evaluation at f = 0 is invalid, the run ends without e
   CHECK(r.status == LmStatus::ConvergedGradient);
   CHECK(r.failed_evaluations >= 1);
   CHECK(has(r, "optim.evaluation_failed", "/optimization"));
-  CHECK_FALSE(has(r, "optim.jacobian_failed",
-                  "/root/children/1/surfaces/0/interaction/focal_length/value"));
+  CHECK_FALSE(has(r, "optim.jacobian_failed", "/parameters/0/value"));
   // The result is the last accepted state, the input.
   CHECK(r.system == s);
   CHECK(r.patch == "[]");

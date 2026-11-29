@@ -44,7 +44,8 @@ struct LmOptions {
   /// mu_0 = tau max_i (J_z^T J_z)_ii (MNT eq. (3.14)).
   double tau = 1e-3;
   /// eps_f: absolute noise of the residuals relative to the fixed scale ||f(theta_0)||_inf;
-  /// sets the central-difference step h_j = eps_f^(1/3) max(|theta_j|, 1). Default eps_M.
+  /// sets the central-difference step h_j = eps_f^(1/3) max(|theta_j|, s_j) with s_j = |theta_j| at
+  /// the start, 1 for a start at 0 or two bounds (ADR 0030, addendum #448). Default eps_M.
   double function_precision = 2.220446049250313e-16;
   /// Equality constraints (ADR 0056): one absolute tolerance per constraint (> 0, finite, in the
   /// unit of its residual). With p entries the last p residuals are the constraints g, the first

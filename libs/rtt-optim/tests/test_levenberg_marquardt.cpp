@@ -684,8 +684,10 @@ TEST_CASE("LM: a Jacobian column with one invalid side is one-sided (#289)", "[o
   // difference with the stored f(theta) and the same h (MINPACK-1, section 2.4); Failed only if
   // both sides are invalid (section T10). f = p - 1, valid only for p <= b: from the start
   // p0 = 1 + h/3 the side p0 + h lies beyond b = 1 + 2h/3, so does p + h of every later iterate
-  // near 1, while p - h is valid. h = cbrt(eps_f) max(|theta|, 1) as levenberg_marquardt.cpp, at
-  // run time (volatile: no folding of cbrt, AGENTS.md); theta = p (no bounds), |theta| ~ 1.
+  // near 1, while p - h is valid. h = cbrt(eps_f) here; the solver's step is cbrt(eps_f)
+  // max(|theta|, s) with s = |theta| at the start = 1 + h/3 (levenberg_marquardt.cpp; addendum
+  // #448), larger by a factor 1 + h/3, which keeps p0 + h beyond b; cbrt at run time (volatile:
+  // no folding of cbrt, AGENTS.md); theta = p (no bounds), |theta| ~ 1.
   volatile double eps_in = LmOptions{}.function_precision;
   const double h = std::cbrt(static_cast<double>(eps_in));
   REQUIRE(h > 1e-7);  // the edge lies far above the rounding of p near 1

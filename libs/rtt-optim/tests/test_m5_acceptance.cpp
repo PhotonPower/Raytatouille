@@ -71,7 +71,8 @@ System only(const System& s, std::initializer_list<std::size_t> keep) {
 
 /// Run options of the acceptance: the step test ends the run (ftol = 0, gtol = 0 by default), and
 /// xtol = 1e-12 makes its bound small against 1e-10 of the EFL (derivation below). The default
-/// difference step (kMeritPrecision = 1e-9, h = 1e-3 max(|theta|, 1)) is kept: this is a
+/// difference step (kMeritPrecision = 1e-9, h = 1e-3 max(|theta|, s), s = |theta| at the start
+/// or 1; ADR 0030, addendum #448) is kept: this is a
 /// zero-residual problem, so the Jacobian error does not move the solution (J~^T f = 0 at f = 0),
 /// it only slows the convergence.
 OptimizeOptions acceptance_options() {
@@ -298,6 +299,18 @@ Vec steps(const Vec& p, double relative) {
   return h;
 }
 
+/// The solver's difference step at p for unbounded variables (theta = p): relative max(|p|, s)
+/// with s = |p| at the start, 1 for a start at 0 (levenberg_marquardt.cpp; ADR 0030, addendum
+/// #448).
+Vec solver_steps(const Vec& p, const Vec& start, double relative) {
+  Vec h;
+  for (std::size_t c = 0; c < p.size(); ++c) {
+    const double scale = start[c] != 0.0 ? std::abs(start[c]) : 1.0;
+    h.push_back(relative * std::max(std::abs(p[c]), scale));
+  }
+  return h;
+}
+
 /// J^T f.
 Vec gradient(const Mat& j, const Vec& f) {
   Vec g(j[0].size(), 0.0);
@@ -432,7 +445,7 @@ OptimResult check_against_prediction(const System& s,
   const Vec delta_2 = solve_n(hess, gradient(j_pred, f_pred));
   // Solver's difference step and its bias.
   const double h_rel = std::cbrt(rtt::optim::kMeritPrecision);
-  const Mat j_solver = jacobian_at(merit, p_pred, steps(p_pred, h_rel));
+  const Mat j_solver = jacobian_at(merit, p_pred, solver_steps(p_pred, merit.start(), h_rel));
   Vec bias_g(n, 0.0);
   for (std::size_t i = 0; i < f_pred.size(); ++i) {
     for (std::size_t c = 0; c < n; ++c) bias_g[c] += (j_solver[i][c] - j_pred[i][c]) * f_pred[i];
@@ -495,7 +508,7 @@ OptimResult check_against_prediction(const System& s,
 
   // Stopping bound from the last solve: D from the start Jacobian with the solver's step.
   const Vec p0 = merit.start();
-  const Mat j0 = jacobian_at(merit, p0, steps(p0, h_rel));
+  const Mat j0 = jacobian_at(merit, p0, solver_steps(p0, p0, h_rel));
   Vec d(n, 0.0);
   for (const Vec& row : j0) {
     for (std::size_t c = 0; c < n; ++c) d[c] += row[c] * row[c];
@@ -558,7 +571,8 @@ TEST_CASE("M5 acceptance, case 1: singlet bent for minimal RMS spot at EFL 100 m
   // Tolerances are derived from the reference before the run (check_against_prediction):
   // - one Newton step on F = 1/2 f^T f from the reference predicts the least-squares optimum
   //   (golden-section width), a second step bounds the remainder;
-  // - the solver's difference step h = eps_f^(1/3) max(|theta|, 1), eps_f = kMeritPrecision =
+  // - the solver's difference step h = eps_f^(1/3) max(|theta|, s) (s = |theta| at the start,
+  //   addendum #448), eps_f = kMeritPrecision =
   //   1e-9 (ADR 0030, point 9), moves the fixed point by delta_FD = -H^-1 (J~ - J)^T f;
   // - the step test (ftol = 0, default xtol) leaves at most ||H_z^-1 (A_z + mu I)||_F ||D h|| / d_j
   //   in the scaled variables z = D theta: an a posteriori bound with a formula derived before
@@ -645,8 +659,8 @@ TEST_CASE("M5 acceptance, case 1 with the EFL as an exact constraint (#196)", "[
   const double sigma_f_merit = std::sqrt(f_norm) * rtt::optim::kMeritPrecision * f_inf0;
   const double flat = std::sqrt(2.0 * sigma_f_merit / h_f);
   const Mat j_acc = jacobian_at(merit, p_ref, steps(p_ref, 1e-6));
-  const Mat j_solver =
-      jacobian_at(merit, p_ref, steps(p_ref, std::cbrt(rtt::optim::kMeritPrecision)));
+  const Mat j_solver = jacobian_at(
+      merit, p_ref, solver_steps(p_ref, merit.start(), std::cbrt(rtt::optim::kMeritPrecision)));
   double bias = 0.0;
   for (std::size_t i = 1; i < f_ref.size(); ++i) {
     for (std::size_t c = 0; c < 3; ++c) bias += (j_solver[i][c] - j_acc[i][c]) * t[c] * f_ref[i];
@@ -665,8 +679,9 @@ TEST_CASE("M5 acceptance, case 1 with the EFL as an exact constraint (#196)", "[
   for (std::size_t c = 0; c < 3; ++c) bias += w * (j_solver[0][c] - j_acc[0][c]) * t[c];
   const double shift_fd = std::abs(bias) / h_f;
   // D of the solver: column norms of the start Jacobian, all rows (ADR 0030, point 6).
-  const Mat j_start = jacobian_at(merit, merit.start(),
-                                  steps(merit.start(), std::cbrt(rtt::optim::kMeritPrecision)));
+  const Mat j_start = jacobian_at(
+      merit, merit.start(),
+      solver_steps(merit.start(), merit.start(), std::cbrt(rtt::optim::kMeritPrecision)));
   double d_r1 = 0.0;
   for (const Vec& row : j_start) d_r1 += row[0] * row[0];
   d_r1 = std::sqrt(d_r1);
