@@ -348,8 +348,9 @@ CloudJacobian mesh_jacobian(std::span<const Vec2> start,
     r.matrix[i] = m;
     const double det = m(0, 0) * m(1, 1) - m(0, 1) * m(1, 0);
     r.determinant[i] = det;
-    // Eigenvalues of a real 2x2 matrix: tr/2 +- sqrt(tr^2/4 - det); a complex pair has real part
-    // tr/2 for both.
+    // Maslov index: eigenvalues with negative real part (docs/quellen.md, row "Maslov-Index und
+    // Phasenfaktor": Stamnes Eq. (0.8.12), BSc Optics Eq. (6.13); #467). Eigenvalues of a real
+    // 2x2 matrix: tr/2 +- sqrt(tr^2/4 - det); a complex pair has real part tr/2 for both.
     const double half = 0.5 * (m(0, 0) + m(1, 1));
     const double disc = half * half - det;
     if (disc >= 0.0) {

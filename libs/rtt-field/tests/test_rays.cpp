@@ -40,6 +40,7 @@
 #include "rtt/io/json_io.hpp"
 #include "rtt/material/material.hpp"
 #include "rtt/model/system.hpp"
+#include "rtt/paraxial/paraxial.hpp"
 #include "rtt/trace/ray_batch.hpp"
 #include "rtt/trace/sequential.hpp"
 #include "rtt/trace/sources.hpp"
@@ -156,7 +157,7 @@ TEST_CASE("field_operator_plate: against the reference file and sqrt(s) T2 T1",
   const double rel = r.tolerance.rel.value_or(0.0);
   const double abs = r.tolerance.abs.value_or(0.0);
   const double ref_abs = r.reference_tolerance.abs.value_or(0.0);
-  // content guard: four different angles, and an operator that is not a multiple of P
+  // content guard: four different angles
   REQUIRE(weight.real[0] != weight.real[3]);
 
   for (std::size_t q = 0; q < 4; ++q) {
@@ -429,6 +430,69 @@ TEST_CASE("field_from_rays: input checks", "[field][rays]") {
   CHECK_THROWS_AS(field_from_rays(skew, w.end, o), std::invalid_argument);
 }
 
+TEST_CASE("field_from_rays: Hessian of an astigmatic, rotated converging wave", "[field][rays]") {
+  // A plane wave along +z leaves z = 0 with the phase psi_1 = k (c . rho - rho^T A rho / 2): a
+  // tilt c = (0.3, 0.2) and a thin astigmatic lens (focal lengths 8 and 12 mm, axes turned by
+  // 30 degrees); directions (g, k_z) / k with g = grad psi_1 = k (c - A rho). The tilt makes
+  // g g^T / k_z^3 large, so the order of the product below matters. In vacuum g stays constant
+  // along the ray, so on z = d the Hessian is H_2 = H_1 (d rho_2 / d rho_1)^-1 with H_1 = -k A and
+  // d rho_2 / d rho_1 = I + d (I / k_z + g g^T / k_z^3) H_1 (chain rule; docs/quellen.md, row of
+  // the landing point, #466).
+  const double lambda = 0.5;
+  const double k = 2.0 * std::numbers::pi / (lambda * 1e-3);
+  const double d = 2.0;
+  const double turn = std::numbers::pi / 6.0;
+  rtt::field::Mat2 rot;
+  rot << std::cos(turn), -std::sin(turn), std::sin(turn), std::cos(turn);
+  const rtt::field::Mat2 a =
+      rot * Eigen::Vector2d(1.0 / 8.0, 1.0 / 12.0).asDiagonal() * rot.transpose();
+  const std::size_t side = 41;
+  RayBatch start(side * side);
+  RayBatch end(side * side);
+  std::vector<rtt::field::Mat2> analytic(side * side);
+  std::vector<rtt::field::Mat2> swapped(side * side);
+  for (std::size_t i = 0; i < side * side; ++i) {
+    const std::size_t row = i / side;
+    const Vec2 rho(-1.0 + 0.05 * static_cast<double>(i - side * row),
+                   -1.0 + 0.05 * static_cast<double>(row));
+    const Vec2 g = k * (Vec2(0.3, 0.2) - a * rho);
+    const double kz = std::sqrt(k * k - g.squaredNorm());
+    for (RayBatch* b : {&start, &end}) {
+      b->pos_x()[i] = rho.x();
+      b->pos_y()[i] = rho.y();
+    }
+    end.dir_x()[i] = g.x() / k;
+    end.dir_y()[i] = g.y() / k;
+    end.dir_z()[i] = kz / k;
+    const rtt::field::Mat2 h1 = -k * a;
+    const rtt::field::Mat2 kk =
+        rtt::field::Mat2::Identity() / kz + g * g.transpose() / (kz * kz * kz);
+    const rtt::field::Mat2 map = rtt::field::Mat2::Identity() + d * kk * h1;
+    const double det = map(0, 0) * map(1, 1) - map(0, 1) * map(1, 0);
+    rtt::field::Mat2 inv;
+    inv << map(1, 1) / det, -map(0, 1) / det, -map(1, 0) / det, map(0, 0) / det;
+    analytic[i] = h1 * inv;
+    swapped[i] = inv * h1;
+  }
+  RayFieldOptions o;
+  o.wavelength_um = lambda;
+  o.z_plane = d;
+  const RayField r = field_from_rays(start, end, o);
+  double worst = 0.0;
+  double order = 0.0;
+  for (std::size_t i = 0; i < side * side; ++i) {
+    const Vec2 rho(start.pos_x()[i], start.pos_y()[i]);
+    if (rho.norm() > 0.7) continue;  // the two-ring fit is one-sided near the rim
+    REQUIRE(r.field.status[i] == SampleStatus::Ok);
+    const double scale = analytic[i].norm();
+    worst = std::max(worst, (r.field.hessian[i] - analytic[i]).norm() / scale);
+    order = std::max(order, (swapped[i] - analytic[i]).norm() / scale);
+  }
+  // Fit error O(h^2): measured 2.3e-4 at h = 0.1 mm and 5.9e-5 at h = 0.05 mm (relative).
+  CHECK(worst <= 2e-4);
+  REQUIRE(order >= 2e-3);  // content guard: the product in the other order differs by 4.2e-3
+}
+
 namespace {
 
 // Geometric field after a focus from a converging wave u(rho) = exp(-|rho|^2 / (2 sigma^2))
@@ -514,9 +578,11 @@ std::vector<C> converging(const FocusCase& c, double k, bool two_d) {
 TEST_CASE("Maslov phase exp(-i pi mu / 2) through a line focus and a point focus",
           "[field][rays][maslov]") {
   // The geometric field after the focus (mu from mesh_jacobian, phase factor of field_operator)
-  // against the exact angular spectrum. Leading order in 1/N_F: the differences measured with
-  // NumPy are 0.013 (line focus, N_F = sigma^2 / (lambda f) = 12.5) and 0.041 (point focus,
-  // N_F = 7.8); a wrong mu changes the field by sqrt(2) or 2.
+  // against the exact angular spectrum. The geometric field is the leading term of the
+  // stationary phase; the next term is O(1 / N_F) (Stamnes Eq. (0.8.13)-(0.8.15)), N_F =
+  // sigma^2 / (lambda f). Measured with NumPy: 0.013 at N_F = 12.5 and 0.0032 at N_F = 50 (line
+  // focus, so about 0.16 / N_F), 0.041 at N_F = 7.8 (point focus, about 0.32 / N_F); the bounds
+  // are about twice that. A wrong mu changes the field by sqrt(2) or 2.
   const double k = 2.0 * std::numbers::pi / 0.5e-3;
   SECTION("line focus: mu = 1, J = -1 (1D angular spectrum; the field is uniform in y)") {
     const FocusCase c{1024, 2.0 / 1024.0, 0.25, 10.0, 8, 16, true, 1};
@@ -628,6 +694,8 @@ TEST_CASE("singlet_const: power over the landing triangles equals the transmissi
     }
     REQUIRE(*std::min_element(t.begin(), t.end()) < 0.95);  // content guard: Fresnel losses
     const double n = r.field.refractive_index;
+    const double n_in =
+        rtt::paraxial::first_order(system, path, system.reference_wavelength()).object_index;
     const double k = 2.0 * std::numbers::pi / (r.field.wavelength_um * 1e-3) * n;
     double expected = 0.0;
     double got = 0.0;
@@ -648,7 +716,7 @@ TEST_CASE("singlet_const: power over the landing triangles equals the transmissi
       const Vec2 u = b[1] - b[0];
       const Vec2 v = b[2] - b[0];
       const double area_out = 0.5 * std::abs(u.x() * v.y() - u.y() * v.x());
-      expected += n * area_in * mean_t;
+      expected += n_in * area_in * mean_t;
       got += area_out * mean_density;
     }
     CHECK(std::abs(got - expected) <= 3e-4 * expected);

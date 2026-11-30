@@ -42,6 +42,7 @@ namespace rtt::field {
 /// direction (ADR 0021; equal to P - k k_0^T because P k_0 = k).
 /// @param prt power-normalised P of a ray, global coordinates
 /// @param direction_out final unit direction k of the ray
+/// @return P_T, dimensionless
 [[nodiscard]] math::CMat3 transverse_prt(const math::CMat3& prt,
                                          const math::Vec3& direction_out) noexcept;
 
@@ -117,6 +118,11 @@ struct RayField {
 ///   points in coordinates of the wavefront plane (basis e_1 = x projected, or y if the
 ///   direction is within 0.9 of x; e_2 = k_0 x e_1);
 /// - Hessian (d grad psi / d rho_1) (d rho_2 / d rho_1)^-1, both fitted on the mesh, 1/mm².
+///
+/// The Maslov index counts the negative eigenvalues of the map through the whole system. It is
+/// wrong for a path with mirrors that flip or turn the image by 180 degrees without a caustic
+/// (three fold mirrors, K mirror, Pechan prism) and for two line foci of the same direction (only
+/// mu mod 2 per eigenvalue is seen); docs/quellen.md, row "Maslov-Index und Phasenfaktor".
 ///
 /// Status of a ray that arrived: Ok, Caustic (flag of mesh_jacobian; the values are kept) or
 /// MeshUndetermined (the fit leaves J open; amplitude and Hessian NaN). A ray that did not
