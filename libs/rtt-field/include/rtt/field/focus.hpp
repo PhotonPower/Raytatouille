@@ -79,8 +79,10 @@ struct VectorFocalField {
 /// Debye integral of a vector wave by FFT (Fieldtracing `focus.debye_focus`; paper eq. debye):
 /// the integrand on the centred k grid with step dk, the k-domain weighted per cell, zero-padded
 /// to n pad samples and transformed with the 2D `ift` (fourier.hpp). U is evaluated at
-/// rho_s = -f k_perp / k_z, only in cells of non-zero weight (U may be undefined outside the
-/// pupil); k_z is computed with |k_perp|^2 limited to (k (1 + sin_max) / 2)^2.
+/// rho_s = -f k_perp / k_z at the centre of every cell of non-zero weight; boundary cells are
+/// evaluated at their centre, so U must be defined up to half a cell diagonal beyond the
+/// k-domain (cells of weight 0 are not evaluated). k_z is computed with |k_perp|^2 limited to
+/// (k (1 + sin_max) / 2)^2.
 /// @param residual U on the exit plane (mm in; same unit out as the field)
 /// @param f_mm distance from the exit plane to the focus in mm
 /// @param k_per_mm wave number of the medium, 2 pi n / lambda_vac, in 1/mm
@@ -102,6 +104,9 @@ struct VectorFocalField {
                                             double k_per_mm,
                                             double sin_max,
                                             const DebyeFocusOptions& options = {});
+
+/// Upper bound of the Gauss-Legendre nodes of `richards_wolf` (about 32 MB of node data).
+inline constexpr std::size_t kRichardsWolfMaxNodes = 1'000'000;
 
 /// Focal field of an aplanatic lens for x-polarised illumination of unit amplitude (Richards and
 /// Wolf; Fieldtracing `focus.richards_wolf`), independent of the FFT path. On the reference sphere
@@ -127,7 +132,8 @@ struct VectorFocalField {
 ///        largest phase k (max |rho| sin_max + |dz| (1 - cos theta_max))
 /// @return (E_x, E_y, E_z) per point, unit of the input amplitude
 /// @throws std::invalid_argument if f_mm or k_per_mm is not finite and > 0, sin_max is not in
-///         (0, 1), defocus_mm or a point is not finite
+///         (0, 1), defocus_mm or a point is not finite, or the nodes (given or from the phase)
+///         exceed kRichardsWolfMaxNodes
 [[nodiscard]] std::vector<CVec3> richards_wolf(std::span<const Vec2> points,
                                                double f_mm,
                                                double k_per_mm,

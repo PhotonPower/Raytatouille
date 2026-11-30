@@ -131,6 +131,7 @@ std::vector<std::vector<Complex>> debye_components(const Residual& residual,
   }
   // E = -(i f / (2 pi k)) \int ... d^2 k_perp; the 2D ift is \int F exp(i k . x) d^2 k.
   const double denom = 2.0 * kPi * k;
+  // -0.0 as in Fieldtracing's -1j * f / (2 pi k): the same signed zeros as the reference values.
   const Complex scale(-0.0 / denom, -f / denom);
   for (auto& comp : padded) {
     comp = ift(comp, m, m, dk);
@@ -199,7 +200,16 @@ std::vector<CVec3> richards_wolf(std::span<const Vec2> points,
   if (nodes == 0) {
     const double phase =
         k_per_mm * (rho_max * sin_max + std::abs(defocus_mm) * (1.0 - std::cos(t_max)));
+    // Compare before the conversion: 8 phase may exceed the range of std::size_t or be inf.
+    if (!(8.0 * phase <= static_cast<double>(kRichardsWolfMaxNodes))) {
+      throw std::invalid_argument("richards_wolf: the phase needs more than " +
+                                  std::to_string(kRichardsWolfMaxNodes) + " nodes");
+    }
     nodes = std::max<std::size_t>(200, static_cast<std::size_t>(8.0 * phase));
+  }
+  if (nodes > kRichardsWolfMaxNodes) {
+    throw std::invalid_argument("richards_wolf: nodes must be <= " +
+                                std::to_string(kRichardsWolfMaxNodes));
   }
   // Equal panels of at most kGaussLegendreMaxNodes nodes each.
   const auto max_nodes = static_cast<std::size_t>(math::kGaussLegendreMaxNodes);
