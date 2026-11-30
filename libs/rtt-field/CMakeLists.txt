@@ -4,6 +4,7 @@
 add_library(rtt_field
   src/delaunay.cpp
   src/fft.cpp
+  src/focus.cpp
   src/fourier.cpp
   src/mesh.cpp
   src/propagation.cpp
@@ -24,6 +25,7 @@ if(RTT_BUILD_TESTS)
     SOURCES
       tests/field_reference.cpp
       tests/test_fft.cpp
+      tests/test_focus.cpp
       tests/test_field_reference.cpp
       tests/test_fourier.cpp
       tests/test_mesh.cpp
