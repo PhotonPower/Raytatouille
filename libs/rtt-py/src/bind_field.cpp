@@ -307,16 +307,21 @@ void bind_field(nb::module_& m) {
   m.def(
       "debye_psf",
       [](const compile::CompiledSystem& s, const PathArg& path, double exit_z, int rings,
-         std::size_t n, std::size_t pad, const std::optional<std::array<Cx, 3>>& jones) {
+         std::size_t n, std::size_t pad, const std::optional<std::array<Cx, 3>>& jones,
+         std::optional<double> max_edge_mm, double min_quality, double caustic_threshold) {
         field::DebyePsfOptions o;
         o.rings = rings;
         o.n = n;
         o.pad = pad;
         if (jones) o.jones = cvec3(*jones);
+        o.mesh.max_edge_mm = max_edge_mm;
+        o.mesh.min_quality = min_quality;
+        o.mesh.caustic_threshold = caustic_threshold;
         const compile::PathId id = path_id(s, path);
         return released(std::nullopt, [&] { return field::debye_psf(s, id, exit_z, o); });
       },
       "system"_a, "path"_a, "exit_z"_a, "rings"_a, "n"_a, "pad"_a, "jones"_a.none(),
+      "max_edge_mm"_a.none(), "min_quality"_a, "caustic_threshold"_a,
       "Vector PSF of field 0 by the Debye integral (#468).");
 }
 

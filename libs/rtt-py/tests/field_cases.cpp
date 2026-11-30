@@ -93,6 +93,17 @@ void write_ray_field(const Writer& w, const field::RayField& r) {
   write_gridless(w, r.field);
   w.u8("meshed", {r.meshed.begin(), r.meshed.end()});
   w.f8("determinant", r.jacobian.determinant);
+  w.f8("area_ratio", r.jacobian.area_ratio);
+  std::vector<double> matrix;
+  matrix.reserve(4 * r.jacobian.matrix.size());
+  for (const field::Mat2& m : r.jacobian.matrix) {
+    matrix.insert(matrix.end(), {m(0, 0), m(0, 1), m(1, 0), m(1, 1)});
+  }
+  w.f8("matrix", matrix);
+  std::vector<std::uint64_t> triangles;
+  triangles.reserve(3 * r.jacobian.triangles.size());
+  for (const auto& t : r.jacobian.triangles) triangles.insert(triangles.end(), t.begin(), t.end());
+  w.u8("triangles", triangles);
   std::vector<std::uint64_t> maslov;
   maslov.reserve(r.jacobian.maslov.size());
   for (const int m : r.jacobian.maslov) maslov.push_back(static_cast<std::uint64_t>(m));

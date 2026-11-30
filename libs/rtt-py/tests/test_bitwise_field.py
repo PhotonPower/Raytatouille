@@ -51,7 +51,9 @@ def flatten_ray_field(r: rt.field.RayField) -> Arrays:
         "points": f8(f.points), "phase": f8(f.phase), "gradient": f8(f.gradient),
         "hessian": f8(f.hessian), "amplitude": c16(f.amplitude), "status": u8(f.status),
         "scalars": f8([f.wavelength_um, f.refractive_index]), "meshed": u8(r.meshed),
-        "determinant": f8(r.jacobian.determinant), "maslov": u8(r.jacobian.maslov),
+        "determinant": f8(r.jacobian.determinant), "area_ratio": f8(r.jacobian.area_ratio),
+        "matrix": f8(r.jacobian.matrix), "triangles": u8(r.jacobian.triangles),
+        "maslov": u8(r.jacobian.maslov),
         "warnings": u8([len(r.warnings)]),
     }
 
@@ -120,6 +122,8 @@ def test_the_cases_have_content(compiled_systems: Systems) -> None:
     assert np.all(lens["status"] == int(rt.field.SampleStatus.OK))
     assert np.max(np.abs(lens["amplitude"][1::3])) > 1.0  # E_y dominates
     assert np.max(np.abs(lens["amplitude"][0::3])) < 1e-3
+    m = lens["matrix"].reshape(-1, 2, 2)  # d rho_2 / d rho_1 of a converging lens: not symmetric
+    assert np.max(np.abs(m[:, 0, 1] - m[:, 1, 0])) > 0.0 and lens["triangles"].size > 0
     mirror = CASES["paraboloid_trace_field"](compiled_systems)
     assert mirror["warnings"][0] == 1
     op = CASES["field_operator"](compiled_systems)["values"].reshape(3, 3)

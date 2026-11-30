@@ -63,6 +63,8 @@ def test_field_operator_checks_its_input() -> None:
         rt.field.field_operator(np.eye(2))
     with pytest.raises(ValueError):
         rt.field.field_operator(np.eye(3), n_in=0.0)
+    with pytest.raises(ValueError, match="direction_out"):
+        rt.field.field_operator(np.eye(3), direction_out=[0.0, 1.0])
 
 
 def test_debye_psf_result_and_round_trip() -> None:
@@ -131,3 +133,19 @@ def test_path_by_name_and_errors() -> None:
         rt.field.debye_psf(lens(), 200.0)  # behind the image plane
     with pytest.raises(ValueError):
         rt.field.debye_psf(lens(), 10.0, rings=0)
+    with pytest.raises(ValueError):
+        rt.field.debye_psf(lens(), 10.0, n=-1)
+    with pytest.raises(ValueError):
+        rt.field.trace_field(lens(), 50.0, field=-1)
+    # the mesh options reach the trace: an edge limit below the ray spacing leaves no mesh
+    with pytest.raises(ValueError):
+        rt.field.debye_psf(lens(), 10.0, rings=6, n=16, pad=1, max_edge_mm=1e-6)
+
+
+def test_load_reference_rejects_unknown_keys(tmp_path: Path) -> None:
+    data = json.loads((FIELD_DIR / "debye_airy.result.json").read_text(encoding="utf-8"))
+    data["data"]["extra"] = 1
+    bad = tmp_path / "bad.result.json"
+    bad.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="extra"):
+        rt.field.load_reference(bad)

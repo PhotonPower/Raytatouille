@@ -539,7 +539,7 @@ Ein Feature ist erst fertig, wenn es mindestens einen Referenztest gegen eine un
   9. Ringpupille ε = 0,4: Nullstelle, Profil und MTF gegen Hakobyan (1) und die Überlappung zweier Ringe nach MathWorld (11), (12). Der Fall steht in `test_annular.cpp` (#229, Teil C), mit derselben Toleranzregel.
 - **Reproduzierbar:** PSF, Through-Focus und Jones-Pupille sind bei 1, 4 und allen Threads bitgleich; für MTF und Encircled Energy prüft das `test_mtf_ee.cpp` (#206). Python ist für die Abnahmesysteme bitgleich zu C++: `test_bitwise_m6.py`, mit Inhaltswachen. Dazu kommen die Bitvergleiche der Bausteine (`test_bitwise_pupil.py`, `test_bitwise_psf.py`, `test_bitwise_jones.py`).
 - **Bekannte Grenzen:**
-  - Fraunhofer-Näherung in Richtungssinus mit linearer Zuordnung der Eintrittspupille (Kennzahl und Warnung `pupil.mapping_nonlinear`); keine Vektor-PSF (H7).
+  - Fraunhofer-Näherung in Richtungssinus mit linearer Zuordnung der Eintrittspupille (Kennzahl und Warnung `pupil.mapping_nonlinear`); keine Vektor-PSF (H7). Die vektorielle Debye-PSF aus Strahlen ohne affine Pupillenabbildung gibt es seit #469 in `rt.field.debye_psf` (ADR 0059, Punkt 7; ADR 0033, Nachtrag #469).
   - Zernike-Polynome auf dem Ring sind nicht orthogonal (Warnung `zernike.pupil_incomplete`).
   - Pfade mit Kristall-Modi geben in der Pupillenfunktion und der Jones-Pupille einen Fehler (H6, #35).
   - Eine Abschattung, die nicht am Stopp sitzt, wird nicht als Ring berücksichtigt: Ihre Zellen enden real verloren, als Treppe am Innenrand (ADR 0032, Nachtrag #229).

@@ -511,7 +511,7 @@ Classes: `NonseqBalance`, `NonseqDetectorField`, `NonseqFaces`, `NonseqPathEndpo
 
 ### rt.field
 ```text
-debye_psf(system: SystemLike, exit_z: float, path: int | str = 0, *, rings: int = 40, n: int = 128, pad: int = 4, jones: Sequence[complex] | None = None, …) -> DebyePsf
+debye_psf(system: SystemLike, exit_z: float, path: int | str = 0, *, rings: int = 40, n: int = 128, pad: int = 4, jones: Sequence[complex] | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> DebyePsf
 field_operator(prt: npt.ArrayLike, *, weight: float = 1.0, direction_in: Sequence[float] = (0.0, 0.0, 1.0), direction_out: Sequence[float] = (0.0, 0.0, 1.0), n_in: float = 1.0, n_out: float = 1.0, area_ratio: float = 1.0, maslov: int = 0, normal_in: Sequence[float] = (0.0, 0.0, 1.0), normal_out: Sequence[float] = (0.0, 0.0, 1.0)) -> npt.NDArray[np.complex128]
 load_reference(file: str | os.PathLike[str]) -> FieldReference
 trace_field(system: SystemLike, z_plane: float, path: int | str = 0, field: int = 0, *, rays: str | PupilSampling = 'hexapolar:20', jones: Sequence[complex] | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> RayField

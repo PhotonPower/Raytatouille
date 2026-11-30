@@ -83,6 +83,13 @@ def _warn(result: _R) -> _R:
     return result
 
 
+def _vector3(v: Sequence[float], name: str) -> list[float]:
+    values = [float(x) for x in v]
+    if len(values) != 3:
+        raise ValueError(f"{name} must have three components, not {len(values)}")
+    return values
+
+
 def _jones(jones: Sequence[complex] | None) -> list[complex] | None:
     if jones is None:
         return None
@@ -115,15 +122,17 @@ def field_operator(
     ``area_ratio`` dA_out / dA_in of the ray tube and mu = ``maslov`` (only mu mod 4 counts).
     Directions and normals are unit vectors in global coordinates; indices are absolute.
 
-    Returns the (3, 3) complex operator, dimensionless. Raises ValueError if an index is not
-    finite and > 0 or area_ratio is NaN.
+    Returns the (3, 3) complex operator, dimensionless. Raises ValueError if ``prt`` is not 3 x 3,
+    a direction or normal has not three components, an index is not finite and > 0 or
+    area_ratio is NaN.
     """
     p = np.ascontiguousarray(prt, dtype=np.complex128)
     if p.shape != (3, 3):
         raise ValueError(f"prt must have the shape (3, 3), not {p.shape}")
     out: npt.NDArray[np.complex128] = _core.field_operator(
-        p, weight, list(direction_in), list(direction_out), n_in, n_out, area_ratio, maslov,
-        list(normal_in), list(normal_out))
+        p, weight, _vector3(direction_in, "direction_in"), _vector3(direction_out, "direction_out"),
+        n_in, n_out, area_ratio, maslov, _vector3(normal_in, "normal_in"),
+        _vector3(normal_out, "normal_out"))
     return out
 
 
@@ -161,9 +170,12 @@ def trace_field(
     mirror flip or a turn by 180 degrees for a caustic, so the absolute phase may be wrong by a
     constant factor; intensities are right.
 
-    Raises ValueError for a field not at infinity, invalid options or fewer than three rays
-    that arrived; ParaxialError for a path that is not rotationally symmetric.
+    Raises ValueError for a field not at infinity, a field index outside the system, invalid
+    options or fewer than three rays that arrived; ParaxialError for a path that is not
+    rotationally symmetric.
     """
+    if field < 0:
+        raise ValueError(f"field must be >= 0, not {field}")
     return _warn(_core.trace_field(
         compiled(system, materials), path, sampling(rays), z_plane, field, _jones(jones),
         max_edge_mm, min_quality, caustic_threshold))
@@ -178,6 +190,9 @@ def debye_psf(
     n: int = 128,
     pad: int = 4,
     jones: Sequence[complex] | None = None,
+    max_edge_mm: float | None = None,
+    min_quality: float = 0.2,
+    caustic_threshold: float = 1e-2,
     materials: MaterialLibrary | None = None,
 ) -> DebyePsf:
     """Vector PSF of field 0 at the reference wavelength by the Debye integral (ADR 0059, point
@@ -191,12 +206,18 @@ def debye_psf(
     include the constant phase k f. ``result.strehl`` divides sum |E_c|^2 at the centre by the
     same integral over the same rays with the exact spherical phase.
 
+    ``jones`` and the mesh options ``max_edge_mm`` (e.g. across a central obscuration),
+    ``min_quality`` and ``caustic_threshold`` are those of trace_field.
+
     Meaningful for an axial field 0 (the reference sphere lies on the axis) and image space
-    towards +z. Raises ValueError for rings < 1, an exit plane behind the image plane, a chief
-    ray that does not arrive and as trace_field.
+    towards +z. Raises ValueError for rings < 1, n < 8, pad < 1, an exit plane behind the image
+    plane, a chief ray that does not arrive and as trace_field.
     """
+    if n < 8 or pad < 1:
+        raise ValueError(f"need n >= 8 and pad >= 1, not n = {n}, pad = {pad}")
     return _warn(_core.debye_psf(
-        compiled(system, materials), path, exit_z, rings, n, pad, _jones(jones)))
+        compiled(system, materials), path, exit_z, rings, n, pad, _jones(jones), max_edge_mm,
+        min_quality, caustic_threshold))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -233,5 +254,9 @@ def load_reference(file: str | os.PathLike[str]) -> FieldReference:
         result = results.load_json(f.read())
     if result.type != "FieldReference":
         raise ValueError(f"{os.fspath(file)}: type {result.type}, not FieldReference")
+    keys = [f.name for f in dataclasses.fields(FieldReference)]
+    extra = sorted(set(result.data) - set(keys))
+    if extra:
+        raise ValueError(f"{os.fspath(file)}: unknown keys {', '.join(extra)}")
     return FieldReference(**result.data)
 
