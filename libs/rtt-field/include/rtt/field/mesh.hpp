@@ -120,8 +120,12 @@ struct CloudJacobian {
 
 /// d rho_2 / d rho_1, J, Maslov index mu and caustic flags of a ray cloud. The Maslov index is
 /// the number of eigenvalues of d rho_2 / d rho_1 with negative real part (homogeneous medium;
-/// line focus mu = 1, point focus mu = 2), a convention of Fieldtracing docs/konventionen.md
-/// without a checked source until #467 (maintainer's decision on #466); 0 where the fit is
+/// line focus mu = 1, point focus mu = 2): in one step through a homogeneous medium it is the
+/// number of negative eigenvalues of the phase Hessian at the stationary point, which gives the
+/// factor exp(-i pi mu / 2) (derived in docs/quellen.md, row "Maslov-Index und Phasenfaktor",
+/// from Stamnes, PHYS 261 Part 2, Eq. (0.8.12), and BSc Optics Eq. (6.13); #467). The real part
+/// is used because a fitted matrix can have complex eigenvalues from rounding. Across several
+/// caustics of the same eigenvalue only mu mod 2 per eigenvalue is seen. 0 where the fit is
 /// invalid.
 /// @param start ray start points in mm (any arrangement)
 /// @param landing landing points of the same rays on the target plane in mm

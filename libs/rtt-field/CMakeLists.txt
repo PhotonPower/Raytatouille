@@ -7,15 +7,19 @@ add_library(rtt_field
   src/fourier.cpp
   src/mesh.cpp
   src/propagation.cpp
+  src/rays.cpp
   src/types.cpp)
 add_library(rtt::field ALIAS rtt_field)
 target_include_directories(rtt_field PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
-target_link_libraries(rtt_field PUBLIC rtt::math PRIVATE rtt::pocketfft)
+target_link_libraries(rtt_field PUBLIC rtt::trace rtt::compile rtt::math
+  PRIVATE rtt::paraxial rtt::pocketfft)
 rtt_target_defaults(rtt_field LIBRARY)
 
 if(RTT_BUILD_TESTS)
-  # rtt::json only reads the reference files of Fieldtracing in the tests (ADR 0059, point 9).
+  # rtt::json only reads the reference files of Fieldtracing in the tests (ADR 0059, point 9);
+  # rtt::io loads the reference systems, and rtt::analysis gives the OPD that the phase of the
+  # field from rays is checked against (#467). Neither is a dependency of the library.
   rtt_add_test(rtt_field_tests
     SOURCES
       tests/field_reference.cpp
@@ -24,6 +28,7 @@ if(RTT_BUILD_TESTS)
       tests/test_fourier.cpp
       tests/test_mesh.cpp
       tests/test_propagation.cpp
+      tests/test_rays.cpp
       tests/test_types.cpp
-    LIBS rtt::field rtt::json)
+    LIBS rtt::field rtt::json rtt::io rtt::analysis rtt::material)
 endif()
