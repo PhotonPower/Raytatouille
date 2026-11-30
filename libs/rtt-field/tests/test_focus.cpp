@@ -198,7 +198,8 @@ TEST_CASE("debye_focus: on-axis defocus of a constant integrand against the clos
     const FocalField out = debye_focus_scalar(
         [f](double x, double y) { return cos_squared(x, y, f); }, f, kK, sin_max, options);
     const auto antiderivative = [dz](double u) {
-      return std::exp(C(0.0, dz * u)) * (u / C(0.0, dz) + 1.0 / (dz * dz));
+      // u / (i dz) + 1 / dz^2 without a complex division (MSVC C4723 on <complex>)
+      return std::exp(C(0.0, dz * u)) * C(1.0 / (dz * dz), -u / dz);
     };
     const C ref = C(0.0, -f / kK) * (antiderivative(kK) - antiderivative(k_c));
     const C v = out.values[(out.n / 2) * out.n + out.n / 2];
