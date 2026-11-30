@@ -38,6 +38,8 @@ enum class SampleStatus : std::uint8_t {
   MeshUndetermined,  ///< the mesh determines no Jacobian at the sample
   TotalReflection,   ///< total internal reflection at an interface
   OutsideStop,       ///< the ray was vignetted or the sample lies outside the stop
+  /// the ray was lost by the trace (missed a surface, no convergence, impossible event; #467)
+  RayLost,
 };
 
 /// Hybrid field U exp(i psi) on a point cloud, structure of arrays (ADR 0005; ADR 0059, point 3).
