@@ -18,7 +18,7 @@ Jede Diagnose (`rtt::model::Diagnostic`, in Python `rt.Diagnostic`) trägt einen
 - `validate`: `rtt::model::validate`, auch `rt.validate` und `rtt validate`.
 - `compile`: `rtt::compile::compile`, als `CompileError` bzw. Warnung in `CompiledSystem::diagnostics()`.
 - `analysis`: Spot, Strahlfächer, OPD-Karte und OPD-Fächer (`rtt-analysis`), als Warnung im Feld `warnings` des Ergebnisses (ADR 0023).
-- `field`: die Feldverfolgung von `rtt-field` (ADR 0059, Nachtrag #468), als Warnung im Feld `warnings` des Ergebnisses von `debye`, `trace_field` und `debye_psf`.
+- `field`: die Feldverfolgung von `rtt-field` (ADR 0059, Nachtrag #468), als Warnung im Feld `warnings` des Ergebnisses von `debye`, `trace_field` und `debye_psf`; Python (`rt.field`) gibt sie zusätzlich als `RaytatouilleWarning` aus.
 - `edit`: `rtt::io::apply_patch` (JSON Patch auf der Bearbeitungsform, ADR 0024), als `rtt::io::EditError` mit `code()`, `location()` (Pointer in die Bearbeitungsform) und `op_index()`. Fügt ein Patch Fehler von `validate` hinzu, trägt `EditError` deren Code und Ort (z. B. `surface.id_duplicate`).
 - `io`: der Leser von `rtt-io` (`parse_system`, `load_system` mit Warnliste), als Diagnose mit Schwere Warnung; die Überladungen ohne Warnliste verwerfen sie. `rtt validate` und `rtt format` schreiben sie nach stderr, Python (`rt.load`, `System.from_json`) gibt sie als `RaytatouilleWarning` aus.
 - `nonseq`: der Aufbau der nichtsequenziellen Szene (`rtt::nonseq::Scene::build`, ADR 0057) und die Prüfung der Detektoren in `rtt::nonseq::trace`, als `rtt::nonseq::SceneError` (eine `std::invalid_argument`) mit `diagnostics()`. Die Fälle stehen in `libs/rtt-nonseq/tests/test_scene.cpp` und `test_detector.cpp`.

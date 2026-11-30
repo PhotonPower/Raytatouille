@@ -328,6 +328,26 @@ The balance closes: source = detected + absorbed + volume + escaped + cut + not_
 Plots: `rt.plot.irradiance(screen)`, `rt.plot.intensity(res.detectors[1])` (polar). The command
 line writes the same result: `rtt nonseq file.rtt.json -o out.json`.
 
+### Field tracing: vector Debye PSF
+
+```python
+psf = rt.field.debye_psf(cs, exit_z=20.0, rings=12, n=32, pad=2)  # field 0, reference wavelength
+inten = (abs(psf.field.values) ** 2).sum(axis=-1)  # (n pad, n pad) on psf.field.x (mm), rows y
+print(round(psf.strehl, 3), psf.field.values.shape, inten.argmax() == inten.size // 2 + 32)
+rf = rt.field.trace_field(cs, z_plane=20.0, rays="hexapolar:6", jones=[0, 1, 0])
+print(len(rf.field), rf.field.amplitude.shape)   # one sample per ray: points, phase, amplitude
+```
+
+`rt.field.debye_psf` integrates the field on an exit plane in image space (`exit_z`, global mm)
+to the image plane by the Debye integral: a vector PSF with E_z and the Strehl ratio against the
+same rays without aberration; unlike `rt.analysis.psf` it needs no affine pupil mapping and
+holds at high NA. Axial field 0 only, image space towards +z. `rt.field.trace_field` gives the
+field on a plane from the rays of a field at infinity (GridlessField: `points`, `phase`,
+`gradient`, `hessian`, `amplitude` (N, 3) complex, `status`). Warnings: `field.maslov_mirrors`
+(a reflection on the path: the absolute phase may be off by a constant factor),
+`field.debye_small_fresnel`. `rt.field.load_reference` reads the reference cases of Fieldtracing
+(type `FieldReference`).
+
 ### Configurations, layout, results, plots
 
 ```python
@@ -488,6 +508,15 @@ Classes: `ClassTolerance`, `ClassTolerances`, `CompensatorValue`, `Confirmation`
 trace(system: System, *, configuration: int | str = 0, …) -> NonseqResult
 ```
 Classes: `NonseqBalance`, `NonseqDetectorField`, `NonseqFaces`, `NonseqPathEndpoint`, `NonseqPathReport`, `NonseqRayPath`, `NonseqResult`.
+
+### rt.field
+```text
+debye_psf(system: SystemLike, exit_z: float, path: int | str = 0, *, rings: int = 40, n: int = 128, pad: int = 4, jones: Sequence[complex] | None = None, …) -> DebyePsf
+field_operator(prt: npt.ArrayLike, *, weight: float = 1.0, direction_in: Sequence[float] = (0.0, 0.0, 1.0), direction_out: Sequence[float] = (0.0, 0.0, 1.0), n_in: float = 1.0, n_out: float = 1.0, area_ratio: float = 1.0, maslov: int = 0, normal_in: Sequence[float] = (0.0, 0.0, 1.0), normal_out: Sequence[float] = (0.0, 0.0, 1.0)) -> npt.NDArray[np.complex128]
+load_reference(file: str | os.PathLike[str]) -> FieldReference
+trace_field(system: SystemLike, z_plane: float, path: int | str = 0, field: int = 0, *, rays: str | PupilSampling = 'hexapolar:20', jones: Sequence[complex] | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> RayField
+```
+Classes: `CloudJacobian`, `DebyePsf`, `FieldReference`, `GriddedField`, `GridlessField`, `RayField`.
 
 ### rt.layout
 ```text

@@ -41,6 +41,7 @@ void bind_result_methods(nb::module_& m) {
                            "GhostRanking",
                            "IrradianceMap",
                            "NonseqResult",
+                           "DebyePsf",
                            "RaytraceReport",
                            "SystemReport",
                            "DimensionReport",

@@ -47,6 +47,8 @@
         "GhostRanking",
         "IrradianceMap",
         "NonseqResult",
+        "DebyePsf",
+        "FieldReference",
         "RaytraceReport",
         "SystemReport",
         "DimensionReport",
@@ -413,6 +415,56 @@
               "rays",
               "events",
               "cancelled"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "DebyePsf"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "field",
+              "strehl",
+              "z_image",
+              "exit_z",
+              "sin_max",
+              "fresnel_number",
+              "warnings"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "FieldReference"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "case",
+              "description",
+              "source",
+              "parameters",
+              "inputs",
+              "expected",
+              "tolerance",
+              "reference",
+              "reference_tolerance"
             ]
           }
         }

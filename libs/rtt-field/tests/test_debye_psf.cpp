@@ -11,7 +11,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -47,6 +49,41 @@ bool has_code(const std::vector<rtt::model::Diagnostic>& d, const std::string& c
     if (x.code == code) return true;
   }
   return false;
+}
+
+// Ideal lens of focal length f behind a stop of radius a = f tan(asin NA), image in the focus
+// (Fieldtracing test_rtt_psf.py, `_ideal_lens`): no aberration, the exit field is that of an
+// aplanatic lens (ideal lens: sine condition, ADR 0031).
+CompiledSystem ideal_lens(double na, double f) {
+  const double a = f * std::tan(std::asin(na));
+  std::ostringstream text;
+  text.precision(17);
+  text
+      << R"({"schema_version": "0.15.0", "name": "ideal lens", "units": {"length": "mm",)"
+      << R"( "wavelength": "um"}, "environment": {"medium": "VACUUM"}, "wavelengths": [{"um": 0.5,)"
+      << R"( "reference": true}], "aperture": {"type": "epd", "value": )" << 2.0 * a
+      << R"(}, "fields": {"points": [{}]}, "root": {"type": "assembly", "name": "system",)"
+      << R"( "children": [{"type": "stop", "name": "stop", "surfaces": [{"id": "STO", "aperture":)"
+      << R"( {"type": "circular", "radius": )" << a
+      << R"(}}]}, {"type": "thin_element", "name": "IL", "pose": {"position": [0, 0, 1.0]},)"
+      << R"( "surfaces": [{"id": "IL", "aperture": {"type": "circular", "radius": )" << 1.2 * a
+      << R"(}, "interaction": {"type": "ideal_lens", "focal_length": )" << f
+      << R"(}}]}, {"type": "detector", "name": "image", "pose": {"position": [0, 0, )" << 1.0 + f
+      << R"(]}, "surfaces": [{"id": "IMG"}]}]}, "paths": [{"name": "main", "events": "auto"}]})";
+  const rtt::material::MaterialLibrary lib;
+  return rtt::compile::compile(rtt::io::parse_system(text.str()), lib);
+}
+
+// Full width at half maximum of a profile y(x) that falls from its value at x[0], linear
+// interpolation at the first crossing.
+double fwhm(const std::vector<double>& x, const std::vector<double>& y) {
+  const double half = 0.5 * y[0];
+  for (std::size_t i = 1; i < y.size(); ++i) {
+    if (y[i] < half) {
+      return 2.0 * (x[i - 1] + (half - y[i - 1]) * (x[i] - x[i - 1]) / (y[i] - y[i - 1]));
+    }
+  }
+  return std::numeric_limits<double>::quiet_NaN();
 }
 
 }  // namespace
@@ -94,6 +131,48 @@ TEST_CASE("debye_psf: small NA against the FFT PSF of rtt-analysis", "[field][ps
   for (std::size_t i = 0; i < ref.size(); ++i) worst = std::max(worst, std::abs(ours[i] - ref[i]));
   INFO("largest profile deviation " << worst);
   CHECK(worst < 5e-4);
+}
+
+TEST_CASE("debye_psf: ideal lens at NA 0.9, the vector focus", "[field][psf]") {
+  // Fieldtracing test_rtt_psf.py: Strehl 1 without aberration; the focus is longer along the
+  // polarization (x) than across, and E_z carries about a third of the energy (Richards and Wolf;
+  // the vector field of an aplanatic lens, richards_wolf_focus).
+  const double na = 0.9;
+  const double f = 2.0;
+  const CompiledSystem system = ideal_lens(na, f);
+  DebyePsfOptions options;
+  options.rings = 60;
+  options.n = 128;
+  options.pad = 8;
+  const DebyePsf psf = debye_psf(system, PathId{0}, 1.0, options);
+  INFO("Strehl " << psf.strehl << ", sin_max " << psf.sin_max);
+  CHECK(std::abs(psf.strehl - 1.0) < 1e-5);
+  CHECK(std::abs(psf.sin_max - na) < 1e-6);  // the rim rays pass the stop edge
+  const std::size_t n = psf.field.n;
+  const std::size_t c = n / 2;
+  const std::vector<double> x = rtt::field::centered_grid(n, psf.field.step);
+  std::vector<double> r;
+  std::vector<double> along;
+  std::vector<double> across;
+  for (std::size_t j = 0; c + j < n && x[c + j] <= 1e-3; ++j) {
+    r.push_back(x[c + j]);
+    along.push_back(psf.field.values[c * n + c + j].squaredNorm());
+    across.push_back(psf.field.values[(c + j) * n + c].squaredNorm());
+  }
+  REQUIRE(r.size() > 10);
+  const double fw_x = fwhm(r, along);
+  const double fw_y = fwhm(r, across);
+  double ez = 0.0;
+  double total = 0.0;
+  for (const CVec3& v : psf.field.values) {
+    ez += std::norm(v(2));
+    total += v.squaredNorm();
+  }
+  INFO("FWHM along " << fw_x << " mm, across " << fw_y << " mm, E_z share " << ez / total);
+  CHECK(fw_x > 1.3 * fw_y);
+  CHECK(ez / total > 0.25);
+  CHECK(ez / total < 0.40);
+  CHECK(psf.warnings.empty());
 }
 
 TEST_CASE("debye_psf: a small Fresnel number is reported with the path", "[field][psf]") {
