@@ -1,17 +1,22 @@
 #include "rtt/field/focus.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "cloud.hpp"
+#include "rtt/diagnostics/codes.hpp"
 #include "rtt/field/fourier.hpp"
+#include "rtt/field/mesh.hpp"
 #include "rtt/math/bessel.hpp"
 #include "rtt/math/quadrature.hpp"
 
@@ -81,6 +86,13 @@ std::vector<double> k_domain_weights(const std::vector<double>& kx,
     }
   }
   return weights;
+}
+
+// Linear interpolation of the amplitude on a triangle with barycentric weights.
+CVec3 interpolate(const std::vector<CVec3>& amplitude,
+                  const std::array<std::size_t, 3>& t,
+                  const std::array<double, 3>& w) {
+  return w[0] * amplitude[t[0]] + w[1] * amplitude[t[1]] + w[2] * amplitude[t[2]];
 }
 
 // Debye integral by FFT for `components` field components; `residual(x, y, out)` writes U at the
@@ -285,6 +297,89 @@ double airy_alias_error(double period_mm, double window_mm, double k_per_mm, dou
   // |J_1(x)| <= sqrt(2 / (pi x)) to leading order (DLMF 10.17.3), so |2 J_1(x) / x| <=
   // sqrt(8 / pi) x^(-3/2).
   return std::sqrt(8.0 / kPi) * std::pow(k_per_mm * sin_max * r, -1.5);
+}
+
+DebyeField debye(const GridlessField& field,
+                 double distance_mm,
+                 double sin_max,
+                 const DebyeOptions& options) {
+  validate(field);
+  if (field.domain != Domain::Space) {
+    throw std::invalid_argument("debye: the field must be in the space domain");
+  }
+  if (!std::isfinite(distance_mm) || distance_mm <= 0.0) {
+    throw std::invalid_argument("debye: distance_mm must be finite and > 0");
+  }
+  check_focus(distance_mm, 1.0, sin_max, "debye");
+  // samples that carry a field (status Ok or Caustic, every column finite)
+  std::vector<Vec2> pts;
+  std::vector<double> phase;
+  std::vector<Vec2> gradient;
+  std::vector<Mat2> hessian;
+  std::vector<CVec3> amplitude;
+  for (std::size_t i = 0; i < field.size(); ++i) {
+    if (!detail::usable_sample(field, i)) continue;
+    const CVec3& u = field.amplitude[i];
+    pts.push_back(field.points[i]);
+    phase.push_back(field.phase[i]);
+    gradient.push_back(field.gradient[i]);
+    hessian.push_back(field.hessian[i]);
+    amplitude.push_back(u);
+  }
+  if (pts.size() < 3) throw std::invalid_argument("debye: fewer than 3 usable samples");
+  // the full Delaunay triangulation, as scipy's Delaunay (throws for collinear samples)
+  MeshOptions mesh;
+  mesh.min_quality = 0.0;
+  const detail::CloudIndex index(pts, triangulate(pts, mesh));
+  const detail::PupilSupport support(index);
+
+  const double k = 2.0 * kPi * field.refractive_index / (field.wavelength_um * 1e-3);
+  const double f = distance_mm;
+  // U exp(i (psi - psi_s)) at an exit-plane point: U linear on the triangles (outside them the
+  // nearest sample), psi from the Taylor expansion about the nearest sample (ADR 0059, point 4)
+  std::size_t hint = 0;  // last triangle: consecutive cells are close (does not change results)
+  const VectorResidual residual = [&](double x, double y) -> CVec3 {
+    const Vec2 q(x, y);
+    const std::size_t near = index.nearest(q);
+    const std::optional<detail::Location> loc = index.locate(q, hint);
+    const CVec3 u = loc ? interpolate(amplitude, index.triangles()[loc->triangle], loc->weights)
+                        : amplitude[near];
+    const Vec2 d = q - pts[near];
+    const double psi = phase[near] + gradient[near].dot(d) + 0.5 * d.dot(hessian[near] * d);
+    const double sphere = -k * (std::sqrt(f * f + q.squaredNorm()) - f);
+    return u * std::exp(Complex(0.0, psi - sphere));
+  };
+  DebyeFocusOptions focus;
+  focus.n = options.n;
+  focus.pad = options.pad;
+  focus.support = [&support](double x, double y) { return support.inside(x, y); };
+  const VectorFocalField focal = debye_focus(residual, f, k, sin_max, focus);
+
+  DebyeField out;
+  out.field.step = focal.step;
+  out.field.n = focal.n;
+  out.field.values = focal.values;
+  const Complex carrier = std::exp(Complex(0.0, focal.phase_offset));
+  for (CVec3& v : out.field.values) v *= carrier;
+  out.field.wavelength_um = field.wavelength_um;
+  out.field.refractive_index = field.refractive_index;
+  out.field.domain = Domain::Space;
+  // N_F = a^2 / (lambda f) (Stamnes, PHYS 261 Part 2, section 0.4.4, unnumbered between
+  // (0.4.12) and (0.4.13)), a = f tan theta_max, lambda = 2 pi / k in the medium
+  const double tan_sq = sin_max * sin_max / (1.0 - sin_max * sin_max);
+  out.fresnel_number = f * f * tan_sq * k / (2.0 * kPi * f);
+  // relative error of the Debye integral about 1.5 / N_F (Fieldtracing, table tab:errors;
+  // measured in test_debye_cloud.cpp against Rayleigh-Sommerfeld)
+  if (1.5 / out.fresnel_number > 0.1) {
+    constexpr diagnostics::DiagnosticCode kCode = "field.debye_small_fresnel";
+    out.warnings.push_back(
+        {kCode.severity(), "",
+         "Debye integral at the Fresnel number N_F = " + std::to_string(out.fresnel_number) +
+             ": relative error about 1.5 / N_F = " + std::to_string(1.5 / out.fresnel_number) +
+             " (above 0.1)",
+         std::string(kCode.str())});
+  }
+  return out;
 }
 
 }  // namespace rtt::field
