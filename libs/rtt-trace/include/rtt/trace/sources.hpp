@@ -170,10 +170,9 @@ using PupilSampling = std::variant<SinglePupilPoint,
                                    PointListPupil>;
 
 /// Points of a pupil sampling in the documented order.
-/// @throws std::invalid_argument for rings < 0 (hexapolar), n < 1, rings or arms < 1 or rings > 500
-/// (gauss), or
-///         an empty point list or a point with a non-finite coordinate (PointListPupil; the
-///         message gives the index)
+/// @throws std::invalid_argument for rings < 0 (hexapolar), n < 1, an empty point list or a
+///         point with a non-finite coordinate (PointListPupil; the message gives the index), or
+///         rings or arms < 1 or rings > 500 (gauss)
 [[nodiscard]] std::vector<PupilPoint> pupil_points(const PupilSampling& sampling);
 
 /// Quadrature weights of the points of `gauss` in the order of pupil_points(): q = w_k / (2 arms)
