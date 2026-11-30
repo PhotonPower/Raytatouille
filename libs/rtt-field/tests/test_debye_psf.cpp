@@ -7,6 +7,7 @@
 // vector field is almost scalar: Fieldtracing measured the same Strehl ratio within 1e-3 and the
 // profile within 5e-4 (Strehl units).
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
@@ -108,7 +109,9 @@ TEST_CASE("debye_psf: a small Fresnel number is reported with the path", "[field
   for (const auto& w : psf.warnings) CHECK(w.location == "/paths/0");
 }
 
-TEST_CASE("trace_field and debye_psf mark a path with a mirror", "[field][psf]") {
+// debye_psf passes these warnings on (rays.cpp); a rotationally symmetric mirror path with image
+// space towards +z is not among the reference systems, so the pass-through is not tested here.
+TEST_CASE("trace_field marks a path with a mirror", "[field][psf]") {
   // on-axis paraboloid mirror (trace_field needs a rotationally symmetric path); the reflected
   // light runs towards -z to the focus at z = -100
   const CompiledSystem mirror = load("m6/paraboloid_f10.rtt.json");

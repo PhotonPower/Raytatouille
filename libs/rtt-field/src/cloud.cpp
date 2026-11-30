@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -14,6 +13,15 @@
 #include <vector>
 
 namespace rtt::field::detail {
+
+bool usable_sample(const GridlessField& field, std::size_t i) {
+  const SampleStatus st = field.status[i];
+  if (st != SampleStatus::Ok && st != SampleStatus::Caustic) return false;
+  const CVec3& u = field.amplitude[i];
+  return field.points[i].allFinite() && std::isfinite(field.phase[i]) &&
+         field.gradient[i].allFinite() && field.hessian[i].allFinite() && u.real().allFinite() &&
+         u.imag().allFinite();
+}
 
 CloudIndex::CloudIndex(std::span<const Vec2> points, Triangles triangles)
     : points_(points.begin(), points.end()), triangles_(std::move(triangles)) {
@@ -34,6 +42,44 @@ CloudIndex::CloudIndex(std::span<const Vec2> points, Triangles triangles)
       if (v >= points_.size())
         throw std::invalid_argument("CloudIndex: triangle index out of range");
     }
+  }
+  geometry_.reserve(7 * triangles_.size());
+  for (const auto& t : triangles_) {
+    const Vec2& a = points_[t[0]];
+    const Vec2 e1 = points_[t[1]] - a;
+    const Vec2 e2 = points_[t[2]] - a;
+    geometry_.insert(geometry_.end(), {a.x(), a.y(), e1.x(), e1.y(), e2.x(), e2.y(),
+                                       e1.x() * e2.y() - e1.y() * e2.x()});
+  }
+  // Neighbour across edge e = (corner e, corner e + 1) of every triangle: sorted edge keys, an
+  // edge shared by exactly two triangles links them (no std::map: this runs on large clouds, also
+  // in Debug builds with sanitizers).
+  struct Side {
+    std::size_t lo;
+    std::size_t hi;
+    std::size_t index;  // 3 t + e
+  };
+  std::vector<Side> sides;
+  sides.reserve(3 * triangles_.size());
+  for (std::size_t t = 0; t < triangles_.size(); ++t) {
+    for (std::size_t e = 0; e < 3; ++e) {
+      const std::size_t a = triangles_[t][e];
+      const std::size_t b = triangles_[t][(e + 1) % 3];
+      sides.push_back({std::min(a, b), std::max(a, b), 3 * t + e});
+    }
+  }
+  std::sort(sides.begin(), sides.end(), [](const Side& x, const Side& y) {
+    return x.lo != y.lo ? x.lo < y.lo : (x.hi != y.hi ? x.hi < y.hi : x.index < y.index);
+  });
+  neighbours_.assign(3 * triangles_.size(), kNone);
+  for (std::size_t i = 0; i < sides.size();) {
+    std::size_t j = i + 1;
+    while (j < sides.size() && sides[j].lo == sides[i].lo && sides[j].hi == sides[i].hi) ++j;
+    if (j - i == 2) {
+      neighbours_[sides[i].index] = sides[i + 1].index / 3;
+      neighbours_[sides[i + 1].index] = sides[i].index / 3;
+    }
+    i = j;
   }
   // About two samples per bucket (Fieldtracing SupportTest).
   const double w = std::max(x1 - x0_, 1e-300);
@@ -144,16 +190,48 @@ double CloudIndex::spacing(std::size_t i) const {
 }
 
 std::optional<std::array<double, 3>> CloudIndex::barycentric(std::size_t t, const Vec2& q) const {
-  const auto& tri = triangles_.at(t);
-  const Vec2& a = points_[tri[0]];
-  const Vec2 e1 = points_[tri[1]] - a;
-  const Vec2 e2 = points_[tri[2]] - a;
-  const double det = e1.x() * e2.y() - e1.y() * e2.x();
+  if (t >= triangles_.size()) throw std::out_of_range("CloudIndex::barycentric: no such triangle");
+  // corner a, edges e1 = b - a and e2 = c - a, det = e1 x e2 (precomputed, plain doubles: the
+  // support test calls this millions of times, also in Debug builds with sanitizers)
+  const double* g = &geometry_[7 * t];
+  const double det = g[6];
   if (det == 0.0) return std::nullopt;
-  const Vec2 d = q - a;
-  const double l1 = (d.x() * e2.y() - d.y() * e2.x()) / det;
-  const double l2 = (e1.x() * d.y() - e1.y() * d.x()) / det;
+  const double dx = q.x() - g[0];
+  const double dy = q.y() - g[1];
+  const double l1 = (dx * g[5] - dy * g[4]) / det;
+  const double l2 = (g[2] * dy - g[3] * dx) / det;
   return std::array<double, 3>{1.0 - l1 - l2, l1, l2};
+}
+
+std::optional<Location> CloudIndex::locate(const Vec2& q, std::size_t& hint) const {
+  // Walk from the hint towards q across the edge of the most negative weight (consecutive queries
+  // are close, so this takes a step or two). A triangle with every weight above the tolerance
+  // contains q well inside; otherwise (an edge or a corner within the tolerance, the outline, a
+  // degenerate triangle) the full search decides.
+  const double eps = 100.0 * std::numeric_limits<double>::epsilon();
+  if (!q.allFinite()) return std::nullopt;
+  // a few steps only: a query far from the hint (outside the pupil, across a gap) goes to the
+  // bucket search at once
+  std::size_t t = hint;
+  for (int step = 0; step < 8 && t < triangles_.size(); ++step) {
+    const auto w = barycentric(t, q);
+    if (!w) break;
+    const std::array<double, 3>& l = *w;
+    if (l[0] > eps && l[1] > eps && l[2] > eps) {
+      hint = t;
+      return Location{t, l};
+    }
+    const std::size_t c = l[0] <= l[1] ? (l[0] <= l[2] ? 0 : 2) : (l[1] <= l[2] ? 1 : 2);
+    if (l[c] >= -eps) break;               // on an edge within the tolerance
+    t = neighbours_[3 * t + (c + 1) % 3];  // across the edge opposite corner c
+  }
+  const std::optional<Location> found = locate(q);
+  if (found) hint = found->triangle;
+  return found;
+}
+
+std::size_t CloudIndex::neighbour(std::size_t t, std::size_t e) const {
+  return neighbours_.at(3 * t + e);
 }
 
 std::optional<Location> CloudIndex::locate(const Vec2& q) const {
@@ -184,22 +262,24 @@ std::vector<std::uint8_t> on_smooth_outline(const CloudIndex& index,
                                             const std::vector<double>& local) {
   const auto& pts = index.points();
   const auto& tris = index.triangles();
-  std::map<std::pair<std::size_t, std::size_t>, int> count;
+  // An edge of an allowed triangle is on the outline if no allowed triangle lies across it.
+  // Each such edge is collected once, in the order of the sorted edge (numpy's np.unique).
+  std::vector<std::pair<std::size_t, std::size_t>> outline;
   for (std::size_t t = 0; t < tris.size(); ++t) {
     if (allowed[t] == 0) continue;
     for (std::size_t e = 0; e < 3; ++e) {
+      const std::size_t nb = index.neighbour(t, e);
+      if (nb != CloudIndex::kNone && allowed[nb] != 0) continue;
       const std::size_t a = tris[t][e];
       const std::size_t b = tris[t][(e + 1) % 3];
-      ++count[{std::min(a, b), std::max(a, b)}];
+      outline.emplace_back(std::min(a, b), std::max(a, b));
     }
   }
-  // neighbours on the outline per vertex, in the order of the sorted outline edges (numpy's
-  // stable argsort of the edge ends)
+  std::sort(outline.begin(), outline.end());
   std::vector<std::vector<std::size_t>> neighbours(pts.size());
-  for (const auto& [edge, c] : count) {
-    if (c != 1) continue;
-    neighbours[edge.first].push_back(edge.second);
-    neighbours[edge.second].push_back(edge.first);
+  for (const auto& [a, b] : outline) {
+    neighbours[a].push_back(b);
+    neighbours[b].push_back(a);
   }
   std::vector<double> deviation(pts.size(), 0.0);
   for (std::size_t v = 0; v < pts.size(); ++v) {
@@ -235,16 +315,6 @@ PupilSupport::PupilSupport(const CloudIndex& index) : index_(&index) {
   const auto& tris = index.triangles();
   std::vector<double> local(pts.size());
   for (std::size_t i = 0; i < pts.size(); ++i) local[i] = index.spacing(i);
-  // edges of the triangulation used once: on the outline (the convex hull of a full Delaunay
-  // triangulation)
-  std::map<std::pair<std::size_t, std::size_t>, int> count;
-  for (const auto& t : tris) {
-    for (std::size_t e = 0; e < 3; ++e) {
-      const std::size_t a = t[e];
-      const std::size_t b = t[(e + 1) % 3];
-      ++count[{std::min(a, b), std::max(a, b)}];
-    }
-  }
   allowed_.assign(tris.size(), 0);
   for (std::size_t t = 0; t < tris.size(); ++t) {
     double longest = 0.0;
@@ -254,7 +324,9 @@ PupilSupport::PupilSupport(const CloudIndex& index) : index_(&index) {
       const std::size_t a = tris[t][e];
       const std::size_t b = tris[t][(e + 1) % 3];
       longest = std::max(longest, (pts[a] - pts[b]).norm());
-      on_hull = on_hull || count[{std::min(a, b), std::max(a, b)}] == 1;
+      // an edge without a neighbour is on the outline (the convex hull of a full Delaunay
+      // triangulation)
+      on_hull = on_hull || index.neighbour(t, e) == CloudIndex::kNone;
       spacing = std::max(spacing, local[a]);
     }
     const Vec2 ea = pts[tris[t][1]] - pts[tris[t][0]];
@@ -274,7 +346,7 @@ PupilSupport::PupilSupport(const CloudIndex& index) : index_(&index) {
 
 bool PupilSupport::inside(double x, double y) const {
   const Vec2 q(x, y);
-  const std::optional<Location> loc = index_->locate(q);
+  const std::optional<Location> loc = index_->locate(q, hint_);
   if (loc && allowed_[loc->triangle] != 0) return true;
   // outside all triangles, or in a triangle across a gap: the reach of the nearest sample
   // decides; every reach is <= max_reach_, so the search stops there (same answer as the exact

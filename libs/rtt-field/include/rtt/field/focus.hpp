@@ -178,8 +178,9 @@ struct DebyeField {
   /// Field in the target plane z = distance on the centred n pad grid, space domain, with the
   /// constant phase k f included; curvature 0, lattice I, wavelength and index of the input.
   GriddedField field;
-  /// Fresnel number of the aperture N_F = a^2 / (lambda f) with a = f tan theta_max, lambda the
-  /// wavelength in the medium and f = distance; dimensionless.
+  /// Fresnel number of the aperture N_F = a^2 / (lambda f) (Stamnes, PHYS 261 Part 2, section
+  /// 0.4.4) with a = f tan theta_max, lambda the wavelength in the medium and f = distance;
+  /// dimensionless.
   double fresnel_number = 0.0;
   /// field.debye_small_fresnel (location empty) if 1.5 / N_F > 0.1.
   std::vector<model::Diagnostic> warnings;

@@ -143,6 +143,20 @@ TEST_CASE("CloudIndex: point location reproduces the query, none outside the hul
     CHECK((back - q).norm() < 1e-14);
   }
   CHECK(inside > 1000);
+
+  // the hint changes no result, also for queries near edges and outside
+  std::size_t hint = 0;
+  for (int i = 0; i < 4000; ++i) {
+    const Vec2 q = i % 2 == 0 ? Vec2(u(-1.1, 1.1), u(-1.1, 1.1))
+                              : pts[static_cast<std::size_t>(i) % pts.size()];
+    const auto plain = index.locate(q);
+    const auto hinted = index.locate(q, hint);
+    REQUIRE(plain.has_value() == hinted.has_value());
+    if (plain && hinted) {
+      CHECK(plain->triangle == hinted->triangle);
+      CHECK(plain->weights == hinted->weights);
+    }
+  }
 }
 
 TEST_CASE("PupilSupport: a grid disc is widened by half a spacing", "[field][cloud]") {

@@ -18,6 +18,11 @@
 
 namespace rtt::field::detail {
 
+/// True if sample i of `field` carries a field for the Debye integral: status Ok or Caustic and
+/// point, phase, gradient, Hessian and amplitude finite (the rays that arrived, as Fieldtracing's
+/// live rays; `field_from_rays` keeps lost rays as NaN rows).
+[[nodiscard]] bool usable_sample(const GridlessField& field, std::size_t i);
+
 /// Point location in a triangle: its index and the barycentric weights of its three corners.
 struct Location {
   std::size_t triangle = 0;
@@ -25,6 +30,9 @@ struct Location {
 };
 
 /// Buckets over a point cloud and its triangles. Deterministic: ties go to the smaller index.
+/// `debye` builds it on the full Delaunay triangulation of `triangulate` with min_quality 0; that
+/// may miss very flat hull triangles of the exact Delaunay triangulation (mesh.hpp), where the
+/// reach of the nearest sample then decides (an edge error of first order, as the support's).
 class CloudIndex {
  public:
   /// @param points the samples (finite), at least one
@@ -41,6 +49,20 @@ class CloudIndex {
   /// The first triangle (in index order) that contains q, with the tolerance of scipy's
   /// find_simplex (barycentric weights >= -100 eps); none outside all triangles.
   [[nodiscard]] std::optional<Location> locate(const Vec2& q) const;
+
+  /// `locate` with a hint, for many queries close to each other: a walk from triangle `hint`
+  /// across neighbouring triangles; a triangle that contains q with every weight above the
+  /// tolerance is returned without a search, otherwise the full search of `locate(q)` decides.
+  /// `hint` becomes the triangle returned. The result equals `locate(q)` except for q within the
+  /// tolerance band of an edge of a neighbouring triangle, where both triangles contain q and
+  /// interpolate the same value up to rounding. Deterministic for a fixed order of queries.
+  [[nodiscard]] std::optional<Location> locate(const Vec2& q, std::size_t& hint) const;
+
+  /// No neighbour (an edge on the outline).
+  static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+
+  /// The triangle across edge e (corners e and e + 1) of triangle t, or kNone.
+  [[nodiscard]] std::size_t neighbour(std::size_t t, std::size_t e) const;
 
   /// Barycentric weights of q in triangle t (they may be negative outside it); none for a
   /// degenerate triangle.
@@ -68,6 +90,8 @@ class CloudIndex {
 
   std::vector<Vec2> points_;
   Triangles triangles_;
+  std::vector<double> geometry_;         // per triangle: a_x, a_y, e1_x, e1_y, e2_x, e2_y, det
+  std::vector<std::size_t> neighbours_;  // per triangle and edge: the triangle across, or kNone
   double x0_ = 0.0;
   double y0_ = 0.0;
   double cell_ = 1.0;
@@ -94,10 +118,12 @@ class PupilSupport {
   static constexpr double kSupportHullHeight = 2.0;  ///< Fieldtracing SUPPORT_HULL_HEIGHT
   static constexpr double kSupportSmooth = 0.1;      ///< Fieldtracing SUPPORT_SMOOTH
 
-  /// @param index cloud with its full Delaunay triangulation
+  /// @param index cloud with its full Delaunay triangulation; must outlive the support
   explicit PupilSupport(const CloudIndex& index);
+  PupilSupport(const CloudIndex&& index) = delete;
 
-  /// True if (x, y) in mm lies in the pupil.
+  /// True if (x, y) in mm lies in the pupil. Keeps the last triangle as a hint for the next call
+  /// (consecutive queries are close): not thread-safe, the result does not depend on the hint.
   [[nodiscard]] bool inside(double x, double y) const;
 
   [[nodiscard]] const std::vector<std::uint8_t>& allowed() const noexcept { return allowed_; }
@@ -105,6 +131,7 @@ class PupilSupport {
 
  private:
   const CloudIndex* index_;
+  mutable std::size_t hint_ = 0;
   std::vector<std::uint8_t> allowed_;
   std::vector<double> reach_;
   double max_reach_ = 0.0;

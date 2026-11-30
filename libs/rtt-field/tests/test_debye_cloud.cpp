@@ -26,6 +26,7 @@
 #include "rtt/field/fourier.hpp"
 #include "rtt/field/propagation.hpp"
 #include "rtt/field/types.hpp"
+#include "rtt/math/quadrature.hpp"
 
 using rtt::field::CVec3;
 using rtt::field::debye;
@@ -157,23 +158,32 @@ TEST_CASE("debye: the cloud of an aplanatic lens gives the Richards-Wolf focus",
     double tolerance;
   };
   // defocused: debye centres the reference sphere on the target plane, Richards-Wolf on the
-  // focus; the two Debye integrals differ slightly (Fieldtracing measured 1.8e-4 at 1.2 lambda)
+  // focus; the two Debye integrals differ slightly (Fieldtracing measured 1.8e-4 at 1.2 lambda).
+  // pad = 1 (Fieldtracing: 4) and lattice points within two steps of the centre, about the same
+  // region: the zero padding only interpolates the focal grid, and the test runs in reasonable
+  // time under the sanitizers (review of #468).
+  const auto make = [f, lambda](double na) {
+    const double a = f * std::tan(std::asin(na));
+    return spherical_cloud(ring_cloud(1.02 * a, 120), f, lambda,
+                           [f](double x, double y) { return aplanatic_x(x, y, f); });
+  };
+  const GridlessField cloud_05 = make(0.5);
+  const GridlessField cloud_09 = make(0.9);  // shared by both NA 0.9 cases
   for (const Case& c : {Case{0.5, 0.0, 1e-4}, Case{0.9, 0.0, 1e-4}, Case{0.9, 6e-4, 3e-4}}) {
     const double a = f * std::tan(std::asin(c.na));
-    const GridlessField cloud =
-        spherical_cloud(ring_cloud(1.02 * a, 120), f, lambda,
-                        [f](double x, double y) { return aplanatic_x(x, y, f); });
+    const GridlessField& cloud = c.na == 0.5 ? cloud_05 : cloud_09;
     DebyeOptions options;
     options.n = 256;
+    options.pad = 1;
     const double d = f + c.defocus;
     const DebyeField out = debye(cloud, d, a / std::hypot(a, d), options);
     REQUIRE(out.field.domain == Domain::Space);
-    REQUIRE(out.field.n == 1024);
+    REQUIRE(out.field.n == 256);
     CHECK(out.field.wavelength_um == lambda);
     CHECK(out.warnings.empty());
     const std::vector<double> x = rtt::field::centered_grid(out.field.n, out.field.step);
     const auto m = static_cast<long>(out.field.n / 2);
-    const long idx[6][2] = {{0, 0}, {0, 3}, {0, 6}, {3, 3}, {5, 2}, {-4, 4}};
+    const long idx[6][2] = {{0, 0}, {0, 1}, {0, 2}, {1, 1}, {2, -1}, {-1, 2}};
     std::vector<Vec2> pts;
     std::vector<CVec3> got;
     for (const auto& ij : idx) {
@@ -214,7 +224,7 @@ TEST_CASE("debye: pupils that are not a centred disc keep their shape and power"
                                                 [](double, double) { return kX; });
     DebyeOptions options;
     options.n = 128;
-    options.pad = 2;
+    options.pad = 1;  // the power does not depend on the zero padding (Parseval)
     const DebyeField out = debye(cloud, dist, radius / std::hypot(radius, dist), options);
     const double before = pupil_power(radius, dist, 5e-3, pupils[s]);
     INFO(names[s] << ": power " << power(out) << ", through the pupil " << before);
@@ -238,7 +248,7 @@ TEST_CASE("debye: a concave outline is not filled to its hull", "[field][focus][
     for (const std::size_t n : {std::size_t{128}, std::size_t{256}}) {
       DebyeOptions options;
       options.n = n;
-      options.pad = 2;
+      options.pad = 1;  // the power does not depend on the zero padding (Parseval)
       const DebyeField out = debye(cloud, dist, radius / std::hypot(radius, dist), options);
       errors.push_back(power(out) / before - 1.0);
     }
@@ -264,25 +274,30 @@ TEST_CASE("debye: a pupil beside the axis against Rayleigh-Sommerfeld at the foc
     double a = 0.0;
     for (const Vec2& p : cloud.points) a = std::max(a, p.norm());
     // |E|^2 at the focus by the Rayleigh-Sommerfeld integral of the unit spherical wave over the
-    // disc, midpoint quadrature with m x m cells
-    const int m = 1400;
-    const double h = 2.0 * radius / m;
+    // disc. At the focus the phase of the spherical wave cancels the propagation phase, so the
+    // integrand is smooth: Gauss-Legendre in the radius about the disc centre, trapezoid in the
+    // angle (periodic, spectral). Fieldtracing used a 1400 x 1400 midpoint rule; this one agrees
+    // with a doubled node count to 1e-12 and runs in time under the sanitizers.
+    const rtt::math::GaussLegendre gl = rtt::math::gauss_legendre(64);
+    const int n_phi = 128;
     C sum(0.0, 0.0);
-    for (int j = 0; j < m; ++j) {
-      for (int i = 0; i < m; ++i) {
-        const double xs = -radius + (i + 0.5) * h;
-        const double ys = -radius + (j + 0.5) * h;
-        if (xs * xs + ys * ys > radius * radius) continue;
-        const double x = xs + shift;
-        const double r = std::sqrt(x * x + ys * ys + dist * dist);
-        sum += std::exp(C(0.0, -k * (r - dist))) * rayleigh_sommerfeld_kernel(-x, -ys, dist, k);
+    for (std::size_t j = 0; j < gl.x.size(); ++j) {
+      const double rr = 0.5 * radius * (gl.x[j] + 1.0);
+      const double wr = 0.5 * radius * gl.w[j] * rr * (2.0 * kPi / n_phi);
+      for (int i = 0; i < n_phi; ++i) {
+        const double phi = 2.0 * kPi * i / n_phi;
+        const double x = shift + rr * std::cos(phi);
+        const double y = rr * std::sin(phi);
+        const double r = std::sqrt(x * x + y * y + dist * dist);
+        sum += wr * std::exp(C(0.0, -k * (r - dist))) * rayleigh_sommerfeld_kernel(-x, -y, dist, k);
       }
     }
-    const double rs_peak = std::norm(sum * h * h);
+    const double rs_peak = std::norm(sum);
     std::vector<double> errors;
     for (const std::size_t n : {std::size_t{128}, std::size_t{256}}) {
       DebyeOptions options;
       options.n = n;
+      options.pad = 1;  // peak at the centre and power do not depend on the zero padding
       const DebyeField out = debye(cloud, dist, a / std::hypot(a, dist), options);
       double peak = 0.0;
       for (const CVec3& v : out.field.values) peak = std::max(peak, v.squaredNorm());
@@ -399,6 +414,12 @@ TEST_CASE("debye: unusable samples are left out", "[field][focus][debye]") {
   with_lost.hessian.push_back(Mat2::Zero());
   with_lost.amplitude.push_back(CVec3::Constant(C(nan, 0.0)));
   with_lost.status.push_back(SampleStatus::MeshUndetermined);
+  with_lost.points.emplace_back(0.03, -0.01);  // status Ok, but the amplitude is not finite
+  with_lost.phase.push_back(0.0);
+  with_lost.gradient.emplace_back(0.0, 0.0);
+  with_lost.hessian.push_back(Mat2::Zero());
+  with_lost.amplitude.push_back(CVec3(C(0.0, nan), C(0.0, 0.0), C(0.0, 0.0)));
+  with_lost.status.push_back(SampleStatus::Ok);
   const DebyeField same = debye(with_lost, dist, sin_max, options);
   CHECK(same.field.values == clean.field.values);
 

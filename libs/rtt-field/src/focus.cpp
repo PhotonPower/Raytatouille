@@ -311,21 +311,15 @@ DebyeField debye(const GridlessField& field,
     throw std::invalid_argument("debye: distance_mm must be finite and > 0");
   }
   check_focus(distance_mm, 1.0, sin_max, "debye");
-  // samples that carry a field: status Ok or Caustic and every column finite
+  // samples that carry a field (status Ok or Caustic, every column finite)
   std::vector<Vec2> pts;
   std::vector<double> phase;
   std::vector<Vec2> gradient;
   std::vector<Mat2> hessian;
   std::vector<CVec3> amplitude;
   for (std::size_t i = 0; i < field.size(); ++i) {
-    const SampleStatus st = field.status[i];
-    if (st != SampleStatus::Ok && st != SampleStatus::Caustic) continue;
-    if (!field.points[i].allFinite() || !std::isfinite(field.phase[i]) ||
-        !field.gradient[i].allFinite() || !field.hessian[i].allFinite()) {
-      continue;
-    }
+    if (!detail::usable_sample(field, i)) continue;
     const CVec3& u = field.amplitude[i];
-    if (!(u.real().allFinite() && u.imag().allFinite())) continue;
     pts.push_back(field.points[i]);
     phase.push_back(field.phase[i]);
     gradient.push_back(field.gradient[i]);
@@ -343,10 +337,11 @@ DebyeField debye(const GridlessField& field,
   const double f = distance_mm;
   // U exp(i (psi - psi_s)) at an exit-plane point: U linear on the triangles (outside them the
   // nearest sample), psi from the Taylor expansion about the nearest sample (ADR 0059, point 4)
+  std::size_t hint = 0;  // last triangle: consecutive cells are close (does not change results)
   const VectorResidual residual = [&](double x, double y) -> CVec3 {
     const Vec2 q(x, y);
     const std::size_t near = index.nearest(q);
-    const std::optional<detail::Location> loc = index.locate(q);
+    const std::optional<detail::Location> loc = index.locate(q, hint);
     const CVec3 u = loc ? interpolate(amplitude, index.triangles()[loc->triangle], loc->weights)
                         : amplitude[near];
     const Vec2 d = q - pts[near];
@@ -369,7 +364,8 @@ DebyeField debye(const GridlessField& field,
   out.field.wavelength_um = field.wavelength_um;
   out.field.refractive_index = field.refractive_index;
   out.field.domain = Domain::Space;
-  // N_F = a^2 / (lambda f), a = f tan theta_max, lambda = 2 pi / k in the medium
+  // N_F = a^2 / (lambda f) (Stamnes, PHYS 261 Part 2, section 0.4.4, unnumbered between
+  // (0.4.12) and (0.4.13)), a = f tan theta_max, lambda = 2 pi / k in the medium
   const double tan_sq = sin_max * sin_max / (1.0 - sin_max * sin_max);
   out.fresnel_number = f * f * tan_sq * k / (2.0 * kPi * f);
   // relative error of the Debye integral about 1.5 / N_F (Fieldtracing, table tab:errors;

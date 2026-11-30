@@ -15,7 +15,7 @@ add_library(rtt::field ALIAS rtt_field)
 target_include_directories(rtt_field PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(rtt_field PUBLIC rtt::trace rtt::compile rtt::math
-  PRIVATE rtt::paraxial rtt::pocketfft)
+  PRIVATE rtt::diagnostics rtt::paraxial rtt::pocketfft)
 rtt_target_defaults(rtt_field LIBRARY)
 
 if(RTT_BUILD_TESTS)

@@ -30,7 +30,6 @@
 #include <vector>
 
 #include "rtt/compile/compiled_system.hpp"
-#include "rtt/field/focus.hpp"
 #include "rtt/field/mesh.hpp"
 #include "rtt/field/types.hpp"
 #include "rtt/math/types.hpp"
@@ -216,8 +215,9 @@ struct DebyePsf {
 /// @param path path to trace
 /// @param exit_z global z of the exit plane in image space, mm; before the image plane
 /// @param options rings, sampling of the Debye integral, polarization and mesh options
-/// @throws std::invalid_argument if rings < 1, the chief ray does not arrive, z_image - exit_z is
-///         not > 0, or as `trace_field` and `debye`
+/// @throws std::invalid_argument if rings < 1, exit_z is not finite, the chief ray does not
+///         arrive, z_image - exit_z is not > 0 (also for an image space that runs towards -z,
+///         e.g. behind a single mirror), or as `trace_field` and `debye`
 [[nodiscard]] DebyePsf debye_psf(const compile::CompiledSystem& system,
                                  compile::PathId path,
                                  double exit_z,

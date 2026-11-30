@@ -14,7 +14,9 @@
 #include <utility>
 #include <vector>
 
+#include "cloud.hpp"
 #include "rtt/diagnostics/codes.hpp"
+#include "rtt/field/focus.hpp"
 #include "rtt/paraxial/paraxial.hpp"
 #include "rtt/trace/sequential.hpp"
 
@@ -313,7 +315,9 @@ DebyePsf debye_psf(const compile::CompiledSystem& system,
   out.exit_z = exit_z;
   const double f = out.z_image - exit_z;
   if (!(f > 0.0)) {
-    throw std::invalid_argument("debye_psf: the exit plane must lie before the image plane");
+    throw std::invalid_argument(
+        "debye_psf: the exit plane must lie before the image plane (z_image - exit_z > 0; image "
+        "space must run towards +z)");
   }
   TraceFieldOptions t;
   t.field = 0;
@@ -324,8 +328,7 @@ DebyePsf debye_psf(const compile::CompiledSystem& system,
   // the rim of the samples that carry a field sets the k-disc
   double a = 0.0;
   for (std::size_t i = 0; i < g.size(); ++i) {
-    if (g.status[i] != SampleStatus::Ok && g.status[i] != SampleStatus::Caustic) continue;
-    if (g.points[i].allFinite()) a = std::max(a, g.points[i].norm());
+    if (detail::usable_sample(g, i)) a = std::max(a, g.points[i].norm());
   }
   out.sin_max = a / std::hypot(a, f);
   DebyeOptions d;
