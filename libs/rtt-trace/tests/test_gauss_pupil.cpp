@@ -195,3 +195,11 @@ TEST_CASE("gauss pupil: make_rays aims the points, weights stay power, any threa
     CHECK(one.status()[i] == rtt::trace::RayStatus::Alive);
   }
 }
+
+TEST_CASE("gauss pupil: more rings than the Gauss-Legendre rule allows (#468)",
+          "[sources][gauss]") {
+  // rtt::math::gauss_legendre covers 1 <= n <= 500; beyond, the weights would be lost.
+  CHECK_NOTHROW(pupil_points(GaussPupil{500, 1}));
+  CHECK_THROWS_AS(pupil_points(GaussPupil{501, 1}), std::invalid_argument);
+  CHECK_THROWS_AS(gauss_pupil_weights(GaussPupil{501, 1}), std::invalid_argument);
+}

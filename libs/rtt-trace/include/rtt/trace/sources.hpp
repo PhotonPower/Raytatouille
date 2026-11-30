@@ -140,7 +140,7 @@ struct RandomPupil {
 /// theta} with p <= 2 rings - 1 and |m| < arms. The analyses that average over their rays without
 /// these weights (spot, ghost ranking, path analyses) reject this sampling.
 struct GaussPupil {
-  int rings = 3;  ///< >= 1
+  int rings = 3;  ///< 1 .. 500 (rtt::math::kGaussLegendreMaxNodes)
   int arms = 6;   ///< >= 1
 };
 
@@ -170,9 +170,9 @@ using PupilSampling = std::variant<SinglePupilPoint,
                                    PointListPupil>;
 
 /// Points of a pupil sampling in the documented order.
-/// @throws std::invalid_argument for rings < 0 (hexapolar), n < 1, rings or arms < 1 (gauss), or
-///         an empty point list or a point with a non-finite coordinate (PointListPupil; the
-///         message gives the index)
+/// @throws std::invalid_argument for rings < 0 (hexapolar), n < 1, an empty point list or a
+///         point with a non-finite coordinate (PointListPupil; the message gives the index), or
+///         rings or arms < 1 or rings > 500 (gauss)
 [[nodiscard]] std::vector<PupilPoint> pupil_points(const PupilSampling& sampling);
 
 /// Quadrature weights of the points of `gauss` in the order of pupil_points(): q = w_k / (2 arms)
@@ -182,7 +182,7 @@ using PupilSampling = std::variant<SinglePupilPoint,
 /// (ADR 0021). Nodes and weights from the monic Legendre recurrence (DLMF (3.5.30), (3.5.33_1))
 /// and w_k = 1 / sum_{m < n} q_m(x_k)^2 with the orthonormal q_m (derived from DLMF (3.5.30_5)
 /// to (3.5.32); docs/quellen.md).
-/// @throws std::invalid_argument for rings or arms < 1
+/// @throws std::invalid_argument for rings or arms < 1, or rings > 500
 [[nodiscard]] std::vector<double> gauss_pupil_weights(const GaussPupil& gauss);
 
 /// Result of aiming one ray.
