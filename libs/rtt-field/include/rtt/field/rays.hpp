@@ -30,9 +30,11 @@
 #include <vector>
 
 #include "rtt/compile/compiled_system.hpp"
+#include "rtt/field/focus.hpp"
 #include "rtt/field/mesh.hpp"
 #include "rtt/field/types.hpp"
 #include "rtt/math/types.hpp"
+#include "rtt/model/validate.hpp"
 #include "rtt/trace/ray_batch.hpp"
 #include "rtt/trace/sources.hpp"
 
@@ -102,6 +104,9 @@ struct RayField {
   /// Jacobian of the ray map from the input wavefront plane to the output plane over the rays
   /// that arrived (mesh_jacobian).
   CloudJacobian jacobian;
+  /// Diagnostics of `trace_field`: field.maslov_mirrors (location /paths/i) if the path has a
+  /// Reflect event (decision on #467). Empty from `field_from_rays`, which does not know the path.
+  std::vector<model::Diagnostic> warnings;
 };
 
 /// Field on the plane z = z_plane from the rays of a plane input wave (Fieldtracing
@@ -155,7 +160,10 @@ struct TraceFieldOptions {
 /// (trace::make_rays with real aiming, trace::SequentialTracer) and returns
 /// `field_from_rays` on the plane z = z_plane, with the absolute object and image indices of
 /// paraxial::first_order and amplitude 1 (Fieldtracing `rtt_bridge.trace_field`). The field must
-/// be at infinity (a plane input wave).
+/// be at infinity (a plane input wave). A path with a Reflect event gets the warning
+/// field.maslov_mirrors: the Maslov count takes a reflection without caustic (an image flip or a
+/// turn by 180 degrees) for a caustic, so the absolute phase of the field may be wrong by a
+/// constant factor -i, -1 or i; intensities are right (decision on #467).
 /// @param system compiled system
 /// @param path path to trace
 /// @param sampling pupil sampling, e.g. trace::GridPupil or trace::HexapolarPupil
@@ -169,5 +177,50 @@ struct TraceFieldOptions {
                                    const trace::PupilSampling& sampling,
                                    double z_plane,
                                    const TraceFieldOptions& options = {});
+
+/// Options of `debye_psf`.
+struct DebyePsfOptions {
+  int rings = 40;              ///< rings of trace::HexapolarPupil (rim included), >= 1
+  std::size_t n = 128;         ///< samples across the k-disc (DebyeOptions::n)
+  std::size_t pad = 4;         ///< zero-padding factor (DebyeOptions::pad)
+  std::optional<CVec3> jones;  ///< input polarization, as TraceFieldOptions::jones
+  MeshOptions mesh;            ///< as TraceFieldOptions::mesh
+};
+
+/// Vector PSF of the axial field by the Debye integral (ADR 0059, point 7; Fieldtracing
+/// `rtt_bridge.debye_psf`).
+struct DebyePsf {
+  /// Field in the image plane z = z_image (global), centred on the axis, space domain, n pad
+  /// samples per axis, the constant phase k f included (DebyeField::field).
+  GriddedField field;
+  /// Strehl ratio: sum_c |E_c|^2 at the centre of the grid divided by the same for the same cloud
+  /// with the exact spherical phase (aberration removed, same amplitudes); dimensionless.
+  double strehl = 0.0;
+  double z_image = 0.0;         ///< global z of the image plane: the chief ray on the image surface
+  double exit_z = 0.0;          ///< global z of the exit plane, as given
+  double sin_max = 0.0;         ///< a / sqrt(a^2 + f^2), a the largest radius of a used sample
+  double fresnel_number = 0.0;  ///< DebyeField::fresnel_number
+  /// field.maslov_mirrors (from `trace_field`) and field.debye_small_fresnel (location
+  /// /paths/i).
+  std::vector<model::Diagnostic> warnings;
+};
+
+/// Vector PSF of field 0 at the reference wavelength (Fieldtracing `rtt_bridge.debye_psf`):
+/// `trace_field` with trace::HexapolarPupil(rings) gives the field on the exit plane z = exit_z in
+/// image space, and `debye` integrates it onto the image plane at the distance f = z_image -
+/// exit_z, with the reference sphere centred on the axis there. The image plane is where the chief
+/// ray (trace::SinglePupilPoint, real aiming) meets the image surface. The Strehl ratio divides by
+/// the same integral over the same samples with the phase replaced by the exact sphere. The
+/// reference sphere lies on the axis, so the result is meaningful for an axial field only.
+/// @param system compiled system; field 0 must be at infinity (as `trace_field`)
+/// @param path path to trace
+/// @param exit_z global z of the exit plane in image space, mm; before the image plane
+/// @param options rings, sampling of the Debye integral, polarization and mesh options
+/// @throws std::invalid_argument if rings < 1, the chief ray does not arrive, z_image - exit_z is
+///         not > 0, or as `trace_field` and `debye`
+[[nodiscard]] DebyePsf debye_psf(const compile::CompiledSystem& system,
+                                 compile::PathId path,
+                                 double exit_z,
+                                 const DebyePsfOptions& options = {});
 
 }  // namespace rtt::field

@@ -2,6 +2,7 @@
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -9,8 +10,11 @@
 #include <numbers>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include "rtt/diagnostics/codes.hpp"
 #include "rtt/paraxial/paraxial.hpp"
 #include "rtt/trace/sequential.hpp"
 
@@ -236,6 +240,22 @@ RayField field_from_rays(const trace::RayBatch& start,
   return out;
 }
 
+namespace {
+
+// p p^T, written out: GCC 13 with Eigen 5.0.1 and -O3 reports -Wnull-dereference in the
+// product of a vector and its transpose (#366).
+Mat2 outer(const Vec2& p) {
+  Mat2 m;
+  m << p.x() * p.x(), p.x() * p.y(), p.x() * p.y(), p.y() * p.y();
+  return m;
+}
+
+std::string path_pointer(compile::PathId path) {
+  return "/paths/" + std::to_string(path.index);
+}
+
+}  // namespace
+
 RayField trace_field(const compile::CompiledSystem& system,
                      compile::PathId path,
                      const trace::PupilSampling& sampling,
@@ -254,7 +274,86 @@ RayField trace_field(const compile::CompiledSystem& system,
   o.z_plane = z_plane;
   if (options.jones) o.jones = *options.jones;
   o.mesh = options.mesh;
-  return field_from_rays(start, rays, o);
+  RayField out = field_from_rays(start, rays, o);
+  // A reflection may flip the image or turn it by 180 degrees without a caustic; the Maslov count
+  // takes that for caustics (decision on #467): mark the path.
+  const auto& events = system.path(path).events;
+  std::size_t reflections = 0;
+  for (const compile::CompiledEvent& e : events) {
+    if (e.kind == model::EventKind::Reflect) ++reflections;
+  }
+  if (reflections > 0) {
+    constexpr diagnostics::DiagnosticCode kCode = "field.maslov_mirrors";
+    out.warnings.push_back(
+        {kCode.severity(), path_pointer(path),
+         std::to_string(reflections) +
+             " reflection(s) on the path: the Maslov count may give the field a constant wrong "
+             "phase factor (-i, -1 or i); intensities are right",
+         std::string(kCode.str())});
+  }
+  return out;
+}
+
+DebyePsf debye_psf(const compile::CompiledSystem& system,
+                   compile::PathId path,
+                   double exit_z,
+                   const DebyePsfOptions& options) {
+  if (options.rings < 1) throw std::invalid_argument("debye_psf: rings must be >= 1");
+  if (!std::isfinite(exit_z)) throw std::invalid_argument("debye_psf: exit_z must be finite");
+  const std::uint16_t wl = system.reference_wavelength();
+  const std::array<std::uint16_t, 1> fields{0};
+  // image plane: where the chief ray meets the image surface
+  trace::RayBatch chief = trace::make_rays(system, path, fields, wl, trace::SinglePupilPoint{});
+  static_cast<void>(trace::SequentialTracer{}.trace(system, path, chief));
+  if (chief.size() != 1 || chief.status()[0] != trace::RayStatus::Alive) {
+    throw std::invalid_argument("debye_psf: the chief ray does not arrive");
+  }
+  DebyePsf out;
+  out.z_image = chief.pos_z()[0];
+  out.exit_z = exit_z;
+  const double f = out.z_image - exit_z;
+  if (!(f > 0.0)) {
+    throw std::invalid_argument("debye_psf: the exit plane must lie before the image plane");
+  }
+  TraceFieldOptions t;
+  t.field = 0;
+  t.jones = options.jones;
+  t.mesh = options.mesh;
+  const RayField exit = trace_field(system, path, trace::HexapolarPupil{options.rings}, exit_z, t);
+  const GridlessField& g = exit.field;
+  // the rim of the samples that carry a field sets the k-disc
+  double a = 0.0;
+  for (std::size_t i = 0; i < g.size(); ++i) {
+    if (g.status[i] != SampleStatus::Ok && g.status[i] != SampleStatus::Caustic) continue;
+    if (g.points[i].allFinite()) a = std::max(a, g.points[i].norm());
+  }
+  out.sin_max = a / std::hypot(a, f);
+  DebyeOptions d;
+  d.n = options.n;
+  d.pad = options.pad;
+  DebyeField focal = debye(g, f, out.sin_max, d);
+  // the same samples with the exact spherical phase: the PSF without aberration
+  GridlessField sphere = g;
+  const double k = 2.0 * std::numbers::pi * g.refractive_index / (g.wavelength_um * 1e-3);
+  for (std::size_t i = 0; i < sphere.size(); ++i) {
+    const Vec2& p = sphere.points[i];
+    const double r = std::sqrt(f * f + p.squaredNorm());
+    sphere.phase[i] = -k * (r - f);
+    sphere.gradient[i] = -k * p / r;
+    sphere.hessian[i] = -k * (Mat2::Identity() / r - outer(p) / (r * r * r));
+  }
+  const DebyeField perfect = debye(sphere, f, out.sin_max, d);
+  const std::size_t c = focal.field.n / 2;
+  const double ideal = perfect.field.values[c * perfect.field.n + c].squaredNorm();
+  out.strehl = focal.field.values[c * focal.field.n + c].squaredNorm() / ideal;
+  out.fresnel_number = focal.fresnel_number;
+  out.field = std::move(focal.field);
+  out.warnings = exit.warnings;
+  for (const model::Diagnostic& w : focal.warnings) {
+    out.warnings.push_back(w);
+    out.warnings.back().location = path_pointer(path);
+  }
+  return out;
 }
 
 }  // namespace rtt::field

@@ -2,6 +2,7 @@
 # One file per line, sorted: parallel PRs then add lines at different places and do not
 # conflict in these lists.
 add_library(rtt_field
+  src/cloud.cpp
   src/delaunay.cpp
   src/fft.cpp
   src/focus.cpp
@@ -24,6 +25,9 @@ if(RTT_BUILD_TESTS)
   rtt_add_test(rtt_field_tests
     SOURCES
       tests/field_reference.cpp
+      tests/test_cloud.cpp
+      tests/test_debye_cloud.cpp
+      tests/test_debye_psf.cpp
       tests/test_fft.cpp
       tests/test_focus.cpp
       tests/test_field_reference.cpp

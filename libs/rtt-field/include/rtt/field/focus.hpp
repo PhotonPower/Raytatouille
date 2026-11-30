@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "rtt/field/types.hpp"
+#include "rtt/model/validate.hpp"
 
 namespace rtt::field {
 
@@ -165,5 +166,53 @@ inline constexpr std::size_t kRichardsWolfMaxNodes = 1'000'000;
                                       double window_mm,
                                       double k_per_mm,
                                       double sin_max);
+
+/// Options of `debye`.
+struct DebyeOptions {
+  std::size_t n = 64;   ///< samples across the diameter of the k-disc (>= 8), as DebyeFocusOptions
+  std::size_t pad = 4;  ///< zero-padding factor (>= 1), as DebyeFocusOptions
+};
+
+/// Result of `debye`.
+struct DebyeField {
+  /// Field in the target plane z = distance on the centred n pad grid, space domain, with the
+  /// constant phase k f included; curvature 0, lattice I, wavelength and index of the input.
+  GriddedField field;
+  /// Fresnel number of the aperture N_F = a^2 / (lambda f) with a = f tan theta_max, lambda the
+  /// wavelength in the medium and f = distance; dimensionless.
+  double fresnel_number = 0.0;
+  /// field.debye_small_fresnel (location empty) if 1.5 / N_F > 0.1.
+  std::vector<model::Diagnostic> warnings;
+};
+
+/// Field near the focus from a cloud on the exit plane by the Debye integral (Fieldtracing
+/// `chain.debye`; ADR 0059, point 4). The reference sphere is centred on the axis in the target
+/// plane, f = distance. Its phase psi_s = -k (sqrt(f^2 + |rho|^2) - f) is removed from the cloud,
+/// and only the rest U exp(i (psi - psi_s)) enters `debye_focus`:
+/// - U by linear interpolation on the Delaunay triangles of the samples; outside their convex
+///   hull the value of the nearest sample (the k-disc sets the edge there);
+/// - psi by its second-order Taylor expansion about the nearest sample (error third order in the
+///   distance to it).
+/// The k-domain is the disc |k_perp| <= k sin_max cut to the image of the pupil the samples
+/// cover (the support, Fieldtracing `chain._support`, issues #79 and #85 there): the union of
+/// their Delaunay triangles without triangles across gaps (longest edge above 3 times the
+/// spacing; a hull triangle stays if its height is at most 2 spacings), widened around each sample
+/// by half its distance to the nearest sample, except for samples on a smooth outline (the rim
+/// of a ray-traced pupil). The edge is known to half a sample spacing (first order). Nearest
+/// samples and triangles are found with uniform buckets over the cloud (decision on #468).
+///
+/// Samples are used if their status is Ok or Caustic and point, phase, gradient, Hessian and
+/// amplitude are finite; the others are left out (rays lost by `field_from_rays`).
+/// @param field cloud on the exit plane z = 0 in the space domain, mm and rad
+/// @param distance_mm distance f from the exit plane to the target plane, mm
+/// @param sin_max sine of the marginal-ray angle (stop radius a: a / sqrt(a^2 + f^2))
+/// @param options sampling of `debye_focus`
+/// @throws std::invalid_argument if the field is not valid (`validate`) or not in the space
+///         domain, fewer than 3 samples are used or they are collinear, distance_mm is not finite
+///         and > 0, or as `debye_focus`
+[[nodiscard]] DebyeField debye(const GridlessField& field,
+                               double distance_mm,
+                               double sin_max,
+                               const DebyeOptions& options = {});
 
 }  // namespace rtt::field

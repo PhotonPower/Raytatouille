@@ -24,8 +24,8 @@ enum class Severity : std::uint8_t { Error, Warning };
 struct CodeInfo {
   std::string_view code;  ///< dotted name, e.g. "material.unknown"
   Severity severity;      ///< the severity every diagnostic with this code has
-  /// "validate", "compile", "analysis", "agf", "edit", "export", "io", "optim", "table",
-  /// "nonseq", "tolerance", "trace" or "zmx" (docs/diagnostics.md)
+  /// "validate", "compile", "analysis", "agf", "edit", "export", "field", "io", "optim",
+  /// "table", "nonseq", "tolerance", "trace" or "zmx" (docs/diagnostics.md)
   std::string_view producer;
   std::string_view summary;  ///< one-line meaning, as in docs/diagnostics.md
 };
@@ -166,6 +166,10 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
     {"export.surface_off_path", Severity::Warning, "export",
      "surface not on the exported path dropped"},
     {"export.surface_unsupported", Severity::Error, "export", "shape without a ZMX mapping"},
+    {"field.debye_small_fresnel", Severity::Warning, "field",
+     "Debye integral at a small Fresnel number: relative error 1.5 / N_F above 0.1"},
+    {"field.maslov_mirrors", Severity::Warning, "field",
+     "reflection on the path: the Maslov count may give the field a constant wrong phase"},
     {"fields.coordinate_invalid", Severity::Error, "validate", "field coordinate not finite"},
     {"fields.empty", Severity::Error, "validate", "no field point"},
     {"fields.image_height_tilted_object", Severity::Error, "validate",
