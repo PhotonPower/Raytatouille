@@ -5,9 +5,11 @@ add_library(rtt_field
   src/cloud.cpp
   src/delaunay.cpp
   src/fft.cpp
+  src/field.cpp
   src/focus.cpp
   src/fourier.cpp
   src/geometric.cpp
+  src/lpia.cpp
   src/mesh.cpp
   src/pft.cpp
   src/propagation.cpp
@@ -32,10 +34,12 @@ if(RTT_BUILD_TESTS)
       tests/test_debye_cloud.cpp
       tests/test_debye_psf.cpp
       tests/test_fft.cpp
+      tests/test_field.cpp
       tests/test_focus.cpp
       tests/test_field_reference.cpp
       tests/test_fourier.cpp
       tests/test_geometric.cpp
+      tests/test_lpia.cpp
       tests/test_mesh.cpp
       tests/test_pft.cpp
       tests/test_propagation.cpp
