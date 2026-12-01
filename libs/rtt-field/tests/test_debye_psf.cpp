@@ -217,11 +217,13 @@ TEST_CASE("debye_psf: input checks", "[field][psf]") {
 TEST_CASE("every field code has a case in rtt-field", "[field][diagnostics]") {
   const std::set<std::string> covered = {
       "field.asymptotic_small_fresnel",  // test_pft.cpp
+      "field.axis_zone",                 // test_plan.cpp
       "field.caustic",                   // test_chain.cpp
       "field.debye_small_fresnel",
       "field.edge_wave",  // test_chain.cpp
       "field.maslov_mirrors",
       "field.mesh_undetermined",  // test_chain.cpp
+      "field.no_chain",           // test_plan.cpp
       "field.sft_sampling",       // test_sft.cpp
   };
   for (const rtt::diagnostics::CodeInfo& info : rtt::diagnostics::kCodes) {

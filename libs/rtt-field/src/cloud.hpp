@@ -75,6 +75,10 @@ class CloudIndex {
   /// Distance from q to the bounding box of the bucket grid (0 inside).
   [[nodiscard]] double outside_distance(const Vec2& q) const;
 
+  /// Index of the sample nearest to sample i other than i itself (the second neighbour of a
+  /// KD-tree query with k = 2); none for a single sample.
+  [[nodiscard]] std::optional<std::size_t> nearest_other(std::size_t i) const;
+
   /// Index of the sample nearest to q among those within `radius` of q (the search stops at
   /// that radius); none if there is no sample within it.
   [[nodiscard]] std::optional<std::size_t> nearest_within(const Vec2& q, double radius) const;

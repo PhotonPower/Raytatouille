@@ -385,7 +385,8 @@ Aperture circular_aperture(double radius, double inner_radius) {
             const double r = std::hypot(x, y);
             const double outer = std::abs(radius - r);
             return inner_radius <= 0.0 ? outer : std::min(outer, std::abs(r - inner_radius));
-          }};
+          },
+          Aperture::Shape::Circular, radius};
 }
 
 Aperture rectangular_aperture(double half_x, double half_y) {
@@ -400,7 +401,8 @@ Aperture rectangular_aperture(double half_x, double half_y) {
             const double dy = half_y - std::abs(y);
             if (std::min(dx, dy) >= 0.0) return std::min(dx, dy);
             return std::hypot(std::min(dx, 0.0), std::min(dy, 0.0));
-          }};
+          },
+          Aperture::Shape::Rectangular, std::min(half_x, half_y)};
 }
 
 Step aperture(const Field& f, const Aperture& stop, double tolerance, std::size_t oversample) {

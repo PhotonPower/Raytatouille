@@ -141,6 +141,10 @@ struct GeometricStepOptions {
 struct Aperture {
   std::function<bool(double, double)> inside;
   std::function<double(double, double)> edge_distance;  ///< mm, >= 0
+  /// Shape for the planner (selection.hpp): its size and, for a circle, the axis zone.
+  enum class Shape : std::uint8_t { Custom, Circular, Rectangular } shape = Shape::Custom;
+  /// Radius of a circle, smaller half width of a rectangle, in mm; 0 for a custom stop.
+  double size_mm = 0.0;
 };
 
 /// Circular stop of radius `radius` mm, optionally with a central obscuration of `inner_radius`

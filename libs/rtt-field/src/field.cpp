@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -83,11 +84,14 @@ std::vector<double> taylor_phase(const Usable& u,
 std::vector<CVec3> interpolate(const Usable& u,
                                const detail::CloudIndex& index,
                                std::span<const Vec2> query,
-                               Outside outside) {
+                               Outside outside,
+                               std::vector<std::uint8_t>* located = nullptr) {
   std::vector<CVec3> out(query.size());
+  if (located != nullptr) located->assign(query.size(), 0);
   std::size_t hint = 0;  // consecutive queries are close; the hint does not change results
   for (std::size_t i = 0; i < query.size(); ++i) {
     const std::optional<detail::Location> loc = index.locate(query[i], hint);
+    if (located != nullptr) (*located)[i] = loc ? 1 : 0;
     if (loc) {
       const auto& t = index.triangles()[loc->triangle];
       const auto& w = loc->weights;
@@ -277,8 +281,19 @@ GriddedField to_grid(const GridlessField& field,
     for (std::size_t c = 0; c < n; ++c) grid.emplace_back(x[c], x[r]);
   }
   const detail::CloudIndex index = index_with_triangles(u.points);
-  const std::vector<CVec3> residual = interpolate(u, index, grid, Outside::Zero);
-  const std::vector<double> psi = taylor_phase(u, index, grid);
+  std::vector<std::uint8_t> located;
+  const std::vector<CVec3> residual = interpolate(u, index, grid, Outside::Zero, &located);
+  // the phase only where U is not zero: outside the triangles the value is 0 whatever the phase
+  // (and the nearest-sample search is slow far outside the cloud)
+  std::vector<Vec2> inside;
+  for (std::size_t i = 0; i < grid.size(); ++i) {
+    if (located[i] != 0U) inside.push_back(grid[i]);
+  }
+  const std::vector<double> psi_inside = taylor_phase(u, index, inside);
+  std::vector<double> psi(grid.size(), 0.0);
+  for (std::size_t i = 0, j = 0; i < grid.size(); ++i) {
+    if (located[i] != 0U) psi[i] = psi_inside[j++];
+  }
   GriddedField out;
   out.step = step;
   out.n = n;

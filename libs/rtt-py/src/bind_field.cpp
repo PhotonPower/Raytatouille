@@ -7,6 +7,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/complex.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/variant.h>
@@ -18,12 +19,15 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "bindings.hpp"
 #include "rtt/field/fourier.hpp"
 #include "rtt/field/rays.hpp"
+#include "rtt/field/selection.hpp"
 #include "rtt/field/types.hpp"
 #include "rtt/math/types.hpp"
 #include "rtt/trace/sources.hpp"
@@ -323,6 +327,105 @@ void bind_field(nb::module_& m) {
       "system"_a, "path"_a, "exit_z"_a, "rings"_a, "n"_a, "pad"_a, "jones"_a.none(),
       "max_edge_mm"_a.none(), "min_quality"_a, "caustic_threshold"_a,
       "Vector PSF of field 0 by the Debye integral (#468).");
+
+  // planner (#471 part B; decision on #471: plan_propagation with FieldPlan, C++ for the rest)
+  nb::class_<field::Situation>(m, "Situation",
+                               "Figures of merit of one step (paper section 7.1; #471).")
+      .def_ro("fresnel_min", &field::Situation::fresnel_min,
+              "Smallest local Fresnel number |h| L_U^2 over the illuminated samples.")
+      .def_ro("fresnel_max", &field::Situation::fresnel_max,
+              "Largest local Fresnel number |h| L_U^2 over the illuminated samples.")
+      .def_ro("edge_ratio", &field::Situation::edge_ratio,
+              "Largest edge-wave ratio w / (sqrt(2 pi) d_e); 0 without a stop.")
+      .def_ro("target_fresnel", &field::Situation::target_fresnel,
+              "Local Fresnel number in the target plane |h_2| L_U^2 |J|; small near a caustic.")
+      .def_ro("fresnel_number", &field::Situation::fresnel_number,
+              "Fresnel number of the aperture N_F = F_max / (2 pi).")
+      .def_ro("fft_samples", &field::Situation::fft_samples,
+              "Samples per direction of a direct FFT.")
+      .def_ro("sft_samples", &field::Situation::sft_samples, "Samples per direction of the SFT.")
+      .def_ro("interface", &field::Situation::interface, "True for a surface.")
+      .def_ro("curvature_radius_mm", &field::Situation::curvature_radius_mm,
+              "Smallest curvature radius of surface and wavefront, mm (interface).")
+      .def_ro("wavelength_mm", &field::Situation::wavelength_mm,
+              "Wavelength in the medium, mm (interface).");
+
+  nb::class_<field::Plan>(m, "FieldPlan",
+                          "Plan of one step (ADR 0059, point 8; #471): method, reason, figures, "
+                          "error budget, parameters and warnings.")
+      .def_prop_ro(
+          "method", [](const field::Plan& p) { return std::string(field::method_name(p.method)); },
+          "Chosen building block: lpia, rigorous, geometric, sft, fft, mixed, debye or "
+          "rayleigh_sommerfeld.")
+      .def_ro("reason", &field::Plan::reason, "The deciding figures in words.")
+      .def_ro("situation", &field::Plan::situation, "The figures of merit.")
+      .def_ro("budget", &field::Plan::budget,
+              "Predicted relative errors per source (table tab:errors).")
+      .def("predicted_error", &field::Plan::predicted_error, "Sum of the budget terms.")
+      .def_ro("parameters", &field::Plan::parameters,
+              "Numerical parameters; the names carry the unit.")
+      .def_ro("warnings", &field::Plan::warnings, "field.axis_zone, field.no_chain.");
+
+  nb::class_<field::chain::Aperture>(m, "Aperture", "A stop in the plane of the field (#471).")
+      .def_prop_ro(
+          "shape",
+          [](const field::chain::Aperture& a) -> std::string {
+            switch (a.shape) {
+              case field::chain::Aperture::Shape::Circular:
+                return "circular";
+              case field::chain::Aperture::Shape::Rectangular:
+                return "rectangular";
+              case field::chain::Aperture::Shape::Custom:
+                break;
+            }
+            return "custom";
+          },
+          "circular, rectangular or custom.")
+      .def_ro("size_mm", &field::chain::Aperture::size_mm,
+              "Radius of a circle or smaller half width of a rectangle, mm.")
+      .def(
+          "inside",
+          [](const field::chain::Aperture& a, double x, double y) { return a.inside(x, y); }, "x"_a,
+          "y"_a, "True if (x, y) in mm transmits.")
+      .def(
+          "edge_distance",
+          [](const field::chain::Aperture& a, double x, double y) { return a.edge_distance(x, y); },
+          "x"_a, "y"_a, "Distance of (x, y) to the edge, mm.");
+
+  m.def("circular_aperture", &field::chain::circular_aperture, "radius"_a, "inner_radius"_a,
+        "Circular stop of `radius` mm with an optional central obscuration.");
+  m.def("rectangular_aperture", &field::chain::rectangular_aperture, "half_x"_a, "half_y"_a,
+        "Rectangular stop |x| <= half_x, |y| <= half_y in mm.");
+
+  m.def(
+      "plan_propagation",
+      [](const GridlessField& f, double distance, const std::optional<field::chain::Aperture>& stop,
+         double tolerance, std::optional<double> length_u, std::optional<std::size_t> focus_samples,
+         std::optional<double> focus_window, const std::optional<std::string>& method) {
+        field::PlanOptions o;
+        o.stop = stop;
+        o.tolerance = tolerance;
+        o.length_u = length_u;
+        o.focus_samples = focus_samples;
+        o.focus_window = focus_window;
+        if (method) {
+          bool found = false;
+          for (const field::Method mm :
+               {field::Method::Lpia, field::Method::Rigorous, field::Method::Geometric,
+                field::Method::Sft, field::Method::Fft, field::Method::Mixed, field::Method::Debye,
+                field::Method::RayleighSommerfeld}) {
+            if (field::method_name(mm) == *method) {
+              o.method = mm;
+              found = true;
+            }
+          }
+          if (!found) throw std::invalid_argument("plan_propagation: unknown method " + *method);
+        }
+        return released(std::nullopt, [&] { return field::plan_propagation(f, distance, o); });
+      },
+      "field"_a, "distance"_a, "stop"_a.none(), "tolerance"_a, "length_u"_a.none(),
+      "focus_samples"_a.none(), "focus_window"_a.none(), "method"_a.none(),
+      "Plan stop + propagation of a space cloud to the plane at `distance` mm (#471).");
 }
 
 }  // namespace rtt::py

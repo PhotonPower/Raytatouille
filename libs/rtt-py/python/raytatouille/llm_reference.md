@@ -336,6 +336,8 @@ inten = (abs(psf.field.values) ** 2).sum(axis=-1)  # (n pad, n pad) on psf.field
 print(round(psf.strehl, 3), psf.field.values.shape, inten.argmax() == inten.size // 2 + 32)
 rf = rt.field.trace_field(cs, z_plane=20.0, rays="hexapolar:6", jones=[0, 1, 0])
 print(len(rf.field), rf.field.amplitude.shape)   # one sample per ray: points, phase, amplitude
+plan = rt.field.plan_propagation(rf.field, 2.0, stop=rt.field.rectangular_aperture(1.0, 1.0))
+print(plan.method, plan.reason, round(plan.predicted_error(), 4), sorted(plan.parameters))
 ```
 
 `rt.field.debye_psf` integrates the field on an exit plane in image space (`exit_z`, global mm)
@@ -346,7 +348,12 @@ field on a plane from the rays of a field at infinity (GridlessField: `points`, 
 `gradient`, `hessian`, `amplitude` (N, 3) complex, `status`). Warnings: `field.maslov_mirrors`
 (a reflection on the path: the absolute phase may be off by a constant factor),
 `field.debye_small_fresnel`. `rt.field.load_reference` reads the reference cases of Fieldtracing
-(type `FieldReference`).
+(type `FieldReference`). `rt.field.plan_propagation(field, distance, stop=..., tolerance=0.02)`
+applies the selection rules (paper section 7) to a field on a plane, an optional stop
+(`rt.field.circular_aperture(r)`, `rt.field.rectangular_aperture(hx, hy)`) and a distance: the
+result `FieldPlan` has `method` (geometric, sft, fft, debye, rayleigh_sommerfeld, mixed),
+`reason`, `situation` (figures), `budget` with `predicted_error()` and the grid `parameters`;
+a circular stop on a grid warns `field.axis_zone`. The operators themselves are C++ for now.
 
 ### Configurations, layout, results, plots
 
@@ -511,12 +518,15 @@ Classes: `NonseqBalance`, `NonseqDetectorField`, `NonseqFaces`, `NonseqPathEndpo
 
 ### rt.field
 ```text
+circular_aperture(radius: float, inner_radius: float = 0.0) -> Aperture
 debye_psf(system: SystemLike, exit_z: float, path: int | str = 0, *, rings: int = 40, n: int = 128, pad: int = 4, jones: Sequence[complex] | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> DebyePsf
 field_operator(prt: npt.ArrayLike, *, weight: float = 1.0, direction_in: Sequence[float] = (0.0, 0.0, 1.0), direction_out: Sequence[float] = (0.0, 0.0, 1.0), n_in: float = 1.0, n_out: float = 1.0, area_ratio: float = 1.0, maslov: int = 0, normal_in: Sequence[float] = (0.0, 0.0, 1.0), normal_out: Sequence[float] = (0.0, 0.0, 1.0)) -> npt.NDArray[np.complex128]
 load_reference(file: str | os.PathLike[str]) -> FieldReference
+plan_propagation(field: GridlessField, distance: float, *, stop: Aperture | None = None, tolerance: float = 0.02, length_u: float | None = None, focus_samples: int | None = None, focus_window: float | None = None, method: str | None = None) -> FieldPlan
+rectangular_aperture(half_x: float, half_y: float) -> Aperture
 trace_field(system: SystemLike, z_plane: float, path: int | str = 0, field: int = 0, *, rays: str | PupilSampling = 'hexapolar:20', jones: Sequence[complex] | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> RayField
 ```
-Classes: `CloudJacobian`, `DebyePsf`, `FieldReference`, `GriddedField`, `GridlessField`, `RayField`.
+Classes: `Aperture`, `CloudJacobian`, `DebyePsf`, `FieldPlan`, `FieldReference`, `GriddedField`, `GridlessField`, `RayField`, `Situation`.
 
 ### rt.layout
 ```text

@@ -3,8 +3,8 @@
 rtt_py_reference (field_cases.cpp) runs the same calls and writes every result as named .npy
 arrays; the flatten_* functions below build the same arrays from the Python results. Systems:
 m6/planoconvex_f10 (Debye PSF and the field from rays with y polarization) and
-m6/paraboloid_f10 (a mirror path: the warning field.maslov_mirrors), and one field operator of a
-tilted ray.
+m6/paraboloid_f10 (a mirror path: the warning field.maslov_mirrors), one field operator of a
+tilted ray and the plan of a stop and a propagation (#471).
 """
 
 from __future__ import annotations
@@ -67,6 +67,21 @@ def flatten_psf(p: rt.field.DebyePsf) -> Arrays:
     }
 
 
+_METHODS = ("lpia", "rigorous", "geometric", "sft", "fft", "mixed", "debye", "rayleigh_sommerfeld")
+
+
+def flatten_plan(p: rt.field.FieldPlan) -> Arrays:
+    s = p.situation
+    return {
+        "situation": f8([s.fresnel_min, s.fresnel_max, s.edge_ratio, s.target_fresnel,
+                         s.fresnel_number, s.fft_samples, s.sft_samples, float(s.interface),
+                         s.curvature_radius_mm, s.wavelength_mm]),
+        "budget": f8([p.budget[k] for k in sorted(p.budget)] + [p.predicted_error()]),
+        "parameters": f8([p.parameters[k] for k in sorted(p.parameters)]),
+        "ints": u8([_METHODS.index(p.method), len(p.warnings)]),
+    }
+
+
 def tilted_operator() -> npt.NDArray[np.complex128]:
     """As in field_cases.cpp."""
     prt = np.array([[0.9 + 0.1j, 0.05, 0.02j], [-0.04, 0.95 - 0.03j, 0.01],
@@ -90,6 +105,9 @@ CASES: dict[str, Callable[[Systems], Arrays]] = {
     "paraboloid_trace_field": lambda s: flatten_ray_field(
         rt.field.trace_field(s["mirror"], -80.0, rays="hexapolar:4")),
     "field_operator": lambda s: {"values": c16(tilted_operator())},
+    "planoconvex_plan": lambda s: flatten_plan(rt.field.plan_propagation(
+        rt.field.trace_field(s["lens"], 10.0, rays="hexapolar:12").field, 5.0,
+        stop=rt.field.rectangular_aperture(3.0, 2.0))),
 }
 
 
@@ -128,3 +146,12 @@ def test_the_cases_have_content(compiled_systems: Systems) -> None:
     assert mirror["warnings"][0] == 1
     op = CASES["field_operator"](compiled_systems)["values"].reshape(3, 3)
     assert op[0, 0].real < 0.0  # exp(-i pi) of mu = 2
+
+
+def test_the_plan_case_has_content(compiled_systems: Systems) -> None:
+    """The plan of the bitwise case (#471): a grid method with the hard-edge term in its budget
+    and no warning (a rectangular stop has no axis zone)."""
+    plan = CASES["planoconvex_plan"](compiled_systems)
+    assert plan["ints"][0] in (_METHODS.index("sft"), _METHODS.index("fft"))
+    assert plan["ints"][1] == 0
+    assert plan["budget"][-1] > 0.0 and plan["parameters"].size > 3

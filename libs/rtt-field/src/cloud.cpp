@@ -182,6 +182,10 @@ std::optional<std::size_t> CloudIndex::nearest_within(const Vec2& q, double radi
   return search(q, radius, {});
 }
 
+std::optional<std::size_t> CloudIndex::nearest_other(std::size_t i) const {
+  return search(points_[i], std::numeric_limits<double>::infinity(), i);
+}
+
 double CloudIndex::spacing(std::size_t i) const {
   const std::optional<std::size_t> j =
       search(points_.at(i), std::numeric_limits<double>::infinity(), i);

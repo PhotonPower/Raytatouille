@@ -49,6 +49,7 @@
         "NonseqResult",
         "DebyePsf",
         "FieldReference",
+        "FieldPlan",
         "RaytraceReport",
         "SystemReport",
         "DimensionReport",
@@ -440,6 +441,44 @@
               "fresnel_number",
               "warnings"
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "FieldPlan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "method",
+              "reason",
+              "situation",
+              "budget",
+              "predicted_error",
+              "parameters",
+              "warnings"
+            ],
+            "properties": {
+              "method": {
+                "enum": [
+                  "lpia",
+                  "rigorous",
+                  "geometric",
+                  "sft",
+                  "fft",
+                  "mixed",
+                  "debye",
+                  "rayleigh_sommerfeld"
+                ]
+              }
+            }
           }
         }
       }

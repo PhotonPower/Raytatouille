@@ -17,7 +17,9 @@
 
 #include "npy_writer.hpp"
 #include "rtt/compile/compiled_system.hpp"
+#include "rtt/field/chain.hpp"
 #include "rtt/field/rays.hpp"
+#include "rtt/field/selection.hpp"
 #include "rtt/field/types.hpp"
 #include "rtt/io/json_io.hpp"
 #include "rtt/material/material.hpp"
@@ -117,6 +119,23 @@ void write_psf(const Writer& w, const field::DebyePsf& p) {
   w.u8("ints", {p.field.n, p.warnings.size()});
 }
 
+void write_plan(const Writer& w, const field::Plan& p) {
+  const field::Situation& s = p.situation;
+  w.f8("situation", {s.fresnel_min, s.fresnel_max, s.edge_ratio, s.target_fresnel, s.fresnel_number,
+                     s.fft_samples, s.sft_samples, s.interface ? 1.0 : 0.0, s.curvature_radius_mm,
+                     s.wavelength_mm});
+  std::vector<double> budget;
+  budget.reserve(p.budget.size() + 1);
+  for (const auto& [name, value] : p.budget) budget.push_back(value);
+  budget.push_back(p.predicted_error());
+  w.f8("budget", budget);
+  std::vector<double> parameters;
+  parameters.reserve(p.parameters.size());
+  for (const auto& [name, value] : p.parameters) parameters.push_back(value);
+  w.f8("parameters", parameters);
+  w.u8("ints", {static_cast<std::uint64_t>(p.method), p.warnings.size()});
+}
+
 }  // namespace
 
 void run_field_cases(const fs::path& reference_dir, const fs::path& out, int threads) {
@@ -153,6 +172,12 @@ void run_field_cases(const fs::path& reference_dir, const fs::path& out, int thr
       for (Eigen::Index c = 0; c < 3; ++c) v.push_back(op(r, c));
     }
     w("field_operator").c16("values", v);
+    // the plan of a stop and a propagation (#471)
+    const field::RayField ray_field =
+        field::trace_field(lens, PathId{0}, trace::HexapolarPupil{12}, 10.0);
+    field::PlanOptions plan;
+    plan.stop = field::chain::rectangular_aperture(3.0, 2.0);
+    write_plan(w("planoconvex_plan"), field::plan_propagation(ray_field.field, 5.0, plan));
   });
 }
 
