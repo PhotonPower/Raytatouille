@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 FORMAT = "raytatouille-result"
-SCHEMA_VERSION = "0.1.26"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
+SCHEMA_VERSION = "0.1.27"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
 # 0.1.3: status Evanescent, status arrays one entry longer (#127); 0.1.4: PathTransmission,
 # PathOplDifference, GhostRanking (#133); 0.1.5: RayBatch wave_x/y/z, mode_index (#134);
 # 0.1.6: RaytraceReport, SystemReport, DimensionReport (#177);
@@ -79,6 +79,7 @@ SCHEMA_VERSION = "0.1.26"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84)
 # 0.1.24: FirstOrder folds, image_space (UnfoldedFrame) (#357)
 # 0.1.25: OperandValue constraint (#196)
 # 0.1.26: NonseqResult (#450)
+# 0.1.27: DebyePsf, FieldReference (#469)
 _VERSION = re.compile(r"0\.1\.[0-9]+")
 
 # Attributes per bound class (raytatouille._core), in output order. "name=method()" calls a
@@ -146,6 +147,10 @@ _FIELDS: dict[str, tuple[str, ...]] = {
     # diffraction (ADR 0033; #205, #206, Python #209 P1b)
     "PsfPeak": ("value", "k1", "k2", "x", "y"),
     "PsfWavelengths": ("wavelength", "weight", "energy", "length", "outside_field"),
+    "DebyePsf": ("field", "strehl", "z_image", "exit_z", "sin_max", "fresnel_number",
+                 "warnings"),
+    "GriddedField": ("step", "n", "values", "curvature", "lattice", "wavelength_um",
+                     "refractive_index", "domain"),
     "Psf": ("field", "grid", "length", "centre", "e_x", "e_y", "lattice", "intensity", "strehl",
             "peak", "edge_energy_deficit", "polychromatic_scale_error", "wavelengths", "losses",
             "warnings"),
@@ -298,7 +303,7 @@ TYPES: tuple[str, ...] = (
     "LongitudinalColour", "LateralColour",
     "DistortionSweep", "DistortionPoint", "FieldCurvatureSweep", "FieldCurvaturePoint",
     "PathTransmission", "PathOplDifference", "Interferogram", "GhostRanking", "IrradianceMap",
-    "NonseqResult",
+    "NonseqResult", "DebyePsf", "FieldReference",
     "RaytraceReport", "SystemReport", "DimensionReport",
     "OptimResult", "MeritEvaluation", "ToleranceItems", "ToleranceSensitivity",
     "MonteCarloResult",
@@ -427,9 +432,10 @@ def _required(type_name: str) -> list[str]:
     fields = _FIELDS.get(type_name)
     if fields is not None:
         return [spec.partition("=")[0] for spec in fields]
-    from . import layout, materials, polar  # here: they import this module
+    from . import field, layout, materials, polar  # here: they import this module
 
-    cls: Any = {"Diattenuation": polar.Diattenuation, "Diattenuations": polar.Diattenuations,
+    cls: Any = {"FieldReference": field.FieldReference,
+                "Diattenuation": polar.Diattenuation, "Diattenuations": polar.Diattenuations,
                 "Retardance": polar.Retardance, "Retardances": polar.Retardances,
                 "GlassMap": materials.GlassMap, "GlassInfo": materials.GlassInfo,
                 "SurfaceLayout": layout.SurfaceLayout}[type_name]

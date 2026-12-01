@@ -166,6 +166,8 @@ void bind_analysis(nanobind::module_& m);
 void bind_pupil(nanobind::module_& m);
 void bind_jones(nanobind::module_& m);
 void bind_psf(nanobind::module_& m);
+/// Field tracing (rtt-field, ADR 0059; #469).
+void bind_field(nanobind::module_& m);
 void bind_irradiance(nanobind::module_& m);
 void bind_nonseq(nanobind::module_& m);
 /// Path evaluation (#122) and ghost ranking (#124); after bind_analysis (RayLosses).

@@ -34,6 +34,7 @@ nanobind_add_module(_core NB_STATIC NB_SUPPRESS_WARNINGS
   src/bind_paraxial.cpp
   src/bind_trace.cpp
   src/bind_analysis.cpp src/bind_pupil.cpp src/bind_psf.cpp
+  src/bind_field.cpp
   src/bind_jones.cpp
   src/bind_paths.cpp
   src/bind_irradiance.cpp
@@ -48,7 +49,7 @@ nanobind_add_module(_core NB_STATIC NB_SUPPRESS_WARNINGS
   src/bind_design.cpp)
 target_link_libraries(_core PRIVATE
   rtt::io rtt::io_results rtt::diagnostics rtt::model rtt::material rtt::coating rtt::compile rtt::paraxial
-  rtt::trace rtt::nonseq rtt::analysis rtt::optim rtt::tolerance
+  rtt::trace rtt::nonseq rtt::analysis rtt::field rtt::optim rtt::tolerance
   rtt::polar TBB::tbb)
 # LIBRARY: clang-tidy checks the bindings like the libraries (#336); the preset ci-linux-clang
 # builds the Python package for this.
@@ -66,6 +67,7 @@ set(RTT_PY_SOURCES
   python/raytatouille/diagnostics.py
   python/raytatouille/edit.py
   python/raytatouille/errors.py
+  python/raytatouille/field.py
   python/raytatouille/layout.py
   python/raytatouille/llm_reference.md
   python/raytatouille/materials.py
@@ -224,12 +226,12 @@ if(RTT_BUILD_TESTS)
     tests/ideal_lens_cases.cpp tests/jones_cases.cpp tests/m6_cases.cpp tests/pupil_cases.cpp
     tests/psf_cases.cpp tests/q_cases.cpp tests/tolerance_cases.cpp tests/m7_cases.cpp
     tests/anamorphic_cases.cpp tests/rotational_cases.cpp
-    tests/forbes_cases.cpp tests/result_json_cases.cpp tests/m8_cases.cpp
+    tests/forbes_cases.cpp tests/result_json_cases.cpp tests/m8_cases.cpp tests/field_cases.cpp
     src/polar_batch.cpp)
   target_include_directories(rtt_py_reference PRIVATE src)
   target_link_libraries(rtt_py_reference PRIVATE
     rtt::io rtt::material rtt::coating rtt::compile rtt::paraxial rtt::trace rtt::analysis
-    rtt::optim rtt::polar rtt::tolerance rtt::nonseq rtt::io_results TBB::tbb)
+    rtt::optim rtt::polar rtt::tolerance rtt::nonseq rtt::field rtt::io_results TBB::tbb)
   rtt_target_defaults(rtt_py_reference)
 
   add_test(NAME rtt_py_pytest

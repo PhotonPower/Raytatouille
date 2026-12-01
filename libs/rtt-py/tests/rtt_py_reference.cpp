@@ -31,6 +31,7 @@
 #include "configuration_cases.hpp"
 #include "crystal_cases.hpp"
 #include "diffraction_cases.hpp"
+#include "field_cases.hpp"
 #include "forbes_cases.hpp"
 #include "ideal_lens_cases.hpp"
 #include "jones_cases.hpp"
@@ -357,6 +358,7 @@ int main(int argc, char** argv) {
     rtt::py::reference::run_rotational_cases(args[0], args[2], threads);
     rtt::py::reference::run_forbes_cases(args[0], args[2], threads);
     rtt::py::reference::run_m8_cases(args[0], args[2], threads);
+    rtt::py::reference::run_field_cases(args[0], args[2], threads);
     return 0;
   } catch (const std::exception& e) {
     std::cerr << "rtt_py_reference: " << e.what() << '\n';

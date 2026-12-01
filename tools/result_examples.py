@@ -74,7 +74,26 @@ def irradiance_map() -> Any:
     return rt.analysis.irradiance_map(cs, rays, nx=9, ny=7, extent=(-0.18, 0.18, 5.86, 6.30))
 
 
+def debye_psf() -> Any:
+    """Vector Debye PSF of m6/planoconvex_f10 from an exit plane at z = 10 mm, 6 rings, 8 samples
+    across the k-disc without padding: a small example of the type (#469)."""
+    import raytatouille as rt
+
+    cs = rt.compile(rt.load(REFERENCE / "m6" / "planoconvex_f10.rtt.json"))
+    return rt.field.debye_psf(cs, 10.0, rings=6, n=8, pad=1)
+
+
+def field_reference() -> Any:
+    """The reference case fresnel_convention_a of Fieldtracing (tests/reference/field), written
+    at the current version (#469)."""
+    import raytatouille as rt
+
+    return rt.field.load_reference(REFERENCE / "field" / "fresnel_convention_a.result.json")
+
+
 GENERATORS: dict[str, Callable[[], Any]] = {
+    "DebyePsf": debye_psf,
+    "FieldReference": field_reference,
     "IrradianceMap": irradiance_map,
     "ToleranceItems": tolerance_items,
     "ToleranceSensitivity": tolerance_sensitivity,
