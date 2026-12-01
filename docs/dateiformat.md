@@ -395,9 +395,9 @@ Gemeinsame Schlüssel:
 | `param_value` | Wert einer Zeile der Parametertabelle | `parameter` (Pflicht) |
 
 Generatoren `rms_spot` (zwei Residuen je Strahl, Bezug `reference`) und `rms_wavefront` (eines je
-Strahl, in Wellen) tasten die Pupille mit Gauß-Quadratur ab: `rings` (3) Ringe in ρ², `arms` (6) Arme
-je Ring. `fields` und `wavelengths` wählen Felder bzw. Wellenlängen per Index; fehlen sie, gelten alle
-mit ihren Gewichten. Eine leere Liste ist ein Fehler.
+Strahl, in Wellen) tasten die Pupille mit Gauß-Quadratur ab: `rings` (3, höchstens 500) Ringe in ρ²,
+`arms` (6) Arme je Ring. `fields` und `wavelengths` wählen Felder bzw. Wellenlängen per Index;
+fehlen sie, gelten alle mit ihren Gewichten. Eine leere Liste ist ein Fehler.
 
 `occurrence` (0-basiert) wählt bei `ray_x`/`ray_y` das Ereignis, wenn der Pfad die Fläche mehrmals
 trifft (Doppeldurchgang, Geisterbild); ein automatischer Pfad trifft jede Fläche einmal.

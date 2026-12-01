@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "expression.hpp"
+#include "rtt/math/quadrature.hpp"
 #include "rtt/model/parameters.hpp"
 #include "rtt/model/tolerance_classes.hpp"
 #include "tolerance_targets.hpp"
@@ -1339,6 +1340,15 @@ class Validator {
     if (n < 1) report("merit.sampling_invalid", loc, "must be at least 1");
   }
 
+  // Gauss-Legendre rings: 1 .. kGaussLegendreMaxNodes (#479).
+  void check_gauss_rings(int n, const std::string& loc) {
+    check_sampling(n, loc);
+    if (n > math::kGaussLegendreMaxNodes) {
+      report("merit.sampling_invalid", loc,
+             "must be at most " + std::to_string(math::kGaussLegendreMaxNodes) + " Gauss rings");
+    }
+  }
+
   void check_operand(const FirstOrderOperand& op, const std::string& loc) {
     check_common(op.common, loc);
     check_path(op.path, loc);
@@ -1432,7 +1442,7 @@ class Validator {
                     [&](std::uint16_t k, const std::string& at) { check_field(k, at); });
     check_selection(g.wavelengths, loc + "/wavelengths",
                     [&](std::uint16_t k, const std::string& at) { check_wavelength(k, at); });
-    check_sampling(g.rings, loc + "/rings");
+    check_gauss_rings(g.rings, loc + "/rings");
     check_sampling(g.arms, loc + "/arms");
     check_weight(g.weight, loc);
   }

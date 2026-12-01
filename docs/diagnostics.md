@@ -136,7 +136,7 @@ Pointer-Platzhalter: `…/el` steht für ein Element, z. B. `/root/children/1`; 
 | `merit.index_out_of_range` | Fehler | Feld- oder Wellenlängenindex der Merit-Funktion außerhalb des Systems | validate | `…/field`, `…/wavelength`, `…/fields/k`, `…/wavelengths/k` |
 | `merit.operand_unsupported` | Fehler | Operand oder Generator, den die Optimierung beim Start nicht auswerten kann: `magnification` bei Objekt im Unendlichen, ein Operand außer `param_value` oder ein Generator auf einem Pfad, den `first_order` ablehnt (Kristall, Ordnung ≠ 0, nicht rotationssymmetrisch; ADR 0030, Punkt 3), ein Generator, dessen gewählte Feld- oder Wellenlängengewichte sich zu 0 summieren (ADR 0030, Nachtrag #168) | optim | `/optimization/operands/i`, `/optimization/generators/i` |
 | `merit.polychromatic_wavelength` | Fehler | polychromatischer `spot_rms` mit `wavelength` (in einer Datei ein Lesefehler) | validate | `…/wavelength` |
-| `merit.sampling_invalid` | Fehler | `rings`, `arms` oder `grid` < 1 | validate | `…/rings`, `…/arms`, `…/grid` |
+| `merit.sampling_invalid` | Fehler | `rings`, `arms` oder `grid` < 1, oder mehr als 500 Gauß-Ringe (`rings` eines Generators) | validate | `…/rings`, `…/arms`, `…/grid` |
 | `merit.selection_empty` | Fehler | leere Liste `fields` oder `wavelengths` eines Generators (in einer Datei ein Lesefehler) | validate | `…/fields`, `…/wavelengths` |
 | `merit.surface_ambiguous` | Fehler | `ray_x`/`ray_y` an einer Fläche, die der Pfad mehrmals trifft, ohne `occurrence` | validate | `…/surface` |
 | `merit.surface_inactive` | Warnung | `ray_x`/`ray_y` an einer Fläche eines inaktiven Knotens; der Operand entfällt aus der Merit-Funktion (Residuum 0, Wert NaN) und behält seinen Platz (ADR 0049) | validate | `…/surface` |

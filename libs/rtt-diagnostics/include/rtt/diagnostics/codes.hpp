@@ -219,7 +219,7 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
     {"merit.polychromatic_wavelength", Severity::Error, "validate",
      "polychromatic spot operand with a wavelength"},
     {"merit.sampling_invalid", Severity::Error, "validate",
-     "rings, arms or grid of the merit function < 1"},
+     "rings, arms or grid of the merit function < 1, or > 500 Gauss rings"},
     {"merit.selection_empty", Severity::Error, "validate",
      "empty field or wavelength list of a generator"},
     {"merit.surface_ambiguous", Severity::Error, "validate",

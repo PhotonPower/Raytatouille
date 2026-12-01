@@ -130,7 +130,7 @@ struct SpotGenerator {
   /// Indices into System::wavelengths; none: all wavelengths (with their weights). Not empty.
   std::optional<std::vector<std::uint16_t>> wavelengths;
   SpotReference reference = SpotReference::Centroid;
-  int rings = 3;        ///< Gauss-Legendre rings in rho^2, >= 1
+  int rings = 3;        ///< Gauss-Legendre rings in rho^2, 1 .. 500 (kGaussLegendreMaxNodes)
   int arms = 6;         ///< arms per ring, evenly spaced, >= 1
   double weight = 1.0;  ///< >= 0 and finite
   bool operator==(const SpotGenerator&) const = default;
