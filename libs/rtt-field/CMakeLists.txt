@@ -7,9 +7,12 @@ add_library(rtt_field
   src/fft.cpp
   src/focus.cpp
   src/fourier.cpp
+  src/geometric.cpp
   src/mesh.cpp
+  src/pft.cpp
   src/propagation.cpp
   src/rays.cpp
+  src/sft.cpp
   src/types.cpp)
 add_library(rtt::field ALIAS rtt_field)
 target_include_directories(rtt_field PUBLIC
@@ -32,9 +35,12 @@ if(RTT_BUILD_TESTS)
       tests/test_focus.cpp
       tests/test_field_reference.cpp
       tests/test_fourier.cpp
+      tests/test_geometric.cpp
       tests/test_mesh.cpp
+      tests/test_pft.cpp
       tests/test_propagation.cpp
       tests/test_rays.cpp
+      tests/test_sft.cpp
       tests/test_types.cpp
     LIBS rtt::field rtt::json rtt::io rtt::analysis rtt::material)
 endif()
