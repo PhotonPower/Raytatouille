@@ -91,8 +91,19 @@ def field_reference() -> Any:
     return rt.field.load_reference(REFERENCE / "field" / "fresnel_convention_a.result.json")
 
 
+def field_plan() -> Any:
+    """The plan of a stop of 4 mm radius and a propagation by 5 mm for the field of
+    m6/planoconvex_f10 on z = 10 mm from 12 hexapolar rings: an SFT with the axis zone (#471)."""
+    import raytatouille as rt
+
+    cs = rt.compile(rt.load(REFERENCE / "m6" / "planoconvex_f10.rtt.json"))
+    field = rt.field.trace_field(cs, 10.0, rays="hexapolar:12").field
+    return rt.field.plan_propagation(field, 5.0, stop=rt.field.circular_aperture(4.0))
+
+
 GENERATORS: dict[str, Callable[[], Any]] = {
     "DebyePsf": debye_psf,
+    "FieldPlan": field_plan,
     "FieldReference": field_reference,
     "IrradianceMap": irradiance_map,
     "ToleranceItems": tolerance_items,

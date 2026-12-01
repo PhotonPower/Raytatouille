@@ -42,6 +42,7 @@ void bind_result_methods(nb::module_& m) {
                            "IrradianceMap",
                            "NonseqResult",
                            "DebyePsf",
+                           "FieldPlan",
                            "RaytraceReport",
                            "SystemReport",
                            "DimensionReport",

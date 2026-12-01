@@ -8,6 +8,7 @@ reference values, the result format round trip and the warnings.
 from __future__ import annotations
 
 import json
+import math
 import warnings
 from pathlib import Path
 
@@ -33,7 +34,7 @@ def test_every_reference_file_loads_and_round_trips(file: Path) -> None:
     assert raw["schema_version"] == "0.1.13"  # Fieldtracing's writer; read as any 0.1.x
     back = rt.results.load_json(ref.to_json())
     assert back.type == "FieldReference"
-    assert back.schema_version == rt.results.SCHEMA_VERSION == "0.1.27"
+    assert back.schema_version == rt.results.SCHEMA_VERSION == "0.1.28"
     assert rt.results.load_json(rt.results.encode_json("FieldReference", back.data)).data.keys() \
         == ref.to_dict().keys()
     for key in ("expected", "inputs"):
@@ -149,3 +150,50 @@ def test_load_reference_rejects_unknown_keys(tmp_path: Path) -> None:
     bad.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="extra"):
         rt.field.load_reference(bad)
+
+
+def test_plan_propagation_result_and_round_trip() -> None:
+    field = rt.field.trace_field(lens(), 10.0, rays="hexapolar:12").field
+    with pytest.warns(rt.errors.RaytatouilleWarning, match=r"field\.axis_zone"):
+        plan = rt.field.plan_propagation(field, 5.0, stop=rt.field.circular_aperture(4.0))
+    assert isinstance(plan, rt.field.FieldPlan)
+    assert plan.method == "sft" and "SFT" in plan.reason
+    assert set(plan.budget) == {"hard_edge_grid", "interpolation", "phase_taylor"}
+    assert plan.budget["hard_edge_grid"] == 0.4 / plan.parameters["q"]
+    assert plan.predicted_error() == pytest.approx(sum(plan.budget.values()), rel=1e-15)
+    assert plan.parameters["samples"] % 2 == 0 and plan.parameters["axis_zone_mm"] > 0.0
+    assert [d.code for d in plan.warnings] == ["field.axis_zone"]
+    s = plan.situation
+    assert s.fresnel_min <= s.fresnel_max and s.sft_samples < s.fft_samples
+    data = plan.to_dict()
+    assert list(data) == ["method", "reason", "situation", "budget", "predicted_error",
+                          "parameters", "warnings"]
+    back = rt.results.load_json(plan.to_json())
+    assert back.type == "FieldPlan" and back.schema_version == "0.1.28"
+    assert back.data["budget"] == plan.budget
+    assert back.data["situation"]["curvature_radius_mm"] == math.inf
+
+
+def test_plan_propagation_options_and_errors() -> None:
+    field = rt.field.trace_field(lens(), 10.0, rays="hexapolar:12").field
+    geometric = rt.field.plan_propagation(field, 5.0)  # no stop: away from edges
+    assert geometric.method == "geometric" and geometric.warnings == []
+    assert set(geometric.budget) == {"stationary_phase", "edge_wave"}
+    # a rectangular stop has no axis zone: no warning
+    forced = rt.field.plan_propagation(field, 5.0, stop=rt.field.rectangular_aperture(3.0, 2.0),
+                                       method="fft")
+    assert forced.method == "fft" and forced.reason.startswith("forced")
+    rect = rt.field.rectangular_aperture(3.0, 2.0)
+    assert rect.shape == "rectangular" and rect.size_mm == 2.0
+    assert rect.inside(2.9, -1.9) and not rect.inside(0.0, 2.1)
+    assert rect.edge_distance(0.0, 0.0) == 2.0
+    with pytest.raises(ValueError, match="unknown method"):
+        rt.field.plan_propagation(field, 5.0, method="magic")
+    with pytest.raises(ValueError):
+        rt.field.plan_propagation(field, 0.0)
+    with pytest.raises(ValueError):
+        rt.field.plan_propagation(field, 5.0, stop=rt.field.circular_aperture(0.001, 0.0005))
+    with pytest.raises(ValueError):
+        rt.field.plan_propagation(field, 5.0, focus_samples=4)
+    with pytest.raises(ValueError):
+        rt.field.circular_aperture(1.0, 2.0)

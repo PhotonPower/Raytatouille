@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 FORMAT = "raytatouille-result"
-SCHEMA_VERSION = "0.1.27"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
+SCHEMA_VERSION = "0.1.28"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
 # 0.1.3: status Evanescent, status arrays one entry longer (#127); 0.1.4: PathTransmission,
 # PathOplDifference, GhostRanking (#133); 0.1.5: RayBatch wave_x/y/z, mode_index (#134);
 # 0.1.6: RaytraceReport, SystemReport, DimensionReport (#177);
@@ -80,6 +80,7 @@ SCHEMA_VERSION = "0.1.27"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84)
 # 0.1.25: OperandValue constraint (#196)
 # 0.1.26: NonseqResult (#450)
 # 0.1.27: DebyePsf, FieldReference (#469)
+# 0.1.28: FieldPlan (#471)
 _VERSION = re.compile(r"0\.1\.[0-9]+")
 
 # Attributes per bound class (raytatouille._core), in output order. "name=method()" calls a
@@ -149,6 +150,11 @@ _FIELDS: dict[str, tuple[str, ...]] = {
     "PsfWavelengths": ("wavelength", "weight", "energy", "length", "outside_field"),
     "DebyePsf": ("field", "strehl", "z_image", "exit_z", "sin_max", "fresnel_number",
                  "warnings"),
+    "FieldPlan": ("method", "reason", "situation", "budget", "predicted_error=predicted_error()",
+                  "parameters", "warnings"),
+    "Situation": ("fresnel_min", "fresnel_max", "edge_ratio", "target_fresnel", "fresnel_number",
+                  "fft_samples", "sft_samples", "interface", "curvature_radius_mm",
+                  "wavelength_mm"),
     "GriddedField": ("step", "n", "values", "curvature", "lattice", "wavelength_um",
                      "refractive_index", "domain"),
     "Psf": ("field", "grid", "length", "centre", "e_x", "e_y", "lattice", "intensity", "strehl",
@@ -303,7 +309,7 @@ TYPES: tuple[str, ...] = (
     "LongitudinalColour", "LateralColour",
     "DistortionSweep", "DistortionPoint", "FieldCurvatureSweep", "FieldCurvaturePoint",
     "PathTransmission", "PathOplDifference", "Interferogram", "GhostRanking", "IrradianceMap",
-    "NonseqResult", "DebyePsf", "FieldReference",
+    "NonseqResult", "DebyePsf", "FieldReference", "FieldPlan",
     "RaytraceReport", "SystemReport", "DimensionReport",
     "OptimResult", "MeritEvaluation", "ToleranceItems", "ToleranceSensitivity",
     "MonteCarloResult",

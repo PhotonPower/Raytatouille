@@ -13,10 +13,12 @@ add_library(rtt_field
   src/lpia.cpp
   src/mesh.cpp
   src/pft.cpp
+  src/plan.cpp
   src/propagation.cpp
   src/rays.cpp
   src/selection.cpp
   src/sft.cpp
+  src/simplex.cpp
   src/types.cpp)
 add_library(rtt::field ALIAS rtt_field)
 target_include_directories(rtt_field PUBLIC
@@ -45,9 +47,13 @@ if(RTT_BUILD_TESTS)
       tests/test_lpia.cpp
       tests/test_mesh.cpp
       tests/test_pft.cpp
+      tests/test_plan.cpp
       tests/test_propagation.cpp
       tests/test_rays.cpp
+      tests/test_selection.cpp
       tests/test_sft.cpp
       tests/test_types.cpp
     LIBS rtt::field rtt::json rtt::io rtt::analysis rtt::material)
+  # the internal simplex (src/simplex.hpp) is tested directly against textbook answers (#471)
+  target_include_directories(rtt_field_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endif()

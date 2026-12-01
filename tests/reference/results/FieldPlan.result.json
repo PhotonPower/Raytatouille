@@ -1,0 +1,49 @@
+{
+ "format": "raytatouille-result",
+ "schema_version": "0.1.28",
+ "type": "FieldPlan",
+ "data": {
+  "method": "sft",
+  "reason": "strongly curved near edges or F_min = 1.78e+03 < 1/eps (edge ratio 0.0988); SFT 1.46e+03 vs FFT 9.46e+03 samples per direction",
+  "situation": {
+   "fresnel_min": 1775.5207815543386,
+   "fresnel_max": 1780.2581292461932,
+   "edge_ratio": 0.09875572978263565,
+   "target_fresnel": 1683.390274757737,
+   "fresnel_number": 283.33688124906195,
+   "fft_samples": 9462.0,
+   "sft_samples": 1460.0,
+   "interface": false,
+   "curvature_radius_mm": {
+    "float": "Infinity"
+   },
+   "wavelength_mm": 0.0
+  },
+  "budget": {
+   "hard_edge_grid": 0.02,
+   "interpolation": 6.273406374477098e-06,
+   "phase_taylor": 0.0004921375075355172
+  },
+  "predicted_error": 0.020498410913909994,
+  "parameters": {
+   "axis_zone_mm": 0.39160891571569956,
+   "curvature_max_per_mm2": -111.03870727050165,
+   "curvature_min_per_mm2": -111.04078005188362,
+   "length_u_mm": 4.0,
+   "memory_gb": 0.1023168,
+   "q": 20.0,
+   "residual_gradient_per_mm": 0.08791400444079045,
+   "samples": 1460.0,
+   "step_mm": 0.006710328018826345,
+   "tolerance": 0.02
+  },
+  "warnings": [
+   {
+    "severity": "WARNING",
+    "code": "field.axis_zone",
+    "location": "",
+    "message": "circular stop: the edge wave has a caustic on the axis (Poisson spot); within 0.392 mm of the axis the grid edge error exceeds the budget"
+   }
+  ]
+ }
+}
