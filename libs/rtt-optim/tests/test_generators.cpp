@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -166,6 +167,23 @@ TEST_CASE("generators G1: sizes", "[optim][generators]") {
   CHECK_THROWS_AS(rtt::optim::generator_residuals(spot, cs, wrong, st), std::invalid_argument);
   spot.rings = 0;
   CHECK_THROWS_AS(rtt::optim::generator_size(spot, cs), std::invalid_argument);
+}
+
+TEST_CASE("generators: at most 500 Gauss rings", "[optim][generators]") {
+  // #479: the limit of gauss_legendre (rtt::math::kGaussLegendreMaxNodes) is checked up front.
+  const CompiledSystem cs = compiled(paraboloid(-100.0));
+  SpotGenerator spot = spot_generator();
+  WavefrontGenerator wave = wavefront_generator();
+  spot.rings = 500;
+  wave.rings = 500;
+  CHECK(rtt::optim::generator_size(spot, cs) == 2 * 500 * 6);
+  CHECK(rtt::optim::generator_size(wave, cs) == 500 * 6);
+  spot.rings = 501;
+  wave.rings = 501;
+  CHECK_THROWS_WITH(rtt::optim::generator_size(spot, cs),
+                    Catch::Matchers::ContainsSubstring("500"));
+  CHECK_THROWS_WITH(rtt::optim::generator_size(wave, cs),
+                    Catch::Matchers::ContainsSubstring("500"));
 }
 
 TEST_CASE("generators G2: a paraboloid at its focus gives residuals 0", "[optim][generators]") {

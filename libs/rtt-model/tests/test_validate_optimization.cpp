@@ -196,6 +196,21 @@ TEST_CASE("merit function: selections and wavelength of a polychromatic spot",
                   "/optimization/operands/2/wavelength"));
 }
 
+TEST_CASE("merit function: Gauss rings of a generator at most 500", "[validate][optimization]") {
+  // #479: gauss_legendre accepts at most rtt::math::kGaussLegendreMaxNodes = 500 nodes.
+  System s = with_merit();
+  generator<SpotGenerator>(s, 0).rings = 500;
+  generator<WavefrontGenerator>(s, 1).rings = 500;
+  operand<SpotRmsOperand>(s, 2).rings = 501;  // hexapolar, not Gauss: no upper limit
+  REQUIRE(validate(s).empty());
+  s = with_merit();
+  generator<SpotGenerator>(s, 0).rings = 501;
+  REQUIRE(only_at(validate(s), "merit.sampling_invalid", "/optimization/generators/0/rings"));
+  s = with_merit();
+  generator<WavefrontGenerator>(s, 1).rings = 501;
+  REQUIRE(only_at(validate(s), "merit.sampling_invalid", "/optimization/generators/1/rings"));
+}
+
 TEST_CASE("merit function: weights, sampling and finite numbers", "[validate][optimization]") {
   for (const double w : {-1.0, kNaN, kInf}) {
     INFO("weight " << w);

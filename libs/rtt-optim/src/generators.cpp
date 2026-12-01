@@ -15,6 +15,7 @@
 #include "generators_detail.hpp"
 #include "rtt/analysis/nominal_reference.hpp"
 #include "rtt/analysis/opd.hpp"
+#include "rtt/math/quadrature.hpp"
 #include "rtt/math/types.hpp"
 #include "rtt/trace/ray_batch.hpp"
 #include "rtt/trace/sequential.hpp"
@@ -48,6 +49,10 @@ Spec spec_of(const model::Generator& g) {
 trace::GaussPupil gauss_of(const Spec& spec) {
   if (spec.rings < 1 || spec.arms < 1) {
     throw std::invalid_argument("optimize: a generator needs rings >= 1 and arms >= 1");
+  }
+  if (spec.rings > math::kGaussLegendreMaxNodes) {
+    throw std::invalid_argument("optimize: a generator has at most " +
+                                std::to_string(math::kGaussLegendreMaxNodes) + " rings");
   }
   return {spec.rings, spec.arms};
 }
