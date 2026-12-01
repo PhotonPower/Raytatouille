@@ -9,7 +9,8 @@
 // - rectangle with a separable quadratic phase: the product of two slit integrals
 //   \int_{-a}^{a} exp(i (c x^2/2 - q x)) dx, each by Gauss-Legendre quadrature;
 // - disc with an isotropic phase and U = 1: Hankel integral \int_0^R 2 pi r J0(k r)
-//   exp(i c r^2/2) dr by Gauss-Legendre quadrature;
+//   exp(i c r^2/2) dr by Gauss-Legendre quadrature (for the 1e-12 case J0 by Bessel's integral,
+//   DLMF Eq. (10.9.1), trapezoidal rule);
 // - disc and triangle with a rotated anisotropic H and a Gaussian amplitude: direct 2D Gauss
 //   quadrature (polar coordinates resp. the Duffy map), as in Fieldtracing.
 // Scaling psi -> s psi, k -> s k keeps the rays and multiplies the wavenumber by s.
@@ -128,14 +129,26 @@ struct Disc {
   C exact;
 };
 
-Disc disc_isotropic(double s, double k_rel, double angle = 0.3) {
+/// J0(x) by Bessel's integral, NIST DLMF Eq. (10.9.1), J0(x) = (1/pi) \int_0^pi cos(x cos theta)
+/// dtheta, with the trapezoidal rule over the full period (exponentially convergent; aliasing
+/// J_N(x) negligible for N > 1.5 |x| + 64). Independent of the platform's libm Bessel function,
+/// whose accuracy at x ~ 1e3 differs between libstdc++, libc++ and MSVC (#472, CI).
+double j0_trapezoid(double x) {
+  const int n = static_cast<int>(1.5 * std::abs(x)) + 64;
+  double sum = 0.0;
+  for (int j = 0; j < n; ++j) sum += std::cos(x * std::cos(2.0 * kPi * j / n));
+  return sum / n;
+}
+
+Disc disc_isotropic(double s, double k_rel, double angle = 0.3, bool exact_j0 = false) {
   const double c = 3000.0 * s;
   const double kr = k_rel * c * kR;
   const Vec2 k = kr * Vec2(std::cos(angle), std::sin(angle));
   const int panels = 100 + static_cast<int>((kr * kR + c * kR * kR) / 5.0);
   const C exact = integrate(
       [&](double r) {
-        return 2.0 * kPi * r * rtt::math::bessel_j0(kr * r) * std::polar(1.0, 0.5 * c * r * r);
+        const double j0 = exact_j0 ? j0_trapezoid(kr * r) : rtt::math::bessel_j0(kr * r);
+        return 2.0 * kPi * r * j0 * std::polar(1.0, 0.5 * c * r * r);
       },
       0.0, kR, panels, 40);
   return {c, k, exact};
@@ -347,7 +360,8 @@ TEST_CASE("edge 2D: PFT plus boundary integral is exact for an isotropic phase o
   // term plus the boundary integral is exact (lit, near-boundary and shadow frequencies).
   for (const double k_rel : {0.5, 0.9, 1.2}) {
     INFO("k_rel " << k_rel);
-    const Disc d = disc_isotropic(1.0, k_rel);
+    // J0 by Bessel's integral: the libm J0 of libstdc++ alone is off by 4e-12 here
+    const Disc d = disc_isotropic(1.0, k_rel, 0.3, true);
     const Mat2 h = d.c * Mat2::Identity();
     const ApertureIntegrand f = quadratic(h, ones);
     const EdgeTerms terms = rtt::field::circle_asymptotics(kR, f, h, d.k);
