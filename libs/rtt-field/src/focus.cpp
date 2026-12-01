@@ -17,6 +17,7 @@
 #include "rtt/diagnostics/codes.hpp"
 #include "rtt/field/fourier.hpp"
 #include "rtt/field/mesh.hpp"
+#include "rtt/field/selection.hpp"
 #include "rtt/math/bessel.hpp"
 #include "rtt/math/quadrature.hpp"
 
@@ -370,13 +371,13 @@ DebyeField debye(const GridlessField& field,
   out.fresnel_number = f * f * tan_sq * k / (2.0 * kPi * f);
   // relative error of the Debye integral about 1.5 / N_F (Fieldtracing, table tab:errors;
   // measured in test_debye_cloud.cpp against Rayleigh-Sommerfeld)
-  if (1.5 / out.fresnel_number > 0.1) {
+  if (debye_error(out.fresnel_number) > 0.1) {
     constexpr diagnostics::DiagnosticCode kCode = "field.debye_small_fresnel";
     out.warnings.push_back(
         {kCode.severity(), "",
          "Debye integral at the Fresnel number N_F = " + std::to_string(out.fresnel_number) +
-             ": relative error about 1.5 / N_F = " + std::to_string(1.5 / out.fresnel_number) +
-             " (above 0.1)",
+             ": relative error about 1.5 / N_F = " +
+             std::to_string(debye_error(out.fresnel_number)) + " (above 0.1)",
          std::string(kCode.str())});
   }
   return out;

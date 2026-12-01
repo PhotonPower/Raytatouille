@@ -2,6 +2,7 @@
 # One file per line, sorted: parallel PRs then add lines at different places and do not
 # conflict in these lists.
 add_library(rtt_field
+  src/chain.cpp
   src/cloud.cpp
   src/delaunay.cpp
   src/fft.cpp
@@ -14,6 +15,7 @@ add_library(rtt_field
   src/pft.cpp
   src/propagation.cpp
   src/rays.cpp
+  src/selection.cpp
   src/sft.cpp
   src/types.cpp)
 add_library(rtt::field ALIAS rtt_field)
@@ -30,6 +32,7 @@ if(RTT_BUILD_TESTS)
   rtt_add_test(rtt_field_tests
     SOURCES
       tests/field_reference.cpp
+      tests/test_chain.cpp
       tests/test_cloud.cpp
       tests/test_debye_cloud.cpp
       tests/test_debye_psf.cpp
