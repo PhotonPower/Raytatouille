@@ -114,6 +114,129 @@ CMat3 field_operator(const FieldOperatorInput& ray) {
   return (scale * maslov_phase(ray.maslov)) * p_t;
 }
 
+namespace {
+
+/// Initialises the field of `n` samples with NaN columns, status Ok.
+void init_field(GridlessField& f, std::size_t n, double wavelength_um, double n_out) {
+  f.wavelength_um = wavelength_um;
+  f.refractive_index = n_out;
+  f.domain = Domain::Space;
+  f.points.assign(n, Vec2::Constant(kNaN));
+  f.phase.assign(n, kNaN);
+  f.gradient.assign(n, Vec2::Constant(kNaN));
+  f.hessian.assign(n, Mat2::Constant(kNaN));
+  f.amplitude.assign(n, CVec3::Constant(Complex{kNaN, kNaN}));
+  f.status.assign(n, SampleStatus::Ok);
+}
+
+/// Rays among `candidates` that arrive (alive, weight > 0, not parallel to the plane): appended
+/// to out.meshed with their extension t to z_plane; the others get the status of their loss.
+std::vector<double> arrived_rays(const trace::RayBatch& end,
+                                 std::span<const std::size_t> candidates,
+                                 double z_plane,
+                                 RayField& out) {
+  GridlessField& f = out.field;
+  std::vector<double> extension;  // t in mm, per meshed ray
+  for (const std::size_t i : candidates) {
+    const RayStatus s = end.status()[i];
+    if (s != RayStatus::Alive) {
+      f.status[i] = lost_status(s);
+      continue;
+    }
+    if (!(end.weight()[i] > 0.0)) {
+      f.status[i] = SampleStatus::OutsideStop;
+      continue;
+    }
+    const double kz = end.dir_z()[i];
+    const double t = (z_plane - end.pos_z()[i]) / kz;
+    if (!std::isfinite(t)) {
+      f.status[i] = SampleStatus::RayLost;
+      continue;
+    }
+    out.meshed.push_back(i);
+    extension.push_back(t);
+  }
+  return extension;
+}
+
+/// The field of the meshed rays on z = z_plane (Fieldtracing `rtt_bridge.field_from_rays`): mesh
+/// of the start points in the plane with unit normal `normal` (coordinates in `plane_basis`),
+/// landing points, phase phase_in(i) + k_0 (OPL + n_out t), gradient, amplitude
+/// scale(i) (M input(i)) with the field operator M, and the Hessian from the fits.
+template <class PhaseIn, class Scale, class Input>
+void assemble(const trace::RayBatch& start,
+              const trace::RayBatch& end,
+              const Vec3& normal,
+              double n_in,
+              double n_out,
+              const std::vector<double>& extension,
+              const MeshOptions& mesh,
+              PhaseIn phase_in,
+              Scale scale,
+              Input input,
+              RayField& out) {
+  GridlessField& f = out.field;
+  const std::size_t m = out.meshed.size();
+  const std::array<Vec3, 2> basis = plane_basis(normal);
+  std::vector<Vec2> start_2d(m);
+  std::vector<Vec2> landing(m);
+  for (std::size_t j = 0; j < m; ++j) {
+    const std::size_t i = out.meshed[j];
+    const Vec3 p = position(start, i);
+    start_2d[j] = Vec2(p.dot(basis[0]), p.dot(basis[1]));
+    const Vec3 q = position(end, i) + extension[j] * direction(end, i);
+    landing[j] = Vec2(q.x(), q.y());
+  }
+  out.jacobian = mesh_jacobian(start_2d, landing, mesh);
+  const CloudJacobian& cloud = out.jacobian;
+
+  const double k0 = 2.0 * std::numbers::pi / (f.wavelength_um * 1e-3);
+  std::vector<double> gradient(2 * m);
+  for (std::size_t j = 0; j < m; ++j) {
+    const std::size_t i = out.meshed[j];
+    gradient[2 * j] = k0 * n_out * end.dir_x()[i];
+    gradient[2 * j + 1] = k0 * n_out * end.dir_y()[i];
+  }
+  const Derivatives d_grad = fit_derivatives(start_2d, gradient, 2, cloud.triangles);
+
+  for (std::size_t j = 0; j < m; ++j) {
+    const std::size_t i = out.meshed[j];
+    const Vec3 k_out = direction(end, i);
+    f.points[i] = landing[j];
+    f.phase[i] = phase_in(i) + k0 * (end.opl()[i] + n_out * extension[j]);
+    f.gradient[i] = Vec2(gradient[2 * j], gradient[2 * j + 1]);
+    if (cloud.valid[j] == 0U) {
+      f.status[i] = SampleStatus::MeshUndetermined;
+      continue;
+    }
+    if (cloud.caustic[j] != 0U) f.status[i] = SampleStatus::Caustic;
+    FieldOperatorInput ray;
+    ray.prt = end.prt_matrix(i);
+    ray.weight = end.weight()[i];
+    ray.direction_in = direction(start, i);
+    ray.direction_out = k_out;
+    ray.n_in = n_in;
+    ray.n_out = n_out;
+    ray.area_ratio = cloud.determinant[j];
+    ray.maslov = cloud.maslov[j];
+    ray.normal_in = normal;
+    f.amplitude[i] = scale(i) * (field_operator(ray) * input(i));
+    const double det = cloud.determinant[j];
+    if (d_grad.valid[j] != 0U && det != 0.0) {
+      Mat2 dg;  // d grad psi / d rho_1, rows: component, columns: derivative
+      for (std::size_t c = 0; c < 2; ++c) {
+        for (std::size_t r = 0; r < 2; ++r) {
+          dg(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(r)) =
+              d_grad.gradient[(j * 2 + c) * 2 + r];
+        }
+      }
+      f.hessian[i] = dg * inverse2(cloud.matrix[j], det);
+    }
+  }
+}
+
+}  // namespace
+
 RayField field_from_rays(const trace::RayBatch& start,
                          const trace::RayBatch& end,
                          const RayFieldOptions& options) {
@@ -131,39 +254,10 @@ RayField field_from_rays(const trace::RayBatch& start,
   }
 
   RayField out;
-  GridlessField& f = out.field;
-  f.wavelength_um = options.wavelength_um;
-  f.refractive_index = options.n_out;
-  f.domain = Domain::Space;
-  f.points.assign(n, Vec2::Constant(kNaN));
-  f.phase.assign(n, kNaN);
-  f.gradient.assign(n, Vec2::Constant(kNaN));
-  f.hessian.assign(n, Mat2::Constant(kNaN));
-  f.amplitude.assign(n, CVec3::Constant(Complex{kNaN, kNaN}));
-  f.status.assign(n, SampleStatus::Ok);
-
-  // Rays that arrive: alive, weight > 0 and not parallel to the plane.
-  std::vector<double> extension;  // t in mm, per meshed ray
-  for (std::size_t i = 0; i < n; ++i) {
-    const RayStatus s = end.status()[i];
-    if (s != RayStatus::Alive) {
-      f.status[i] = lost_status(s);
-      continue;
-    }
-    if (!(end.weight()[i] > 0.0)) {
-      f.status[i] = SampleStatus::OutsideStop;
-      continue;
-    }
-    const double kz = end.dir_z()[i];
-    const double t = (options.z_plane - end.pos_z()[i]) / kz;
-    if (!std::isfinite(t)) {
-      f.status[i] = SampleStatus::RayLost;
-      continue;
-    }
-    out.meshed.push_back(i);
-    extension.push_back(t);
-  }
-  const std::size_t m = out.meshed.size();
+  init_field(out.field, n, options.wavelength_um, options.n_out);
+  std::vector<std::size_t> all(n);
+  for (std::size_t i = 0; i < n; ++i) all[i] = i;
+  const std::vector<double> extension = arrived_rays(end, all, options.z_plane, out);
 
   // Plane input wave: the common start direction is the normal of the wavefront plane.
   Vec3 normal = Vec3::Zero();
@@ -182,61 +276,96 @@ RayField field_from_rays(const trace::RayBatch& start,
   }
   pol /= pol_norm;
 
-  // Start points in the wavefront plane, landing points on z = z_plane.
-  const std::array<Vec3, 2> basis = plane_basis(normal);
-  std::vector<Vec2> start_2d(m);
-  std::vector<Vec2> landing(m);
-  for (std::size_t j = 0; j < m; ++j) {
-    const std::size_t i = out.meshed[j];
-    const Vec3 p = position(start, i);
-    start_2d[j] = Vec2(p.dot(basis[0]), p.dot(basis[1]));
-    const Vec3 q = position(end, i) + extension[j] * direction(end, i);
-    landing[j] = Vec2(q.x(), q.y());
-  }
-  out.jacobian = mesh_jacobian(start_2d, landing, options.mesh);
-  const CloudJacobian& cloud = out.jacobian;
+  // Start points in the wavefront plane (OPL zero there), landing points on z = z_plane.
+  assemble(
+      start, end, normal, options.n_in, options.n_out, extension, options.mesh,
+      [](std::size_t) { return 0.0; }, [&](std::size_t) { return options.amplitude_in; },
+      [&](std::size_t) -> const CVec3& { return pol; }, out);
+  return out;
+}
 
-  const double k0 = 2.0 * std::numbers::pi / (options.wavelength_um * 1e-3);
-  std::vector<double> gradient(2 * m);
-  for (std::size_t j = 0; j < m; ++j) {
-    const std::size_t i = out.meshed[j];
-    gradient[2 * j] = k0 * options.n_out * end.dir_x()[i];
-    gradient[2 * j + 1] = k0 * options.n_out * end.dir_y()[i];
+RayField trace_field_from(const GridlessField& field,
+                          double z_in,
+                          const compile::CompiledSystem& system,
+                          compile::PathId path,
+                          double z_out,
+                          const PathFieldOptions& options) {
+  validate(field);
+  if (field.domain != Domain::Space) {
+    throw std::invalid_argument("trace_field_from: the field must be in the space domain");
   }
-  const Derivatives d_grad = fit_derivatives(start_2d, gradient, 2, cloud.triangles);
+  if (!std::isfinite(z_in) || !std::isfinite(z_out)) {
+    throw std::invalid_argument("trace_field_from: z_in and z_out must be finite");
+  }
+  const auto& events = system.path(path).events;  // throws std::out_of_range for a wrong path
+  if (events.empty()) throw std::invalid_argument("trace_field_from: the path has no events");
+  // the system wavelength of the field
+  const std::vector<double>& wls = system.wavelengths_um();
+  std::uint16_t wl = 0;
+  bool found = false;
+  for (std::size_t w = 0; w < wls.size(); ++w) {
+    if (std::abs(wls[w] - field.wavelength_um) <= 1e-12 * field.wavelength_um) {
+      wl = static_cast<std::uint16_t>(w);
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    throw std::invalid_argument(
+        "trace_field_from: the wavelength of the field is not one of the "
+        "system");
+  }
+  // every path starts in the medium of object space (rtt-compile): the field must lie there
+  const double n_start = system.media()[events.front().medium_before].index[wl].real();
+  const double n_end = system.media()[events.back().medium_after].index[wl].real();
+  if (std::abs(n_start - field.refractive_index) > 1e-12 * n_start) {
+    throw std::invalid_argument(
+        "trace_field_from: the refractive index of the field differs from the medium in which the "
+        "path starts (" +
+        std::to_string(n_start) + ")");
+  }
 
-  for (std::size_t j = 0; j < m; ++j) {
-    const std::size_t i = out.meshed[j];
-    const Vec3 k_out = direction(end, i);
-    f.points[i] = landing[j];
-    f.phase[i] = k0 * (end.opl()[i] + options.n_out * extension[j]);
-    f.gradient[i] = Vec2(gradient[2 * j], gradient[2 * j + 1]);
-    if (cloud.valid[j] == 0U) {
-      f.status[i] = SampleStatus::MeshUndetermined;
+  const std::size_t n = field.size();
+  RayField out;
+  init_field(out.field, n, field.wavelength_um, n_end);
+  // rays from the usable samples: start (x, y, z_in), direction (grad psi / (k_0 n), k_z > 0)
+  const double k = 2.0 * std::numbers::pi * field.refractive_index / (field.wavelength_um * 1e-3);
+  trace::RayBatch rays(n);
+  std::vector<std::size_t> launched;
+  for (std::size_t i = 0; i < n; ++i) {
+    rays.status()[i] = RayStatus::Missed;  // not traced unless launched below
+    if (!detail::can_launch(field, i)) {
+      out.field.status[i] =
+          field.status[i] == SampleStatus::Ok ? SampleStatus::RayLost : field.status[i];
       continue;
     }
-    if (cloud.caustic[j] != 0U) f.status[i] = SampleStatus::Caustic;
-    FieldOperatorInput ray;
-    ray.prt = end.prt_matrix(i);
-    ray.weight = end.weight()[i];
-    ray.direction_in = direction(start, i);
-    ray.direction_out = k_out;
-    ray.n_in = options.n_in;
-    ray.n_out = options.n_out;
-    ray.area_ratio = cloud.determinant[j];
-    ray.maslov = cloud.maslov[j];
-    ray.normal_in = normal;
-    f.amplitude[i] = options.amplitude_in * (field_operator(ray) * pol);
-    const double det = cloud.determinant[j];
-    if (d_grad.valid[j] != 0U && det != 0.0) {
-      Mat2 dg;  // d grad psi / d rho_1, rows: component, columns: derivative
-      for (std::size_t c = 0; c < 2; ++c) {
-        for (std::size_t r = 0; r < 2; ++r) {
-          dg(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(r)) =
-              d_grad.gradient[(j * 2 + c) * 2 + r];
-        }
-      }
-      f.hessian[i] = dg * inverse2(cloud.matrix[j], det);
+    const Vec2 kt = field.gradient[i] / k;
+    const double s2 = kt.squaredNorm();
+    if (!(s2 < 1.0)) {
+      out.field.status[i] = SampleStatus::Evanescent;
+      continue;
+    }
+    rays.pos_x()[i] = field.points[i].x();
+    rays.pos_y()[i] = field.points[i].y();
+    rays.pos_z()[i] = z_in;
+    rays.dir_x()[i] = kt.x();
+    rays.dir_y()[i] = kt.y();
+    rays.dir_z()[i] = std::sqrt(1.0 - s2);
+    rays.wl()[i] = wl;
+    rays.status()[i] = RayStatus::Alive;
+    launched.push_back(i);
+  }
+  const trace::RayBatch start = rays;
+  static_cast<void>(trace::SequentialTracer{}.trace(system, path, rays));
+  const std::vector<double> extension = arrived_rays(rays, launched, z_out, out);
+  assemble(
+      start, rays, Vec3::UnitZ(), field.refractive_index, n_end, extension, options.mesh,
+      [&](std::size_t i) { return field.phase[i]; }, [](std::size_t) { return 1.0; },
+      [&](std::size_t i) -> const CVec3& { return field.amplitude[i]; }, out);
+  // the amplitude of a caustic sample stays unreliable behind the path
+  for (const std::size_t i : out.meshed) {
+    if (field.status[i] == SampleStatus::Caustic && out.field.status[i] == SampleStatus::Ok) {
+      out.field.status[i] = SampleStatus::Caustic;
     }
   }
   return out;
