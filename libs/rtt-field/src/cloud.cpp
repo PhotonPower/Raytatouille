@@ -14,6 +14,14 @@
 
 namespace rtt::field::detail {
 
+bool can_launch(const GridlessField& field, std::size_t i) {
+  const SampleStatus st = field.status[i];
+  if (st != SampleStatus::Ok && st != SampleStatus::Caustic) return false;
+  const CVec3& u = field.amplitude[i];
+  return field.points[i].allFinite() && std::isfinite(field.phase[i]) &&
+         field.gradient[i].allFinite() && u.real().allFinite() && u.imag().allFinite();
+}
+
 bool usable_sample(const GridlessField& field, std::size_t i) {
   const SampleStatus st = field.status[i];
   if (st != SampleStatus::Ok && st != SampleStatus::Caustic) return false;

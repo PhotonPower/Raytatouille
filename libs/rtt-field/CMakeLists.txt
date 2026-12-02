@@ -21,6 +21,7 @@ add_library(rtt_field
   src/selection.cpp
   src/sft.cpp
   src/simplex.cpp
+  src/system.cpp
   src/types.cpp)
 add_library(rtt::field ALIAS rtt_field)
 target_include_directories(rtt_field PUBLIC
@@ -55,6 +56,7 @@ if(RTT_BUILD_TESTS)
       tests/test_rays.cpp
       tests/test_selection.cpp
       tests/test_sft.cpp
+      tests/test_system.cpp
       tests/test_types.cpp
     LIBS rtt::field rtt::json rtt::io rtt::analysis rtt::material)
   # the internal simplex (src/simplex.hpp) is tested directly against textbook answers (#471),

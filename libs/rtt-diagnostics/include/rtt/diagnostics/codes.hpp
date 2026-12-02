@@ -184,6 +184,8 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
      "the chosen method has no operator chain yet; the plan cannot be run"},
     {"field.sft_sampling", Severity::Warning, "field",
      "SFT sampling condition violated: edge not resolved or transfer chirp aliased"},
+    {"field.wave_before_surface", Severity::Error, "field",
+     "surfaces behind a stop whose edge wave is not negligible: the rays cannot continue"},
     {"fields.coordinate_invalid", Severity::Error, "validate", "field coordinate not finite"},
     {"fields.empty", Severity::Error, "validate", "no field point"},
     {"fields.image_height_tilted_object", Severity::Error, "validate",

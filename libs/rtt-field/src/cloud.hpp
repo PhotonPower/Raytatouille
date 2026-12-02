@@ -23,6 +23,11 @@ namespace rtt::field::detail {
 /// live rays; `field_from_rays` keeps lost rays as NaN rows).
 [[nodiscard]] bool usable_sample(const GridlessField& field, std::size_t i);
 
+/// True if sample i of `field` can start a ray (`trace_field_from`, `trace_system_field`):
+/// status Ok or Caustic and point, phase, gradient and amplitude finite; the Hessian is not
+/// needed.
+[[nodiscard]] bool can_launch(const GridlessField& field, std::size_t i);
+
 /// Point location in a triangle: its index and the barycentric weights of its three corners.
 struct Location {
   std::size_t triangle = 0;

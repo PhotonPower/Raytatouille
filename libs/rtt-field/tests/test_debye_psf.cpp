@@ -222,9 +222,10 @@ TEST_CASE("every field code has a case in rtt-field", "[field][diagnostics]") {
       "field.debye_small_fresnel",
       "field.edge_wave",  // test_chain.cpp
       "field.maslov_mirrors",
-      "field.mesh_undetermined",  // test_chain.cpp
-      "field.no_chain",           // test_plan.cpp
-      "field.sft_sampling",       // test_sft.cpp
+      "field.mesh_undetermined",    // test_chain.cpp
+      "field.no_chain",             // test_plan.cpp
+      "field.sft_sampling",         // test_sft.cpp
+      "field.wave_before_surface",  // test_system.cpp
   };
   for (const rtt::diagnostics::CodeInfo& info : rtt::diagnostics::kCodes) {
     if (info.producer != "field") continue;

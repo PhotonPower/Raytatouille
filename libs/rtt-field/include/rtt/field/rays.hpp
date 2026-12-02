@@ -148,6 +148,49 @@ struct RayField {
                                        const trace::RayBatch& end,
                                        const RayFieldOptions& options);
 
+/// Options of `trace_field_from`.
+struct PathFieldOptions {
+  MeshOptions mesh;  ///< mesh of the start points in the input plane
+};
+
+/// Field on the plane z = z_out from a field on the plane z = z_in traced as rays along `path`
+/// (#473, paper eq. system_chain; decision on #473: the rest of the system is a second path of
+/// the model, traced by trace::SequentialTracer). Every usable sample (status Ok or Caustic,
+/// finite columns) becomes a ray at (x, y, z_in) with the direction (grad psi / k, k_z > 0), k =
+/// k_0 n the wave number of the field; it is traced at the system wavelength of the field and
+/// extended to z_out like `field_from_rays`. The output sample has the phase psi_in + k_0 (OPL +
+/// n_out t), the gradient from the final direction and the amplitude M U_in with the field
+/// operator M of `field_operator` (normal_in = +z, J and mu from `mesh_jacobian` of the start
+/// points on z = z_in, so the input field carries the Maslov phases before it). Statuses of the
+/// output: as `field_from_rays`; a sample that cannot start a ray keeps its status (RayLost for an
+/// Ok sample with a non-finite point, phase, gradient or amplitude; the Hessian is not needed), a
+/// sample with |grad psi| >= k gets Evanescent, and a Caustic sample stays Caustic. As in
+/// `field_from_rays` the rays are extended to z_out also backwards (a virtual field if z_out lies
+/// before the last surface). U_in should be transverse to its ray; a longitudinal part is removed
+/// by P_T at the end.
+///
+/// Every path of rtt-compile starts in the medium of object space: the field must lie in that
+/// medium (its refractive index must equal the real part of the one before the first event of
+/// the path, relative 1e-12).
+/// @param field cloud in the space domain on the plane z = z_in (mm, rad, 1/mm, 1/mm²)
+/// @param z_in global z of the input plane in mm
+/// @param system compiled system
+/// @param path path with the events from z_in on
+/// @param z_out global z of the output plane in mm
+/// @param options mesh options
+/// @return field with the refractive index after the last event of the path
+/// @throws std::invalid_argument if the field is not valid or not in the space domain, z_in or
+///         z_out is not finite, the path has no events, the wavelength of the field is not a
+///         system wavelength, its refractive index differs from the medium in which the path
+///         starts, or as `mesh_jacobian` (e.g. fewer than 3 rays arrived); std::out_of_range for a
+///         path that does not belong to the system
+[[nodiscard]] RayField trace_field_from(const GridlessField& field,
+                                        double z_in,
+                                        const compile::CompiledSystem& system,
+                                        compile::PathId path,
+                                        double z_out,
+                                        const PathFieldOptions& options = {});
+
 /// Options of `trace_field`.
 struct TraceFieldOptions {
   std::uint16_t field = 0;     ///< index into CompiledSystem::fields().points
