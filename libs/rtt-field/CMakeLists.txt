@@ -5,6 +5,8 @@ add_library(rtt_field
   src/chain.cpp
   src/cloud.cpp
   src/delaunay.cpp
+  src/edge.cpp
+  src/erfc_diagonal.cpp
   src/fft.cpp
   src/field.cpp
   src/focus.cpp
@@ -38,6 +40,7 @@ if(RTT_BUILD_TESTS)
       tests/test_cloud.cpp
       tests/test_debye_cloud.cpp
       tests/test_debye_psf.cpp
+      tests/test_edge.cpp
       tests/test_fft.cpp
       tests/test_field.cpp
       tests/test_focus.cpp
@@ -54,6 +57,7 @@ if(RTT_BUILD_TESTS)
       tests/test_sft.cpp
       tests/test_types.cpp
     LIBS rtt::field rtt::json rtt::io rtt::analysis rtt::material)
-  # the internal simplex (src/simplex.hpp) is tested directly against textbook answers (#471)
+  # the internal simplex (src/simplex.hpp) is tested directly against textbook answers (#471),
+  # erfc on the diagonal (src/erfc_diagonal.hpp) against the Fresnel integrals (#472)
   target_include_directories(rtt_field_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endif()
