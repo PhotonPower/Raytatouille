@@ -93,6 +93,15 @@ def merit_at_start() -> rt.optim.MeritEvaluation:
     return merit.evaluate(merit.start())
 
 
+def two_lenses_stop() -> rt.CompiledSystem:
+    """m11/two_lenses_stop (#473). Its paths back and free start behind the stop element, which
+    compile reports as stop.not_on_path (expected: they are traced from a field, not aimed)."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", r"warning \[stop\.not_on_path\]",
+                                rt.errors.RaytatouilleWarning)
+        return rt.compile(rt.load(REFERENCE_DIR / "m11" / "two_lenses_stop.rtt.json"))
+
+
 PRODUCERS: dict[str, Callable[[rt.CompiledSystem, rt.MaterialLibrary], Any]] = {
     "SpotDiagram": lambda cs, lib: rt.analysis.spot(cs, field=1, rays="hexapolar:3"),
     "RayFan": lambda cs, lib: rt.analysis.ray_fan(cs, field=2, points=7),
@@ -164,6 +173,10 @@ PRODUCERS: dict[str, Callable[[rt.CompiledSystem, rt.MaterialLibrary], Any]] = {
         rt.field.trace_field(rt.compile(rt.load(REFERENCE_DIR / "m6" / "planoconvex_f10.rtt.json")),
                              10.0, rays="hexapolar:6").field, 5.0,
         stop=rt.field.rectangular_aperture(3.0, 2.0)),
+    # hybrid field tracing (#473): two lenses with an intermediate stop, the rays continue
+    "SystemField": lambda cs, lib: rt.field.trace_system_field(
+        two_lenses_stop(), "front", 30.0, rt.field.circular_aperture(6.5), "back", 70.0,
+        rays="grid:7"),
     "Diattenuation": lambda cs, lib: rt.polar.diattenuation(
         np.diag([1.0, 0.5, 1.0]).astype(complex), [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]),
     "Diattenuations": lambda cs, lib: rt.polar.diattenuation(traced(cs)[0]),
@@ -212,10 +225,10 @@ def test_round_trip_is_bit_identical(name: str, singlet: rt.CompiledSystem,
     envelope = json.loads(text, parse_constant=no_constants)  # standard JSON only
     assert list(envelope) == ["format", "schema_version", "type", "data"]
     assert envelope["format"] == "raytatouille-result"
-    assert envelope["schema_version"] == rt.results.SCHEMA_VERSION == "0.1.28"
+    assert envelope["schema_version"] == rt.results.SCHEMA_VERSION == "0.1.29"
     assert envelope["type"] == name
     loaded = rt.results.load_json(text)
-    assert (loaded.type, loaded.schema_version) == (name, "0.1.28")
+    assert (loaded.type, loaded.schema_version) == (name, "0.1.29")
     same(loaded.data, data)
 
 
@@ -433,7 +446,7 @@ def test_trace_stats_carry_the_evanescent_status(singlet: rt.CompiledSystem) -> 
     rays.status[1] = int(rt.trace.RayStatus.EVANESCENT)
     stats = rt.trace.trace(singlet, rays, path="main")
     loaded = rt.results.load_json(stats.to_json())
-    assert loaded.schema_version == rt.results.SCHEMA_VERSION == "0.1.28"
+    assert loaded.schema_version == rt.results.SCHEMA_VERSION == "0.1.29"
     counts = list(loaded.data["rays"])
     assert len(counts) == 8
     assert counts[int(rt.trace.RayStatus.EVANESCENT)] == 1
@@ -532,7 +545,7 @@ def test_two_digit_version_is_a_number(singlet: rt.CompiledSystem) -> None:
     0.1.9 as a number, older as a string. A RayBatch file without q (added in 0.1.9) must fail at
     0.1.10 as at 0.1.9, and only an older file (0.1.8, also 0.1.1) reads with the rule."""
     g = rt.analysis.interferogram(singlet, 0, 0, field=1, rays="fan_y:3")
-    assert rt.results.load_json(g.to_json()).schema_version == "0.1.28"
+    assert rt.results.load_json(g.to_json()).schema_version == "0.1.29"
     rays, _ = traced_with_q(singlet)
     envelope = json.loads(rays.to_json())
     del envelope["data"]["q"]

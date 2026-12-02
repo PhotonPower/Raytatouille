@@ -23,8 +23,10 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <limits>
 #include <numbers>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -65,50 +67,24 @@ constexpr double kZOut = 70.0;    // target plane behind the second lens, mm
 constexpr double kZClose = 40.0;  // target plane 10 mm behind the stop, before the second lens
 constexpr double kZFar = 110.0;   // target plane behind the focus of both lenses
 
-/// Two plano-convex lenses (f ~ 100 mm, n = 1.5168) with an air gap and a stop plane between
-/// them; EPD 5 mm, one wavelength (0.5876 um unless given). Paths: main (auto, through everything),
+/// The reference system m11/two_lenses_stop (decision on #473): two plano-convex lenses (f ~ 100
+/// mm, n = 1.5168) with an air gap and a stop plane between them; EPD 5 mm, one wavelength (0.5876
+/// um unless given). Paths: main (auto, through everything),
 /// front (first lens and the stop plane; make_rays aims at the stop), back (second lens and image),
 /// free (only the detector plane MID behind the stop), plain (the stop alone: the beam is
 /// collimated there) and plain_main (stop, second lens, image). STO is a stop surface of
-/// `stop_radius` mm at z = 30 mm; the image plane lies behind the focus of both lenses (z ~ 88 mm).
-std::string two_lenses(double stop_radius, double wavelength_um = 0.5876) {
-  return R"({
-  "schema_version": "0.15.0",
-  "name": "two singlets with an intermediate stop",
-  "units": {"length": "mm", "wavelength": "um"},
-  "wavelengths": [{"um": )" +
-         std::to_string(wavelength_um) + R"(, "reference": true}],
-  "aperture": {"type": "epd", "value": 5.0},
-  "fields": {"points": [{}]},
-  "root": {"type": "assembly", "name": "system", "children": [
-    {"type": "lens", "name": "L1", "pose": {"position": [0.0, 0.0, 5.0]},
-     "material": "CONST:1.5168", "surfaces": [
-       {"id": "L1.S1", "shape": {"base": {"type": "conic", "radius": 51.68}},
-        "aperture": {"type": "circular", "radius": 12.7}},
-       {"id": "L1.S2", "pose": {"position": [0.0, 0.0, 4.0]},
-        "aperture": {"type": "circular", "radius": 12.7}}]},
-    {"type": "stop", "name": "stop", "pose": {"position": [0.0, 0.0, 30.0]},
-     "surfaces": [{"id": "STO", "aperture": {"type": "circular", "radius": )" +
-         std::to_string(stop_radius) + R"(}}]},
-    {"type": "detector", "name": "mid", "pose": {"position": [0.0, 0.0, 40.0]},
-     "surfaces": [{"id": "MID"}]},
-    {"type": "lens", "name": "L2", "pose": {"position": [0.0, 0.0, 50.0]},
-     "material": "CONST:1.5168", "surfaces": [
-       {"id": "L2.S1", "shape": {"base": {"type": "conic", "radius": 51.68}},
-        "aperture": {"type": "circular", "radius": 12.7}},
-       {"id": "L2.S2", "pose": {"position": [0.0, 0.0, 4.0]},
-        "aperture": {"type": "circular", "radius": 12.7}}]},
-    {"type": "detector", "name": "image", "pose": {"position": [0.0, 0.0, 120.0]},
-     "surfaces": [{"id": "IMG"}]}]},
-  "paths": [
-    {"name": "main", "events": "auto"},
-    {"name": "front", "events": [{"surface": "L1.S1"}, {"surface": "L1.S2"}, {"surface": "STO"}]},
-    {"name": "back", "events": [{"surface": "L2.S1"}, {"surface": "L2.S2"}, {"surface": "IMG"}]},
-    {"name": "free", "events": [{"surface": "MID"}]},
-    {"name": "plain", "events": [{"surface": "STO"}]},
-    {"name": "plain_main", "events": [{"surface": "STO"}, {"surface": "L2.S1"}, {"surface": "L2.S2"},
-                                      {"surface": "IMG"}]}]
-})";
+/// 6.5 mm at z = 30 mm; the image plane lies behind the focus of both lenses (z ~ 88 mm).
+std::string two_lenses(double wavelength_um = 0.5876) {
+  const std::ifstream in(std::string(RTT_REFERENCE_DIR) + "/m11/two_lenses_stop.rtt.json");
+  REQUIRE(in.good());
+  std::ostringstream buffer;
+  buffer << in.rdbuf();
+  std::string text = buffer.str();
+  const std::string from = R"("um": 0.5876)";
+  const auto at = text.find(from);
+  REQUIRE(at != std::string::npos);
+  text.replace(at, from.size(), R"("um": )" + std::to_string(wavelength_um));
+  return text;
 }
 
 CompiledSystem compile_text(const std::string& text) {
@@ -145,7 +121,7 @@ std::array<double, 2> amplitude_error(const GridlessField& a,
 }  // namespace
 
 TEST_CASE("trace_field_from: front path + back path equals the whole path", "[field][system]") {
-  const CompiledSystem system = compile_text(two_lenses(6.5));
+  const CompiledSystem system = compile_text(two_lenses());
   const PathId main = path_of(system, "main");
   const PathId front = path_of(system, "front");
   const PathId back = path_of(system, "back");
@@ -179,7 +155,7 @@ TEST_CASE("trace_field_from: front path + back path equals the whole path", "[fi
 }
 
 TEST_CASE("trace_field_from: input checks and statuses", "[field][system]") {
-  const CompiledSystem system = compile_text(two_lenses(6.5));
+  const CompiledSystem system = compile_text(two_lenses());
   const PathId front = path_of(system, "front");
   const PathId back = path_of(system, "back");
   const RayField at_stop =
@@ -223,9 +199,9 @@ TEST_CASE("trace_field_from: input checks and statuses", "[field][system]") {
 
 TEST_CASE("trace_system_field: a stop far from the beam lets the rays continue",
           "[field][system]") {
-  // stop radius 6.5 mm, beam radius ~2 mm at z = 30: edge ratio ~ 0.008 < 0.02 (w from the
-  // curvature of the converging beam, smaller than sqrt(L / k) with L = 20 mm)
-  const CompiledSystem system = compile_text(two_lenses(6.5));
+  // stop radius 6.5 mm, beam radius ~2 mm at z = 30: edge ratio ~ 0.004 < 0.02 (w = sqrt(L / k)
+  // = 0.043 mm with L = 20 mm, smaller than |h|^(-1/2) ~ 0.084 mm of the converging beam)
+  const CompiledSystem system = compile_text(two_lenses());
   const rtt::trace::GridPupil pupil{21};
   const SystemField r =
       rtt::field::trace_system_field(system, path_of(system, "front"), pupil, kZStop,
@@ -255,7 +231,7 @@ TEST_CASE("trace_system_field: a collimated beam at the stop continues as rays",
           "[field][system]") {
   // decision on #473 after the review: at the stop the beam is collimated (H = 0, w = inf from the
   // curvature); the Fresnel width sqrt(L / k) at the second lens (L = 20 mm) decides.
-  const CompiledSystem system = compile_text(two_lenses(6.5));
+  const CompiledSystem system = compile_text(two_lenses());
   const rtt::trace::GridPupil pupil{21};
   const SystemField r =
       rtt::field::trace_system_field(system, path_of(system, "plain"), pupil, kZStop,
@@ -282,7 +258,7 @@ TEST_CASE("trace_system_field: a collimated beam at the stop continues as rays",
 TEST_CASE("trace_system_field: samples outside the stop are not traced", "[field][system]") {
   // a custom stop x < 1 mm whose edge distance is declared large: the rays continue, the samples
   // with x >= 1 mm get OutsideStop and NaN, the others match the whole path
-  const CompiledSystem system = compile_text(two_lenses(6.5));
+  const CompiledSystem system = compile_text(two_lenses());
   chain::Aperture half;
   half.inside = [](double x, double) { return x < 1.0; };
   half.edge_distance = [](double, double) { return 10.0; };
@@ -312,7 +288,7 @@ TEST_CASE("trace_system_field: samples outside the stop are not traced", "[field
 TEST_CASE("trace_field_from: a focus in the back section (Maslov phase)", "[field][system]") {
   // the target plane z = 110 lies behind the focus of both lenses (z ~ 88): mu = 2 in the back
   // section only; the chained field still equals the whole path
-  const CompiledSystem system = compile_text(two_lenses(6.5));
+  const CompiledSystem system = compile_text(two_lenses());
   const rtt::trace::GridPupil pupil{21};
   const RayField whole = rtt::field::trace_field(system, path_of(system, "main"), pupil, kZFar);
   const RayField at_stop = rtt::field::trace_field(system, path_of(system, "front"), pupil, kZStop);
@@ -339,7 +315,7 @@ TEST_CASE("trace_system_field: a stop in the beam before a lens is an input erro
           "[field][system]") {
   // stop radius 1.5 mm cuts the ~2 mm beam: the edge wave is not negligible, and the second lens
   // follows (decision on #473: field.wave_before_surface)
-  const CompiledSystem system = compile_text(two_lenses(6.5));
+  const CompiledSystem system = compile_text(two_lenses());
   try {
     static_cast<void>(rtt::field::trace_system_field(
         system, path_of(system, "front"), rtt::trace::GridPupil{21}, kZStop,
@@ -427,7 +403,7 @@ TEST_CASE(
     "[field][system]") {
   // stop radius 1.5 mm cuts the ~2 mm beam; behind it only the detector plane: the plan's
   // operators carry the field 10 mm to z = 40. lambda = 2 um (decision on #473).
-  const CompiledSystem system = compile_text(two_lenses(6.5, 2.0));
+  const CompiledSystem system = compile_text(two_lenses(2.0));
   const double radius = 1.5;
   const SystemField r = rtt::field::trace_system_field(
       system, path_of(system, "front"), rtt::trace::GridPupil{61}, kZStop,

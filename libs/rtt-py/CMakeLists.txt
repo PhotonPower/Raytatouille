@@ -68,6 +68,7 @@ set(RTT_PY_SOURCES
   python/raytatouille/edit.py
   python/raytatouille/errors.py
   python/raytatouille/field.py
+  python/raytatouille/field_chain.py
   python/raytatouille/layout.py
   python/raytatouille/llm_reference.md
   python/raytatouille/materials.py

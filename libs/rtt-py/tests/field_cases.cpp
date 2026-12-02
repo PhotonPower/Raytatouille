@@ -11,8 +11,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "npy_writer.hpp"
@@ -20,6 +22,7 @@
 #include "rtt/field/chain.hpp"
 #include "rtt/field/rays.hpp"
 #include "rtt/field/selection.hpp"
+#include "rtt/field/system.hpp"
 #include "rtt/field/types.hpp"
 #include "rtt/io/json_io.hpp"
 #include "rtt/material/material.hpp"
@@ -136,6 +139,26 @@ void write_plan(const Writer& w, const field::Plan& p) {
   w.u8("ints", {static_cast<std::uint64_t>(p.method), p.warnings.size()});
 }
 
+void write_gridded(const Writer& w, const field::GriddedField& g) {
+  w.c16("values", flat(g.values));
+  const field::Mat2& c = g.curvature;
+  const field::Mat2& l = g.lattice;
+  w.f8("grid", {g.step, c(0, 0), c(0, 1), c(1, 0), c(1, 1), l(0, 0), l(0, 1), l(1, 0), l(1, 1),
+                g.wavelength_um, g.refractive_index});
+  w.u8("ints", {g.n, static_cast<std::uint64_t>(g.domain)});
+}
+
+// trace_system_field (#473): the field on the target plane and the decision
+void write_system(const Writer& w, const field::SystemField& r) {
+  if (const auto* g = std::get_if<field::GridlessField>(&r.field)) {
+    write_gridless(w, *g);
+  } else {
+    write_gridded(w, std::get<field::GriddedField>(r.field));
+  }
+  w.f8("decision", {r.edge_ratio, r.plan ? r.plan->predicted_error() : 0.0});
+  w.u8("counts", {r.rays ? 1U : 0U, r.log.size(), r.warnings.size()});
+}
+
 }  // namespace
 
 void run_field_cases(const fs::path& reference_dir, const fs::path& out, int threads) {
@@ -178,6 +201,22 @@ void run_field_cases(const fs::path& reference_dir, const fs::path& out, int thr
     field::PlanOptions plan;
     plan.stop = field::chain::rectangular_aperture(3.0, 2.0);
     write_plan(w("planoconvex_plan"), field::plan_propagation(ray_field.field, 5.0, plan));
+    // hybrid field tracing through two lenses with an intermediate stop (#473): rays continue
+    // behind a wide stop; a stop in the beam with free space behind (the plan's operators)
+    const CompiledSystem two = load(reference_dir, "m11/two_lenses_stop.rtt.json");
+    const auto path = [&](const char* name) {
+      const auto id = two.find_path(name);
+      if (!id) throw std::runtime_error(std::string("no path ") + name);
+      return *id;
+    };
+    write_system(
+        w("two_lenses_rays"),
+        field::trace_system_field(two, path("front"), trace::GridPupil{15}, 30.0,
+                                  field::chain::circular_aperture(6.5), path("back"), 70.0));
+    write_system(w("two_lenses_wave"),
+                 field::trace_system_field(two, path("front"), trace::GridPupil{31}, 30.0,
+                                           field::chain::rectangular_aperture(1.5, 1.5),
+                                           path("free"), 40.0));
   });
 }
 

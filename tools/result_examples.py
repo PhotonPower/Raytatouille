@@ -101,6 +101,20 @@ def field_plan() -> Any:
     return rt.field.plan_propagation(field, 5.0, stop=rt.field.circular_aperture(4.0))
 
 
+def system_field() -> Any:
+    """The field of m11/two_lenses_stop on z = 70 mm behind the intermediate stop of 6.5 mm
+    radius at z = 30 mm, from 7 x 7 grid rays: the rays continue (#473)."""
+    import warnings
+
+    import raytatouille as rt
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", r"warning \[stop\.not_on_path\]")
+        cs = rt.compile(rt.load(REFERENCE / "m11" / "two_lenses_stop.rtt.json"))
+    return rt.field.trace_system_field(cs, "front", 30.0, rt.field.circular_aperture(6.5), "back",
+                                       70.0, rays="grid:7")
+
+
 GENERATORS: dict[str, Callable[[], Any]] = {
     "DebyePsf": debye_psf,
     "FieldPlan": field_plan,
@@ -109,6 +123,7 @@ GENERATORS: dict[str, Callable[[], Any]] = {
     "ToleranceItems": tolerance_items,
     "ToleranceSensitivity": tolerance_sensitivity,
     "MonteCarloResult": monte_carlo_result,
+    "SystemField": system_field,
 }
 
 

@@ -1,0 +1,127 @@
+{
+  "schema_version": "0.15.0",
+  "name": "Two plano-convex singlets with an intermediate stop (hybrid field tracing, #473)",
+  "units": {"length": "mm", "wavelength": "um"},
+  "wavelengths": [
+    {"um": 0.5876, "reference": true}
+  ],
+  "aperture": {"type": "epd", "value": 5.0},
+  "fields": {
+    "points": [
+      {}
+    ]
+  },
+  "root": {
+    "type": "assembly",
+    "name": "system",
+    "children": [
+      {
+        "type": "lens",
+        "name": "L1",
+        "pose": {"position": [0.0, 0.0, 5.0]},
+        "material": "CONST:1.5168",
+        "surfaces": [
+          {
+            "id": "L1.S1",
+            "shape": {
+              "base": {"type": "conic", "radius": 51.68}
+            },
+            "aperture": {"type": "circular", "radius": 12.7}
+          },
+          {
+            "id": "L1.S2",
+            "pose": {"position": [0.0, 0.0, 4.0]},
+            "aperture": {"type": "circular", "radius": 12.7}
+          }
+        ]
+      },
+      {
+        "type": "stop",
+        "name": "stop",
+        "pose": {"position": [0.0, 0.0, 30.0]},
+        "surfaces": [
+          {
+            "id": "STO",
+            "aperture": {"type": "circular", "radius": 6.5}
+          }
+        ]
+      },
+      {
+        "type": "detector",
+        "name": "mid",
+        "pose": {"position": [0.0, 0.0, 40.0]},
+        "surfaces": [
+          {"id": "MID"}
+        ]
+      },
+      {
+        "type": "lens",
+        "name": "L2",
+        "pose": {"position": [0.0, 0.0, 50.0]},
+        "material": "CONST:1.5168",
+        "surfaces": [
+          {
+            "id": "L2.S1",
+            "shape": {
+              "base": {"type": "conic", "radius": 51.68}
+            },
+            "aperture": {"type": "circular", "radius": 12.7}
+          },
+          {
+            "id": "L2.S2",
+            "pose": {"position": [0.0, 0.0, 4.0]},
+            "aperture": {"type": "circular", "radius": 12.7}
+          }
+        ]
+      },
+      {
+        "type": "detector",
+        "name": "image",
+        "pose": {"position": [0.0, 0.0, 120.0]},
+        "surfaces": [
+          {"id": "IMG"}
+        ]
+      }
+    ]
+  },
+  "paths": [
+    {"name": "main", "events": "auto"},
+    {
+      "name": "front",
+      "events": [
+        {"surface": "L1.S1"},
+        {"surface": "L1.S2"},
+        {"surface": "STO"}
+      ]
+    },
+    {
+      "name": "back",
+      "events": [
+        {"surface": "L2.S1"},
+        {"surface": "L2.S2"},
+        {"surface": "IMG"}
+      ]
+    },
+    {
+      "name": "free",
+      "events": [
+        {"surface": "MID"}
+      ]
+    },
+    {
+      "name": "plain",
+      "events": [
+        {"surface": "STO"}
+      ]
+    },
+    {
+      "name": "plain_main",
+      "events": [
+        {"surface": "STO"},
+        {"surface": "L2.S1"},
+        {"surface": "L2.S2"},
+        {"surface": "IMG"}
+      ]
+    }
+  ]
+}

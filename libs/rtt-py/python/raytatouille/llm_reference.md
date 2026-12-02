@@ -353,7 +353,41 @@ applies the selection rules (paper section 7) to a field on a plane, an optional
 (`rt.field.circular_aperture(r)`, `rt.field.rectangular_aperture(hx, hy)`) and a distance: the
 result `FieldPlan` has `method` (geometric, sft, fft, debye, rayleigh_sommerfeld, mixed),
 `reason`, `situation` (figures), `budget` with `predicted_error()` and the grid `parameters`;
-a circular stop on a grid warns `field.axis_zone`. The operators themselves are C++ for now.
+a circular stop on a grid warns `field.axis_zone`.
+
+### Field tracing: operators and a system with an intermediate stop
+
+```python
+import functools
+
+chain = rt.field.chain                      # operators with a protocol (#473)
+step = chain.pft(rf.field)                  # Step: .field (cloud in the frequency domain), .entry
+print(step.entry.op, step.field.domain)
+res = chain.run_chain(rf.field, [
+    functools.partial(chain.geometric_propagation, distance_mm=5.0),
+    chain.pft, chain.inverse_pft])          # each operator: field -> Step
+print([e.op for e in res.log], len(res.field), sorted(res.log[0].metrics)[:2])
+```
+
+`rt.field.chain` holds the operators of the paper (table tab:chaining), each a function of a
+field (GridlessField or GriddedField) returning a `Step` with the new `field` and a `LogEntry`
+(`op`, `metrics` with the unit in the name, `warnings`, also issued): `geometric_propagation`,
+`lpia_surface(field, n2, sag, sag_gradient, z_out)` (Python functions of (x, y)), `aperture`,
+`pft`/`inverse_pft`, `angular_spectrum(field, dz)`, `resample(field, n, step, curvature)`,
+`sft`/`inverse_sft`, `fft`/`inverse_fft`, `debye`, `rayleigh_sommerfeld`, and `run_chain`.
+`rt.field.custom_aperture(inside, edge_distance)` makes a stop from Python functions;
+`rt.field.gridless_field(points, phase, gradient, hessian, amplitude, wavelength_um, n)` a field
+from arrays. Hybrid tracing through a system with an intermediate stop:
+`rt.field.trace_system_field(cs, "front", z_stop, stop, "back", z_target)` traces the path
+`front` (it must visit the stop element) to the stop plane; if the path `back` (from the stop
+plane on, a second path of the model) has surfaces, the rays continue when the edge wave at the
+stop is negligible (`result.edge_ratio <= tolerance`), else `ValueError`
+"field.wave_before_surface"; without surfaces behind it `plan_propagation` chooses the
+operators (`result.plan`). The result `SystemField` has `field`, `rays`, `edge_ratio`, `plan`,
+`front`, `back`, `log`, `warnings`. `rt.field.trace_field_from(field, z_in, cs, path, z_out)`
+traces a field on a plane as rays along a path. Example system: `tests/reference/m11/
+two_lenses_stop.rtt.json` (paths `front`, `back`, `free`; compile reports `stop.not_on_path` for
+the paths that start behind the stop).
 
 ### Configurations, layout, results, plots
 
@@ -519,14 +553,38 @@ Classes: `NonseqBalance`, `NonseqDetectorField`, `NonseqFaces`, `NonseqPathEndpo
 ### rt.field
 ```text
 circular_aperture(radius: float, inner_radius: float = 0.0) -> Aperture
+custom_aperture(inside: Callable[[float, float], object], edge_distance: Callable[[float, float], float]) -> CustomAperture
 debye_psf(system: SystemLike, exit_z: float, path: int | str = 0, *, rings: int = 40, n: int = 128, pad: int = 4, jones: Sequence[complex] | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> DebyePsf
 field_operator(prt: npt.ArrayLike, *, weight: float = 1.0, direction_in: Sequence[float] = (0.0, 0.0, 1.0), direction_out: Sequence[float] = (0.0, 0.0, 1.0), n_in: float = 1.0, n_out: float = 1.0, area_ratio: float = 1.0, maslov: int = 0, normal_in: Sequence[float] = (0.0, 0.0, 1.0), normal_out: Sequence[float] = (0.0, 0.0, 1.0)) -> npt.NDArray[np.complex128]
+gridless_field(points: npt.ArrayLike, phase: npt.ArrayLike, gradient: npt.ArrayLike, hessian: npt.ArrayLike, amplitude: npt.ArrayLike, wavelength_um: float, refractive_index: float = 1.0, *, domain: Domain = Domain.SPACE, status: npt.ArrayLike | None = None) -> GridlessField
 load_reference(file: str | os.PathLike[str]) -> FieldReference
-plan_propagation(field: GridlessField, distance: float, *, stop: Aperture | None = None, tolerance: float = 0.02, length_u: float | None = None, focus_samples: int | None = None, focus_window: float | None = None, method: str | None = None) -> FieldPlan
+plan_propagation(field: GridlessField, distance: float, *, stop: StopLike | None = None, tolerance: float = 0.02, length_u: float | None = None, focus_samples: int | None = None, focus_window: float | None = None, method: str | None = None) -> FieldPlan
 rectangular_aperture(half_x: float, half_y: float) -> Aperture
 trace_field(system: SystemLike, z_plane: float, path: int | str = 0, field: int = 0, *, rays: str | PupilSampling = 'hexapolar:20', jones: Sequence[complex] | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> RayField
+trace_field_from(field: GridlessField, z_in: float, system: SystemLike, path: int | str, z_out: float, *, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> RayField
+trace_system_field(system: SystemLike, front: int | str, z_stop: float, stop: StopLike, back: int | str, z_target: float, field: int = 0, *, rays: str | PupilSampling = 'grid:41', jones: Sequence[complex] | None = None, tolerance: float = 0.02, length_u: float | None = None, focus_samples: int | None = None, focus_window: float | None = None, method: str | None = None, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01, …) -> SystemField
 ```
-Classes: `Aperture`, `CloudJacobian`, `DebyePsf`, `FieldPlan`, `FieldReference`, `GriddedField`, `GridlessField`, `RayField`, `Situation`.
+Classes: `Aperture`, `CloudJacobian`, `CustomAperture`, `DebyePsf`, `FieldPlan`, `FieldReference`, `GriddedField`, `GridlessField`, `LogEntry`, `RayField`, `Situation`, `Step`, `SystemField`.
+
+### rt.field.chain
+```text
+angular_spectrum(field: Field, dz: float) -> Step
+aperture(field: Field, stop: StopLike, *, tolerance: float = 0.01, oversample: int = 8) -> Step
+custom_aperture(inside: Callable[[float, float], object], edge_distance: Callable[[float, float], float]) -> CustomAperture
+debye(field: Field, distance_mm: float, sin_max: float, *, n: int = 64, pad: int = 4) -> Step
+fft(field: Field) -> Step
+geometric_propagation(field: Field, distance_mm: float, *, jacobian: str = 'hessian', length_u: float | None = None, min_fresnel: float = 10.0, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01) -> Step
+inverse_fft(field: Field) -> Step
+inverse_pft(field: Field, *, length_u: float | None = None, min_fresnel: float = 10.0) -> Step
+inverse_sft(field: Field) -> Step
+lpia_surface(field: Field, n2: float, sag: Callable[[float, float], float], sag_gradient: Callable[[float, float], tuple[float, float]], z_out: float, *, max_edge_mm: float | None = None, min_quality: float = 0.2, caustic_threshold: float = 0.01) -> Step
+pft(field: Field, *, length_u: float | None = None, min_fresnel: float = 10.0) -> Step
+rayleigh_sommerfeld(field: Field, distance_mm: float, n_out: int, step_out: float) -> Step
+resample(field: Field, n: int, step: float, curvature: Sequence[Sequence[float]] | None = None) -> Step
+run_chain(field: Field, operators: Sequence[Callable[[Field], Step]]) -> ChainResult
+sft(field: Field, *, q_min: float = 4.0) -> Step
+```
+Classes: `ChainResult`, `CustomAperture`, `LogEntry`, `Step`.
 
 ### rt.layout
 ```text

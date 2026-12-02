@@ -4,11 +4,13 @@ rtt_py_reference (field_cases.cpp) runs the same calls and writes every result a
 arrays; the flatten_* functions below build the same arrays from the Python results. Systems:
 m6/planoconvex_f10 (Debye PSF and the field from rays with y polarization) and
 m6/paraboloid_f10 (a mirror path: the warning field.maslov_mirrors), one field operator of a
-tilted ray and the plan of a stop and a propagation (#471).
+tilted ray, the plan of a stop and a propagation (#471) and the field behind an intermediate
+stop of m11/two_lenses_stop, by rays and by the plan's operators (#473).
 """
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -82,6 +84,41 @@ def flatten_plan(p: rt.field.FieldPlan) -> Arrays:
     }
 
 
+def flatten_gridless(f: rt.field.GridlessField) -> Arrays:
+    return {
+        "points": f8(f.points), "phase": f8(f.phase), "gradient": f8(f.gradient),
+        "hessian": f8(f.hessian), "amplitude": c16(f.amplitude), "status": u8(f.status),
+        "scalars": f8([f.wavelength_um, f.refractive_index]),
+    }
+
+
+def flatten_gridded(g: rt.field.GriddedField) -> Arrays:
+    c, lat = g.curvature, g.lattice
+    return {
+        "values": c16(g.values),
+        "grid": f8([g.step, c[0, 0], c[0, 1], c[1, 0], c[1, 1], lat[0, 0], lat[0, 1], lat[1, 0],
+                    lat[1, 1], g.wavelength_um, g.refractive_index]),
+        "ints": u8([g.n, 0 if g.domain == rt.field.Domain.SPACE else 1]),  # Domain as in C++
+    }
+
+
+def flatten_system(r: rt.field.SystemField) -> Arrays:
+    out = (flatten_gridless(r.field) if isinstance(r.field, rt.field.GridlessField)
+           else flatten_gridded(r.field))
+    out["decision"] = f8([r.edge_ratio, 0.0 if r.plan is None else r.plan.predicted_error()])
+    out["counts"] = u8([int(r.rays), len(r.log), len(r.warnings)])
+    return out
+
+
+def two_lenses_stop() -> rt.CompiledSystem:
+    """m11/two_lenses_stop (#473); its paths back and free start behind the stop element
+    (stop.not_on_path, expected)."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", r"warning \[stop\.not_on_path\]",
+                                rt.errors.RaytatouilleWarning)
+        return rt.compile(rt.load(REFERENCE_DIR / "m11" / "two_lenses_stop.rtt.json"))
+
+
 def tilted_operator() -> npt.NDArray[np.complex128]:
     """As in field_cases.cpp."""
     prt = np.array([[0.9 + 0.1j, 0.05, 0.02j], [-0.04, 0.95 - 0.03j, 0.01],
@@ -94,7 +131,8 @@ def tilted_operator() -> npt.NDArray[np.complex128]:
 
 def systems() -> Systems:
     return {"lens": rt.compile(rt.load(REFERENCE_DIR / "m6" / "planoconvex_f10.rtt.json")),
-            "mirror": rt.compile(rt.load(REFERENCE_DIR / "m6" / "paraboloid_f10.rtt.json"))}
+            "mirror": rt.compile(rt.load(REFERENCE_DIR / "m6" / "paraboloid_f10.rtt.json")),
+            "two": two_lenses_stop()}
 
 
 CASES: dict[str, Callable[[Systems], Arrays]] = {
@@ -108,6 +146,11 @@ CASES: dict[str, Callable[[Systems], Arrays]] = {
     "planoconvex_plan": lambda s: flatten_plan(rt.field.plan_propagation(
         rt.field.trace_field(s["lens"], 10.0, rays="hexapolar:12").field, 5.0,
         stop=rt.field.rectangular_aperture(3.0, 2.0))),
+    "two_lenses_rays": lambda s: flatten_system(rt.field.trace_system_field(
+        s["two"], "front", 30.0, rt.field.circular_aperture(6.5), "back", 70.0, rays="grid:15")),
+    "two_lenses_wave": lambda s: flatten_system(rt.field.trace_system_field(
+        s["two"], "front", 30.0, rt.field.rectangular_aperture(1.5, 1.5), "free", 40.0,
+        rays="grid:31")),
 }
 
 
@@ -155,3 +198,19 @@ def test_the_plan_case_has_content(compiled_systems: Systems) -> None:
     assert plan["ints"][0] in (_METHODS.index("sft"), _METHODS.index("fft"))
     assert plan["ints"][1] == 0
     assert plan["budget"][-1] > 0.0 and plan["parameters"].size > 3
+
+
+def test_the_system_cases_have_content(compiled_systems: Systems) -> None:
+    """The cases of trace_system_field (#473): rays behind the wide stop (a converging field,
+    edge ratio > 0, one log entry); the plan's operators behind the stop in the beam (a grid with
+    a non-zero field and a predicted error)."""
+    rays = CASES["two_lenses_rays"](compiled_systems)
+    assert rays["counts"][0] == 1 and rays["counts"][1] == 1
+    assert 0.0 < rays["decision"][0] <= 0.02
+    assert np.all(rays["status"] == int(rt.field.SampleStatus.OK))
+    assert np.max(np.abs(rays["amplitude"][0::3])) > 0.5  # E_x
+    wave = CASES["two_lenses_wave"](compiled_systems)
+    assert wave["counts"][0] == 0 and wave["counts"][1] >= 2
+    assert wave["decision"][1] > 0.0
+    values = np.abs(wave["values"][0::3])  # E_x
+    assert np.max(values) > 0.0 and np.std(values) > 0.1 * np.max(values)  # not constant

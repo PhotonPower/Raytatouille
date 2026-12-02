@@ -50,6 +50,7 @@
         "DebyePsf",
         "FieldReference",
         "FieldPlan",
+        "SystemField",
         "RaytraceReport",
         "SystemReport",
         "DimensionReport",
@@ -477,6 +478,60 @@
                   "debye",
                   "rayleigh_sommerfeld"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "SystemField"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "field",
+              "rays",
+              "edge_ratio",
+              "plan",
+              "log",
+              "warnings"
+            ],
+            "properties": {
+              "field": {
+                "type": "object"
+              },
+              "rays": {
+                "type": "boolean"
+              },
+              "edge_ratio": {
+                "type": "number"
+              },
+              "warnings": {
+                "type": "array"
+              },
+              "plan": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "log": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "op",
+                    "metrics",
+                    "warnings"
+                  ]
+                }
               }
             }
           }

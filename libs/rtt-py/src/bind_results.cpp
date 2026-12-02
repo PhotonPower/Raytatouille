@@ -43,6 +43,7 @@ void bind_result_methods(nb::module_& m) {
                            "NonseqResult",
                            "DebyePsf",
                            "FieldPlan",
+                           "SystemField",
                            "RaytraceReport",
                            "SystemReport",
                            "DimensionReport",

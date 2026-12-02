@@ -1,5 +1,6 @@
-"""raytatouille.field (#469; ADR 0059, point 10): the API, the result types DebyePsf and
-FieldReference, the reference files of Fieldtracing and the warnings.
+"""raytatouille.field (#469; ADR 0059, point 10): the API, the result types DebyePsf,
+FieldReference, FieldPlan and SystemField, the operators of rt.field.chain (#473), the reference
+files of Fieldtracing and the warnings.
 
 The physics is tested in C++ (libs/rtt-field/tests); here: the Python API reaches the same
 reference values, the result format round trip and the warnings.
@@ -7,6 +8,7 @@ reference values, the result format round trip and the warnings.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import warnings
@@ -34,7 +36,7 @@ def test_every_reference_file_loads_and_round_trips(file: Path) -> None:
     assert raw["schema_version"] == "0.1.13"  # Fieldtracing's writer; read as any 0.1.x
     back = rt.results.load_json(ref.to_json())
     assert back.type == "FieldReference"
-    assert back.schema_version == rt.results.SCHEMA_VERSION == "0.1.28"
+    assert back.schema_version == rt.results.SCHEMA_VERSION == "0.1.29"
     assert rt.results.load_json(rt.results.encode_json("FieldReference", back.data)).data.keys() \
         == ref.to_dict().keys()
     for key in ("expected", "inputs"):
@@ -169,7 +171,7 @@ def test_plan_propagation_result_and_round_trip() -> None:
     assert list(data) == ["method", "reason", "situation", "budget", "predicted_error",
                           "parameters", "warnings"]
     back = rt.results.load_json(plan.to_json())
-    assert back.type == "FieldPlan" and back.schema_version == "0.1.28"
+    assert back.type == "FieldPlan" and back.schema_version == "0.1.29"
     assert back.data["budget"] == plan.budget
     assert back.data["situation"]["curvature_radius_mm"] == math.inf
 
@@ -197,3 +199,166 @@ def test_plan_propagation_options_and_errors() -> None:
         rt.field.plan_propagation(field, 5.0, focus_samples=4)
     with pytest.raises(ValueError):
         rt.field.circular_aperture(1.0, 2.0)
+
+
+# ---- hybrid field tracing and the operators (#473 part B) --------------------------------------
+
+
+def two_lenses() -> rt.CompiledSystem:
+    """m11/two_lenses_stop; its paths back and free start behind the stop element
+    (stop.not_on_path, expected)."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", r"warning \[stop\.not_on_path\]",
+                                rt.errors.RaytatouilleWarning)
+        return rt.compile(rt.load(REFERENCE_DIR / "m11" / "two_lenses_stop.rtt.json"))
+
+
+def test_trace_system_field_rays_and_round_trip() -> None:
+    s = two_lenses()
+    r = rt.field.trace_system_field(s, "front", 30.0, rt.field.circular_aperture(6.5), "back",
+                                    70.0, rays="grid:21")
+    assert r.rays and r.plan is None and 0.0 < r.edge_ratio <= 0.02
+    assert isinstance(r.field, rt.field.GridlessField) and isinstance(r.back, rt.field.RayField)
+
+    assert [e.op for e in r.log] == ["aperture"]
+    assert r.log[0].metrics["next_surface_distance_mm"] == 20.0
+    whole = rt.field.trace_field(s, 70.0, "main", rays="grid:21").field
+    assert np.max(np.abs(r.field.points - whole.points)) < 1e-12
+    assert np.max(np.abs(r.field.phase - whole.phase)) < 1e-8
+    back = rt.results.load_json(r.to_json())
+    assert back.type == "SystemField" and back.schema_version == "0.1.29"
+    assert back.data["plan"] is None and back.data["rays"] is True
+    assert back.data["field"]["points"].shape == (len(r.field), 2)
+    assert back.data["log"][0]["op"] == "aperture"
+
+
+def test_trace_system_field_wave_custom_stop_and_errors() -> None:
+    s = two_lenses()
+    # a rectangular stop: no axis zone (field.axis_zone of a circular stop on a grid)
+    wave = rt.field.trace_system_field(s, "front", 30.0, rt.field.rectangular_aperture(1.5, 1.5),
+                                       "free", 40.0, rays="grid:31")
+    assert not wave.rays and isinstance(wave.field, rt.field.GriddedField)
+    assert isinstance(wave.plan, rt.field.FieldPlan) and wave.plan.predicted_error() > 0.0
+    assert rt.results.load_json(wave.to_json()).data["plan"]["method"] == wave.plan.method
+    with pytest.raises(ValueError, match=r"^field\.wave_before_surface: "):
+        rt.field.trace_system_field(s, "front", 30.0, rt.field.circular_aperture(1.5), "back",
+                                    70.0, rays="grid:21")
+    half = rt.field.custom_aperture(lambda x, y: x < 1.0, lambda x, y: 10.0)
+    r = rt.field.trace_system_field(s, "front", 30.0, half, "back", 70.0, rays="grid:21")
+    assert isinstance(r.field, rt.field.GridlessField)
+    outside = r.front.field.points[:, 0] >= 1.0
+    assert outside.sum() > 20
+    assert np.all(r.field.status[outside] == int(rt.field.SampleStatus.OUTSIDE_STOP))
+    assert np.all(np.isnan(r.field.phase[outside]))
+    with pytest.raises(TypeError):
+        rt.field.trace_system_field(s, "front", 30.0, "circle", "back", 70.0)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        rt.field.trace_system_field(s, "front", 30.0, half, "back", 30.0)
+
+
+def test_trace_field_from_continues_the_path() -> None:
+    s = two_lenses()
+    at_stop = rt.field.trace_field(s, 30.0, "front", rays="grid:21")
+    behind = rt.field.trace_field_from(at_stop.field, 30.0, s, "back", 70.0)
+    whole = rt.field.trace_field(s, 70.0, "main", rays="grid:21")
+    assert np.max(np.abs(behind.field.points - whole.field.points)) < 1e-12
+    assert np.max(np.abs(behind.field.phase - whole.field.phase)) < 1e-8
+    with pytest.raises(ValueError):
+        rt.field.trace_field_from(at_stop.field, 30.0, s, "no such path", 70.0)
+
+
+def test_gridless_field_from_arrays() -> None:
+    f = rt.field.trace_field(two_lenses(), 30.0, "front", rays="grid:11").field
+    g = rt.field.gridless_field(f.points, f.phase, f.gradient, f.hessian, f.amplitude,
+                                f.wavelength_um, f.refractive_index, status=f.status)
+    for name in ("points", "phase", "gradient", "hessian", "amplitude", "status"):
+        assert np.array_equal(getattr(g, name), getattr(f, name), equal_nan=True), name
+    assert g.domain == rt.field.Domain.SPACE and len(g) == len(f)
+    with pytest.raises(ValueError, match="shape"):
+        rt.field.gridless_field(f.points[:, :1], f.phase, f.gradient, f.hessian, f.amplitude, 0.5)
+    with pytest.raises(ValueError, match="status"):
+        rt.field.gridless_field(f.points, f.phase, f.gradient, f.hessian, f.amplitude, 0.5,
+                                status=np.full(len(f), 99))
+
+
+def test_the_operators_of_the_chain() -> None:
+    chain = rt.field.chain
+    f = rt.field.trace_field(two_lenses(), 30.0, "front", rays="grid:21").field
+    # geometric propagation by 10 mm equals the straight rays to z = 40
+    geo = chain.geometric_propagation(f, 10.0)
+    assert geo.entry.op == "geometric_propagation"
+    assert isinstance(geo.field, rt.field.GridlessField)
+    ray = rt.field.trace_field(two_lenses(), 40.0, "front", rays="grid:21").field
+    assert np.max(np.abs(geo.field.points - ray.points)) < 1e-9
+    # LPIA through a Python plane z = 1 into the same medium: the same propagation
+    lpia = chain.lpia_surface(f, f.refractive_index, lambda x, y: 1.0, lambda x, y: (0.0, 0.0),
+                              10.0)
+    assert isinstance(lpia.field, rt.field.GridlessField)
+    assert np.max(np.abs(lpia.field.points - geo.field.points)) < 1e-9
+    # PFT and back is the identity on the points
+    spectrum = chain.pft(f)
+    assert spectrum.field.domain == rt.field.Domain.FREQUENCY
+    inverse = chain.inverse_pft(spectrum.field).field
+    assert isinstance(inverse, rt.field.GridlessField)
+    assert np.max(np.abs(inverse.points - f.points)) < 1e-9
+    # grid chain: stop, resample, FFT, angular spectrum, inverse FFT
+    result = chain.run_chain(f, [
+        functools.partial(chain.aperture, stop=rt.field.circular_aperture(6.5)),
+        functools.partial(chain.resample, n=512, step=0.01),
+        chain.fft,
+        functools.partial(chain.angular_spectrum, dz=10.0),
+        chain.inverse_fft,
+    ])
+    assert [e.op for e in result.log] == ["aperture", "resample", "fft", "angular_spectrum",
+                                          "inverse_fft"]
+    assert isinstance(result.field, rt.field.GriddedField) and result.field.n == 512
+    assert np.max(np.abs(result.field.values)) > 0.0
+    plain = chain.resample(f, 192, 0.025, curvature=[[f.hessian[0, 0, 0], 0.0],
+                                                     [0.0, f.hessian[0, 1, 1]]]).field
+    there = chain.sft(plain).field
+    again = chain.inverse_sft(there).field
+    assert isinstance(plain, rt.field.GriddedField) and isinstance(again, rt.field.GriddedField)
+    assert np.max(np.abs(again.values - plain.values)) < 1e-9 * np.max(np.abs(plain.values))
+    rs = chain.rayleigh_sommerfeld(result.field, 5.0, 16, 0.05).field
+    assert isinstance(rs, rt.field.GriddedField) and rs.n == 16
+    # a custom stop from Python, and the warning of the edge wave
+    with pytest.warns(rt.errors.RaytatouilleWarning, match=r"field\.edge_wave"):
+        cut = chain.aperture(f, chain.custom_aperture(lambda x, y: x * x + y * y < 1.0,
+                                                      lambda x, y: abs(1.0 - math.hypot(x, y))))
+    assert cut.entry.metrics["transmitted_samples"] < len(f)
+
+
+def test_a_python_error_in_a_callback_propagates() -> None:
+    f = rt.field.trace_field(two_lenses(), 30.0, "front", rays="grid:11").field
+
+    def broken(x: float, y: float) -> float:
+        raise ZeroDivisionError("sag")
+
+    with pytest.raises(ZeroDivisionError):
+        rt.field.chain.lpia_surface(f, 1.5, broken, lambda x, y: (0.0, 0.0), 5.0)
+
+
+def test_no_reference_to_a_custom_stop_stays_and_numpy_values_work() -> None:
+    """A FieldPlan (also SystemField.plan) keeps no copy of the stop, so a custom stop's Python
+    functions are not referenced after the call (a cycle through C++ otherwise, #473); the
+    functions may return numpy scalars."""
+    import sys
+
+    s = two_lenses()
+
+    def inside(x: float, y: float) -> np.bool_:
+        return np.bool_(abs(x) < 1.5 and abs(y) < 1.5)
+
+    def edge(x: float, y: float) -> np.float64:
+        return np.float64(min(1.5 - abs(x), 1.5 - abs(y)))
+
+    before = sys.getrefcount(inside), sys.getrefcount(edge)
+    stop = rt.field.custom_aperture(inside, edge)
+    wave = rt.field.trace_system_field(s, "front", 30.0, stop, "free", 40.0, rays="grid:31",
+                                       method="fft")
+    assert wave.plan is not None and wave.plan.method == "fft"
+    f = rt.field.trace_field(s, 30.0, "front", rays="grid:21").field
+    plan = rt.field.plan_propagation(f, 10.0, stop=stop, method="fft")
+    del stop
+    assert (sys.getrefcount(inside), sys.getrefcount(edge)) == before
+    assert plan.predicted_error() > 0.0 and isinstance(wave.field, rt.field.GriddedField)

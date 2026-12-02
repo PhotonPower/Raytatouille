@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 FORMAT = "raytatouille-result"
-SCHEMA_VERSION = "0.1.28"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
+SCHEMA_VERSION = "0.1.29"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
 # 0.1.3: status Evanescent, status arrays one entry longer (#127); 0.1.4: PathTransmission,
 # PathOplDifference, GhostRanking (#133); 0.1.5: RayBatch wave_x/y/z, mode_index (#134);
 # 0.1.6: RaytraceReport, SystemReport, DimensionReport (#177);
@@ -81,6 +81,7 @@ SCHEMA_VERSION = "0.1.28"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84)
 # 0.1.26: NonseqResult (#450)
 # 0.1.27: DebyePsf, FieldReference (#469)
 # 0.1.28: FieldPlan (#471)
+# 0.1.29: SystemField with GridlessField and LogEntry (#473)
 _VERSION = re.compile(r"0\.1\.[0-9]+")
 
 # Attributes per bound class (raytatouille._core), in output order. "name=method()" calls a
@@ -157,6 +158,12 @@ _FIELDS: dict[str, tuple[str, ...]] = {
                   "wavelength_mm"),
     "GriddedField": ("step", "n", "values", "curvature", "lattice", "wavelength_um",
                      "refractive_index", "domain"),
+    # hybrid field tracing (#473): SystemField without front and back (RayField, intermediate
+    # results; decision on #473)
+    "GridlessField": ("points", "phase", "gradient", "hessian", "amplitude", "status",
+                      "wavelength_um", "refractive_index", "domain"),
+    "LogEntry": ("op", "metrics", "warnings"),
+    "SystemField": ("field", "rays", "edge_ratio", "plan", "log", "warnings"),
     "Psf": ("field", "grid", "length", "centre", "e_x", "e_y", "lattice", "intensity", "strehl",
             "peak", "edge_energy_deficit", "polychromatic_scale_error", "wavelengths", "losses",
             "warnings"),
@@ -309,7 +316,7 @@ TYPES: tuple[str, ...] = (
     "LongitudinalColour", "LateralColour",
     "DistortionSweep", "DistortionPoint", "FieldCurvatureSweep", "FieldCurvaturePoint",
     "PathTransmission", "PathOplDifference", "Interferogram", "GhostRanking", "IrradianceMap",
-    "NonseqResult", "DebyePsf", "FieldReference", "FieldPlan",
+    "NonseqResult", "DebyePsf", "FieldReference", "FieldPlan", "SystemField",
     "RaytraceReport", "SystemReport", "DimensionReport",
     "OptimResult", "MeritEvaluation", "ToleranceItems", "ToleranceSensitivity",
     "MonteCarloResult",
