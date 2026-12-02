@@ -16,8 +16,15 @@ exp(-i omega t).
 - ``plan_propagation``: the planner of the selection rules (paper section 7; #471): for a field
   on a plane, an optional stop and a distance, the building block (geometric propagation, SFT,
   FFT, Debye, Rayleigh-Sommerfeld), the reason, the figures of merit, the predicted error budget
-  and the grid parameters, as the result type FieldPlan. The operator chain itself is C++ (it
-  comes to Python with #473).
+  and the grid parameters, as the result type FieldPlan.
+- ``chain``: the operators with a protocol (rt.field.chain: geometric_propagation,
+  lpia_surface, aperture, pft, angular_spectrum, sft, fft, resample, debye,
+  rayleigh_sommerfeld, run_chain; #473).
+- ``trace_field_from`` and ``trace_system_field``: hybrid field tracing through a system with an
+  intermediate stop (I3, #473): a field on a plane traced as rays along a second path of the
+  model, and the switch between rays and the planner's operators at the stop, as the result type
+  SystemField.
+- ``gridless_field``: a GridlessField from arrays, e.g. as the input of the operators.
 - ``FieldReference``: a reference case of Fieldtracing (tests/reference/field/), result type of
   raytatouille.results.
 
@@ -55,38 +62,51 @@ from ._core import (
     GriddedField,
     GridlessField,
     MaterialLibrary,
+    LogEntry,
     RayField,
     SampleStatus,
     Situation,
+    Step,
+    SystemField,
 )
 from ._util import SystemLike, compiled
 from .analysis import sampling
 from .errors import RaytatouilleWarning
+from .field_chain import CustomAperture, StopLike, _stop, custom_aperture
 from .trace import PupilSampling
 
 __all__ = [
     "Aperture",
     "CloudJacobian",
+    "CustomAperture",
     "DebyePsf",
     "Domain",
     "FieldPlan",
     "FieldReference",
     "GriddedField",
     "GridlessField",
+    "LogEntry",
     "RayField",
     "SampleStatus",
     "Situation",
+    "Step",
+    "SystemField",
+    "chain",
     "circular_aperture",
+    "custom_aperture",
     "debye_psf",
     "field_operator",
+    "gridless_field",
     "load_reference",
     "plan_propagation",
     "rectangular_aperture",
     "trace_field",
+    "trace_field_from",
+    "trace_system_field",
 ]
 
 
-_R = TypeVar("_R", RayField, DebyePsf, FieldPlan)
+_R = TypeVar("_R", RayField, DebyePsf, FieldPlan, SystemField)
 
 
 def _warn(result: _R) -> _R:
@@ -256,7 +276,7 @@ def plan_propagation(
     field: GridlessField,
     distance: float,
     *,
-    stop: Aperture | None = None,
+    stop: StopLike | None = None,
     tolerance: float = 0.02,
     length_u: float | None = None,
     focus_samples: int | None = None,
@@ -267,7 +287,8 @@ def plan_propagation(
     (selection rules of the paper, section 7; ADR 0059, point 8; #471).
 
     ``field`` is a GridlessField in the space domain, e.g. ``trace_field(...).field``; ``stop``
-    an Aperture in its plane (circular_aperture, rectangular_aperture), not yet applied.
+    an Aperture in its plane (circular_aperture, rectangular_aperture, custom_aperture), not yet
+    applied.
     ``tolerance`` is epsilon of the selection rules; ``length_u`` the length in mm over which
     the residual U varies (default: the stop size); ``focus_samples`` and ``focus_window`` (mm)
     set the focal grid of the Debye and Rayleigh-Sommerfeld chains; ``method`` forces a building
@@ -284,8 +305,113 @@ def plan_propagation(
         raise ValueError(f"unknown method {method!r}; one of {', '.join(_METHODS)}")
     if focus_samples is not None and focus_samples < 8:
         raise ValueError(f"focus_samples must be >= 8, not {focus_samples}")
-    return _warn(_core.plan_propagation(field, distance, stop, tolerance, length_u, focus_samples,
-                                        focus_window, method))
+    return _warn(_core.plan_propagation(field, distance, None if stop is None else _stop(stop),
+                                        tolerance, length_u, focus_samples, focus_window, method))
+
+
+def gridless_field(
+    points: npt.ArrayLike,
+    phase: npt.ArrayLike,
+    gradient: npt.ArrayLike,
+    hessian: npt.ArrayLike,
+    amplitude: npt.ArrayLike,
+    wavelength_um: float,
+    refractive_index: float = 1.0,
+    *,
+    domain: Domain = Domain.SPACE,
+    status: npt.ArrayLike | None = None,
+) -> GridlessField:
+    """A GridlessField from arrays (copied): ``points`` (N, 2), ``phase`` (N,) in rad,
+    ``gradient`` (N, 2), ``hessian`` (N, 2, 2), ``amplitude`` (N, 3) complex, ``status`` (N,)
+    SampleStatus values (default all OK); units of the ``domain`` (space: mm, 1/mm, 1/mm^2).
+    Raises ValueError for wrong shapes, an unknown status or an invalid field (validate)."""
+    def arr(a: npt.ArrayLike, dtype: Any) -> npt.NDArray[Any]:
+        return np.ascontiguousarray(np.asarray(a, dtype=dtype))
+    return _core.gridless_field(
+        arr(points, np.float64), arr(phase, np.float64), arr(gradient, np.float64),
+        arr(hessian, np.float64), arr(amplitude, np.complex128), wavelength_um,
+        refractive_index, domain, None if status is None else arr(status, np.uint8))
+
+
+def trace_field_from(
+    field: GridlessField,
+    z_in: float,
+    system: SystemLike,
+    path: int | str,
+    z_out: float,
+    *,
+    max_edge_mm: float | None = None,
+    min_quality: float = 0.2,
+    caustic_threshold: float = 1e-2,
+    materials: MaterialLibrary | None = None,
+) -> RayField:
+    """Field on the plane z = ``z_out`` (global, mm) from ``field`` on the plane z = ``z_in``
+    traced as rays along ``path`` (a second path of the model with the events from z_in on;
+    #473). Every usable sample becomes a ray with the direction (grad psi / k, k_z > 0), start
+    phase psi and start amplitude U; the output has one sample per input sample (phase
+    psi + k_0 (OPL + n_out t), amplitude from field_operator with the mesh Jacobian of the start
+    points on z_in), statuses as trace_field (a Caustic input sample stays CAUSTIC).
+
+    Every path starts in the medium of object space, so the field must lie there. Raises
+    ValueError for a field not in the space domain, a wavelength that is not one of the system,
+    another refractive index, a path without events or fewer than three rays that arrived.
+    """
+    return _warn(_core.trace_field_from(field, z_in, compiled(system, materials), path, z_out,
+                                        max_edge_mm, min_quality, caustic_threshold))
+
+
+def trace_system_field(
+    system: SystemLike,
+    front: int | str,
+    z_stop: float,
+    stop: StopLike,
+    back: int | str,
+    z_target: float,
+    field: int = 0,
+    *,
+    rays: str | PupilSampling = "grid:41",
+    jones: Sequence[complex] | None = None,
+    tolerance: float = 0.02,
+    length_u: float | None = None,
+    focus_samples: int | None = None,
+    focus_window: float | None = None,
+    method: str | None = None,
+    max_edge_mm: float | None = None,
+    min_quality: float = 0.2,
+    caustic_threshold: float = 1e-2,
+    materials: MaterialLibrary | None = None,
+) -> SystemField:
+    """Field on the plane z = ``z_target`` behind an intermediate stop (hybrid field tracing, I3;
+    paper eq. system_chain; #473).
+
+    1. trace_field along the path ``front`` (it must visit the stop element, make_rays aims at
+       it) to the stop plane z = ``z_stop``;
+    2. if the path ``back`` (from the stop plane on) has a surface event, the rays continue if the
+       edge wave at ``stop`` is negligible: the largest edge-wave ratio w / (sqrt(2 pi) d_e) of the
+       transmitted samples is at most ``tolerance``, w the smaller of |h_min|^(-1/2) and
+       sqrt(L / k), L the distance to the first surface of ``back``; samples outside the stop get
+       OUTSIDE_STOP. Otherwise ValueError with the message "field.wave_before_surface: ...";
+    3. without a surface behind the stop (dummy planes, detectors without aperture),
+       plan_propagation of the stop and the distance chooses the operators, which carry the field
+       to z_target (``result.plan``).
+
+    ``stop`` is an Aperture in the stop plane (circular_aperture, rectangular_aperture,
+    custom_aperture); ``tolerance``, ``length_u``, ``focus_samples``, ``focus_window`` and
+    ``method`` as plan_propagation (``method`` forces the operators without a surface behind the
+    stop). The result SystemField holds ``field`` (GridlessField or GriddedField),
+    ``rays``, ``edge_ratio``, ``plan``, ``front``, ``back``, ``log`` and ``warnings`` (issued as
+    RaytatouilleWarning).
+    """
+    if field < 0:
+        raise ValueError(f"field must be >= 0, not {field}")
+    if focus_samples is not None and focus_samples < 8:
+        raise ValueError(f"focus_samples must be >= 8, not {focus_samples}")
+    if method is not None and method not in _METHODS:
+        raise ValueError(f"unknown method {method!r}; one of {', '.join(_METHODS)}")
+    return _warn(_core.trace_system_field(
+        compiled(system, materials), front, sampling(rays), z_stop, _stop(stop), back, z_target,
+        field, _jones(jones), tolerance, length_u, focus_samples, focus_window, method,
+        max_edge_mm, min_quality, caustic_threshold))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -328,3 +454,5 @@ def load_reference(file: str | os.PathLike[str]) -> FieldReference:
         raise ValueError(f"{os.fspath(file)}: unknown keys {', '.join(extra)}")
     return FieldReference(**result.data)
 
+
+from . import field_chain as chain  # noqa: E402  (rt.field.chain)

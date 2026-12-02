@@ -27,6 +27,7 @@ _EXPECTED_WARNINGS = {"psf.aliasing", "psf.pupil_undersampled", "pupil.mapping_n
 
 def _public_functions() -> set[str]:
     modules = [getattr(rt, n) for n in rt.__all__ if isinstance(getattr(rt, n), types.ModuleType)]
+    modules.append(rt.field.chain)  # indexed submodule (decision on #473)
     names: set[str] = set()
     for module in [rt, *(m for m in modules if m.__name__.rpartition(".")[2] not in _NOT_INDEXED)]:
         for n in getattr(module, "__all__", []):

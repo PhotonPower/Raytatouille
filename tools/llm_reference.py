@@ -36,6 +36,7 @@ SECTIONS: list[tuple[str, str, str]] = [
     ("rt.tolerance", "tolerance", ""),
     ("rt.nonseq", "nonseq", ""),
     ("rt.field", "field", ""),
+    ("rt.field.chain", "field.chain", ""),
     ("rt.layout", "layout", ""),
     ("rt.design", "design", ""),
     ("rt.reports", "reports", ""),
@@ -51,6 +52,16 @@ SECTIONS: list[tuple[str, str, str]] = [
 # Keywords that many functions share; the index writes them as one "…" (explained in the text).
 COMMON = {"materials", "coatings", "threads", "cancel", "progress", "lost_warning_fraction",
           "undersampled_waves", "mapping_warning", "mapping_limit", "max_recorded_rays"}
+
+
+def _module(path: str) -> object:
+    """raytatouille or the module at the dotted attribute path below it (e.g. "field.chain")."""
+    import raytatouille as rt
+
+    mod: object = rt
+    for part in path.split(".") if path else []:
+        mod = getattr(mod, part)
+    return mod
 
 
 def _clean(t: str) -> str:
@@ -142,7 +153,7 @@ def public_functions(module: str, cls: str) -> list[tuple[str, object]]:
         owner = getattr(rt, cls)
         names = [n for n in vars(owner) if not n.startswith("_") and callable(getattr(owner, n))]
         return [(n, getattr(owner, n)) for n in names if n not in ("to_dict", "to_json")]
-    mod = getattr(rt, module) if module else rt
+    mod = _module(module)
     names = getattr(mod, "__all__", [n for n in dir(mod) if not n.startswith("_")])
     out = []
     for n in names:
@@ -156,7 +167,7 @@ def public_functions(module: str, cls: str) -> list[tuple[str, object]]:
 def classes(module: str) -> list[str]:
     import raytatouille as rt
 
-    mod = getattr(rt, module) if module else rt
+    mod = _module(module)
     names = getattr(mod, "__all__", [])
     return [n for n in names if isinstance(getattr(mod, n, None), type)
             and not issubclass(getattr(mod, n), (BaseException, enum.Enum))]
