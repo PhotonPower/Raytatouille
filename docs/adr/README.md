@@ -69,6 +69,7 @@ Präzisierungen und Ergänzungen einer angenommenen Entscheidung kommen als dati
 | [0058](0058.md) | Phasenschicht mit polynomialer Gitterfrequenz (`chirped_grating`, Schema 0.15.0) | angenommen |
 | [0059](0059.md) | Bibliothek `rtt-field` – Felder mit Field Tracing (Schicht Auswertung, unabhängig von `rtt-analysis`; Nachtrag #285: Bausteine und Zielplattformen) | angenommen |
 | [0060](0060.md) | Oberflächenstreuung im nichtsequenziellen Tracer (M9, Stufe 2: Lambert, Gauß, ABg, tabellierte BSDF aus SpeckleBem) | angenommen |
+| [0061](0061.md) | Nichtsequenzielle Netzkörper aus Nurbforge-Geometrie (M9, Stufe 3; N2: Dreiecksnetz in `nonsequential.meshes`, Schnitt nach Woop) | angenommen |
 
 ## Vorlage
 
