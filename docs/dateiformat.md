@@ -1,8 +1,8 @@
 # Systemdateien `.rtt.json` erzeugen
 
 Kurzanleitung für das Dateiformat, das die Engine, die CLI (`rtt`) und der Raytatouille Explorer
-laden. Alle Beispiele hier wurden gegen Schema `0.15.x` geprüft (Schema 0.15). Dateien mit
-Schema 0.1 bis 0.14 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.15; ein `pickup` aus
+laden. Alle Beispiele hier wurden gegen Schema `0.16.x` geprüft (Schema 0.16). Dateien mit
+Schema 0.1 bis 0.15 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.16; ein `pickup` aus
 einer Datei vor 0.4 fällt dabei weg, mit der Warnung `io.pickup_dropped` (siehe
 „Parametertabelle“).
 Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/architecture.md`.
@@ -32,7 +32,7 @@ Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/a
 
 | Feld | Pflicht | Inhalt |
 | --- | --- | --- |
-| `schema_version` | ja | `"0.15.0"` (Muster `0.15.x`) |
+| `schema_version` | ja | `"0.16.0"` (Muster `0.16.x`) |
 | `name` | nein | Anzeigename |
 | `units` | ja | genau `{"length": "mm", "wavelength": "um"}` |
 | `environment` | nein | `temperature_c`, `pressure_atm`, `medium` (Standard: Luft nach Ciddor, 20 °C, 1 atm) |
@@ -94,6 +94,7 @@ braucht das Substrat, ohne `material` ist es ein Kompilierfehler.
 | `obscurations` | ab Schema 0.11 (ADR 0050, Punkt 3): Liste von Obskurationen, `{"type": "circular", "radius": r}`, `{"type": "rectangular", "half_width_x": h_x, "half_width_y": h_y}` oder `{"type": "elliptical", "semi_axis_x": a, "semi_axis_y": b}`, jeweils optional `decenter_x`, `decenter_y` (Mitte in lokalen Koordinaten, mm, Standard 0) und bei Rechteck und Ellipse `rotation_deg` θ (von +x nach +y, Standard 0). Maße und Versatz sind Params, keine Toleranzziele. Ein Strahl echt im Inneren einer Obskuration endet `Vignetted` an der Fläche; der Rand gehört zur Apertur (Toleranz 1e-9 mm). Auch ohne `aperture` erlaubt (z. B. Fenster mit Spinne). Eine zentrierte Kreis-Obskuration an der Blende wirkt wie `inner_radius` (exakte Ringzellen der PSF). Die Obskurationen schneiden das Profil im Layout nicht. ZMX-Export: eine Obskuration ohne Apertur und ohne Drehung; CSV: keine. Eine Datei vor 0.11 mit dem Schlüssel ist ein Lesefehler. |
 | `phases` | Phasenschichten: `{"type": "linear_grating", "lines_per_mm": G, "orientation_deg": ψ}` oder `{"type": "radial_phase", "normalization_radius": R, "coefficients": [c1, c2, …]}` (ADR 0025), ab Schema 0.15 auch `{"type": "chirped_grating", "lines_per_mm": [G0, G1, …], "normalization_radius": R, "orientation_deg": ψ}` (ADR 0058). Einheiten: G in 1/mm, ψ in Grad von der lokalen x- zur lokalen y-Achse (ψ = 0: Rillen parallel zur lokalen y-Achse), φ = 2πG(x cos ψ + y sin ψ); R in mm, Koeffizienten c_k in **rad** (nicht in Wellen, kein Faktor 2π), c1 gehört zu ρ², φ = Σ c_k ρ^{2k} mit ρ = r/R. Gechirptes Gitter: Liniendichte G(u) = Σ G_k (u/R)^k in 1/mm mit u = x cos ψ + y sin ψ (ψ wie beim linearen Gitter), φ = 2π ∫₀^u G du′; mindestens ein G_k, G_0 > 0 und R > 0 in mm (`phase.lines_per_mm_invalid`, `phase.radius_invalid`); G_k und R sind Params; mit nur G_0 ist es `linear_grating`. Die Werte gelten unverändert für jede Wellenlänge; das Vorzeichen von φ und der Ordnung nach ADR 0025, Punkte 1 bis 3 |
 | `diffraction_efficiency` | nur an Flächen mit `phases`: Leistungsanteil je Beugungsordnung, z. B. `[{"order": 1, "efficiency": 0.8}]`; fehlt das Feld, hat jede Ordnung 1, sonst haben nicht aufgeführte Ordnungen 0 |
+| `scatter` | ab Schema 0.16 (ADR 0060): Oberflächenstreuung im nichtsequenziellen Raytracing, siehe [unten](#oberflächenstreuung-scatter-ab-schema-016-adr-0060); sequenzielle Pfade und Analysen beachten das Feld nicht |
 | `interaction` | `fresnel` (Standard), `ideal_mirror`, `ideal_anti_reflection`, `absorber`, `ideal_beam_splitter` (`reflectance_s`, `reflectance_p`), `ideal_polarizer` (`transmission_axis`, `extinction_ratio`), `ideal_retarder` (`fast_axis`, `retardance_waves`), `ideal_lens` (`focal_length`, `object_distance`), `ideal_cylinder_lens` (`focal_length`, `axis_deg`, `object_distance`; ab Schema 0.5, siehe unten) oder `{"type": "coating", "name": "KATALOG:NAME"}`. Die Achsen von Polarisator und Retarder stehen in Elementkoordinaten. |
 
 Zahlenwerte dürfen auch als `{"value": …, "variable": true, "min": …, "max": …}` stehen: Das
@@ -529,6 +530,8 @@ und Analysen beachten den Abschnitt nicht. Alle Schlüssel sind optional:
 | `detectors` | `[]` | Detektoren, siehe unten |
 | `bodies` | `[]` | `{"element": "L1", "rim": "absorber"}`: der erzeugte Mantel einer Linse oder Platte absorbiert statt Fresnel (`rim`: `fresnel`, Standard, oder `absorber`) |
 | `stops` | `[]` | `{"element": "STO", "screen_scale": 3}`: der Schirm einer Blende reicht bis zum `screen_scale`-fachen Aperturmaß (Standard 2, > 1) |
+| `scatter_rays` | 1 | ab Schema 0.16: Proben je gestreutem Zweig bei `splitting: full`, ≥ 1 (ADR 0060, Punkt 3) |
+| `roulette` | aus | ab Schema 0.16: `{"threshold": w_rr}`, Russisches Roulette unter dem Gewicht w_rr > 0 (ADR 0060, Punkt 5); höchstens `min_relative_power` wirkt es nie (Warnung `nonsequential.roulette_ineffective`) |
 
 **Quellen.** Jede Quelle hat einen Namen (eindeutig unter den Quellen) und eine Art `kind`:
 
@@ -590,6 +593,48 @@ auf derselben Fläche mit verschiedenem `transparent`, und doppelte Einträge un
 Die Migration 0.13 → 0.14 ändert nur die Version. Der Abschnitt in einer Datei vor 0.14 ist ein
 Lesefehler. Beispiele: `tests/reference/m9/` (die Abnahmefälle von ADR 0057, Punkt 11).
 
+## Oberflächenstreuung `scatter` (ab Schema 0.16, ADR 0060)
+
+Eine Fläche kann im nichtsequenziellen Raytracing streuen. Das optionale Feld hat vier optionale
+Einträge:
+
+```json
+"scatter": {
+  "reflect": {"type": "lambert", "rho": 0.01},
+  "transmit": {"type": "abg", "a": 0.001, "b": 0.0001, "g": 2.0},
+  "target": {"element": "image"},
+  "q": 0.3
+}
+```
+
+- `reflect` streut in den Halbraum des reflektierten Zweigs (auch bei Totalreflexion),
+  `transmit` in den des gebrochenen Zweigs.
+- Modelle, alle Parameter Zahlen (keine Params, keine Toleranzziele):
+  - `{"type": "lambert", "rho": ρ}`, BSDF ρ/π, 0 ≤ ρ ≤ 1;
+  - `{"type": "gauss", "tis": T, "sigma": s}`, Gauß in den Richtungskosinus um die spiegelnde
+    Richtung mit dem 1/e-Radius s > 0, Integral T über die ganze Ebene, 0 ≤ T ≤ 1;
+  - `{"type": "abg", "a": A, "b": B, "g": g}`, BSDF A/(B + |β − β₀|^g) in 1/sr, A ≥ 0, B > 0,
+    g ≥ 0;
+  - `{"type": "table", "name": "KATALOG:NAME"}`, eine tabellierte BSDF (Katalog
+    `raytatouille-bsdf`, ADR 0060, Punkt 6).
+- `target`: Zielhilfe, entweder `{"element": NAME}` (die umschließende Kugel des Elements) oder
+  `{"sphere": {"centre": [x, y, z], "radius": r}}` in globalen Koordinaten, mm, r > 0. `q` ist
+  der Anteil der Proben, die zum Ziel gezogen werden, 0 < q < 1, Standard 0,5; `q` ohne `target`
+  ist ein Fehler.
+
+Was `validate` prüft (Codes `scatter.*`, siehe `docs/diagnostics.md`): die Bereiche der Parameter
+und von `q`, den Radius der Kugel, ein Ziel, das kein Element nennt, die Form `KATALOG:NAME` und
+eine Zielhilfe ohne Modell. Streuung an einer Seite ohne Zweig gibt eine Warnung: `transmit` an
+einem Absorber, einem idealen Spiegel oder einer Fläche eines Elements `mirror` (die Rückseite
+absorbiert), `reflect` an einem Absorber, idealen Polarisator, Retarder, einer idealen Linse oder
+Zylinderlinse und jede Streuung an einer Detektorfläche. Sequenzielle Pfade, Analysen und Optimierung beachten `scatter` nicht.
+
+Bis zum zweiten PR von #459 liest und prüft Raytatouille die Felder nur; der Tracer streut
+noch nicht.
+
+Die Migration 0.15 → 0.16 ändert nur die Version. `scatter`, `scatter_rays` und `roulette` in
+einer Datei vor 0.16 sind Lesefehler. Beispiel: `tests/reference/m9/plate_scatter.rtt.json`.
+
 ## Pfade
 
 `"events": "auto"` besucht alle Flächen in Baumreihenfolge: Linsen und Platten brechen, Spiegel
@@ -616,7 +661,7 @@ dahinter, der Detektor im paraxialen Fokus bei z = 106,442 mm.
 
 ```json
 {
-  "schema_version": "0.15.0",
+  "schema_version": "0.16.0",
   "name": "Plankonvex-Singlet",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": true}, {"um": 0.6563}],
@@ -697,7 +742,7 @@ def singlet(r1, r2, dicke, glas="CONST:1.5168", epd=20.0, bild_abstand=95.0, hal
 
     z_linse = 5.0
     return {
-        "schema_version": "0.15.0", "name": f"Singlet R1={r1} R2={r2}",
+        "schema_version": "0.16.0", "name": f"Singlet R1={r1} R2={r2}",
         "units": {"length": "mm", "wavelength": "um"},
         "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": True}, {"um": 0.6563}],
         "aperture": {"type": "epd", "value": epd},

@@ -1,0 +1,82 @@
+{
+  "schema_version": "0.16.0",
+  "name": "M9 stage 2: the plate of case 2 with surface scattering (ADR 0060, format example)",
+  "units": {"length": "mm", "wavelength": "um"},
+  "wavelengths": [
+    {"um": 0.5876, "reference": true}
+  ],
+  "aperture": {"type": "epd", "value": 20.0},
+  "fields": {
+    "points": [
+      {}
+    ]
+  },
+  "root": {
+    "type": "assembly",
+    "name": "system",
+    "children": [
+      {
+        "type": "plate",
+        "name": "P",
+        "pose": {"position": [0.0, 0.0, 5.0]},
+        "material": "CONST:1.5",
+        "surfaces": [
+          {
+            "id": "P.S1",
+            "aperture": {"type": "circular", "radius": 12.7},
+            "scatter": {
+              "reflect": {"type": "lambert", "rho": 0.01},
+              "transmit": {"type": "gauss", "tis": 0.02, "sigma": 0.05},
+              "target": {
+                "sphere": {"centre": [0.0, 0.0, 106.363], "radius": 20.0}
+              },
+              "q": 0.5
+            }
+          },
+          {
+            "id": "P.S2",
+            "pose": {"position": [0.0, 0.0, 4.0]},
+            "aperture": {"type": "circular", "radius": 12.7},
+            "scatter": {
+              "transmit": {"type": "abg", "a": 0.001, "b": 0.0001, "g": 2.0},
+              "target": {"element": "image"},
+              "q": 0.3
+            }
+          }
+        ]
+      },
+      {
+        "type": "detector",
+        "name": "image",
+        "pose": {"position": [0.0, 0.0, 106.363]},
+        "surfaces": [
+          {
+            "id": "IMG",
+            "aperture": {"type": "rectangular", "half_width_x": 20.0, "half_width_y": 20.0}
+          }
+        ]
+      }
+    ]
+  },
+  "paths": [
+    {"name": "main", "events": "auto"}
+  ],
+  "nonsequential": {
+    "seed": 20261127,
+    "scatter_rays": 4,
+    "roulette": {"threshold": 0.001},
+    "sources": [
+      {
+        "name": "beam",
+        "kind": "collimated",
+        "pose": {"position": [0.0, 0.0, -1.0]},
+        "shape": {"type": "circular", "radius": 1.0},
+        "power": 1.0,
+        "rays": 20000
+      }
+    ],
+    "detectors": [
+      {"name": "screen", "kind": "irradiance", "surface": "IMG"}
+    ]
+  }
+}

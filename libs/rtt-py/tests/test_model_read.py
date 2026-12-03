@@ -27,7 +27,7 @@ from raytatouille import model
 #: Every optional key is missing, so each first instance of a class in this system carries the
 #: parser's defaults. Required keys have arbitrary values; the stop-size aperture has no value.
 DEFAULTS_TEXT = """{
-  "schema_version": "0.15.0",
+  "schema_version": "0.16.0",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.5}],
   "aperture": {"type": "stop_size"},
@@ -133,6 +133,14 @@ SOURCE_SHAPE_CLASSES: dict[str, type] = {
     "circular": model.SourceCircle, "rectangular": model.SourceRectangle,
 }
 
+#: The scattering models of a surface (schema 0.16, ADR 0060, point 1); below ".../scatter/" these
+#: classes apply. No reference system has a table before its catalog (#459 PR 5); test_surface_scatter
+#: reads one on a changed copy of the defaults system.
+SCATTER_CLASSES: dict[str, type] = {
+    "lambert": model.LambertScatter, "gauss": model.GaussScatter, "abg": model.AbgScatter,
+    "table": model.TableScatter,
+}
+
 #: Operand types that also set an enum attribute: (attribute, value).
 OPERAND_ENUMS: dict[str, tuple[str, Any]] = {
     "efl": ("quantity", model.FirstOrderQuantity.EFL),
@@ -153,6 +161,8 @@ READ_ONLY_CLASSES: list[type] = [
     model.Criterion, model.MonteCarloDefaults,
     model.Nonsequential, model.NonseqSource, model.IrradianceDetectorSpec,
     model.IntensityDetectorSpec, model.NonseqBody, model.NonseqStop,
+    model.SurfaceScatter, model.ScatterTargetElement, model.ScatterTargetSphere,
+    model.LambertScatter, model.GaussScatter, model.AbgScatter,
     *(c for c in VARIANT_CLASSES.values() if c is not model.Assembly),
     *OBSCURATION_CLASSES.values(),
     *SOURCE_SHAPE_CLASSES.values(),
@@ -278,6 +288,14 @@ for _section in ({}, NONSEQ_DEFAULTS):  # first the empty section: Nonsequential
             {**json.loads(DEFAULTS_TEXT), "nonsequential": _section}))).items():
         DEFAULTS.setdefault(_cls, _obj)
 
+#: A surface with an empty field scatter (schema 0.16, ADR 0060: every key is optional), added to
+#: DEFAULTS in the same way; the models have only required keys.
+_with_scatter = json.loads(DEFAULTS_TEXT)
+_with_scatter["root"]["children"][0]["surfaces"][1]["scatter"] = {}
+for _cls, _obj in first_instances(rt.System.from_json(json.dumps(_with_scatter))).items():
+    DEFAULTS.setdefault(_cls, _obj)
+
+
 def check(expected: Any, actual: Any, where: str) -> None:
     """Compares a value of the file (JSON) with the typed copy; see the module docstring."""
     if isinstance(actual, Enum):
@@ -324,6 +342,7 @@ def check(expected: Any, actual: Any, where: str) -> None:
                 covered.add("type")
             else:  # a variant or an assembly
                 classes = (OBSCURATION_CLASSES if "/obscurations/" in at
+                           else SCATTER_CLASSES if "/scatter/" in at
                            else SOURCE_SHAPE_CLASSES if at.startswith("/nonsequential/sources/")
                            else VARIANT_CLASSES)
                 assert type(actual) is classes[value], at
@@ -347,6 +366,21 @@ def check(expected: Any, actual: Any, where: str) -> None:
             else:
                 assert (actual.material, actual.segment_materials) == (None, value), at
             covered |= {"material", "segment_materials"}
+        elif key == "target" and isinstance(actual, model.SurfaceScatter):
+            # {"element": name} or {"sphere": {...}} (ADR 0060, point 1): one class each.
+            target = actual.target
+            if "element" in value:
+                assert isinstance(target, model.ScatterTargetElement), at
+                assert target.element == value["element"] and len(value) == 1, at
+            else:
+                assert isinstance(target, model.ScatterTargetSphere), at
+                check(value["sphere"], target, f"{at}/sphere")
+                assert len(value) == 1, at
+            covered.add("target")
+        elif key == "roulette" and isinstance(actual, model.Nonsequential):
+            assert set(value) == {"threshold"}, at
+            check(value["threshold"], actual.roulette_threshold, f"{at}/threshold")
+            covered.add("roulette_threshold")
         elif key == "events" and isinstance(actual, model.Path):
             assert actual.automatic == (value == "auto"), at
             check([] if value == "auto" else value, actual.events, at)
@@ -616,6 +650,50 @@ def test_crystal_optic_axis_and_diffraction_efficiency() -> None:
     assert DEFAULTS[model.Element].optic_axis is None
     assert DEFAULTS[model.Surface].diffraction_efficiency is None
     for obj in (crystal, efficiency[0]):
+        for name in attributes(obj):
+            with pytest.raises(AttributeError):
+                setattr(obj, name, getattr(obj, name))
+        with pytest.raises(TypeError):
+            type(obj)()
+        with pytest.raises(TypeError):
+            hash(obj)
+
+
+def test_surface_scatter() -> None:
+    # Schema 0.16 (ADR 0060, point 1): the reference system m9/plate_scatter has Lambert, Gauss
+    # and ABg with both targets; a table and the defaults on a changed copy of the defaults system.
+    plate = element("m9/plate_scatter.rtt.json", "P")
+    first, second = (s.scatter for s in plate.surfaces)
+    assert first is not None and second is not None
+    assert isinstance(first.reflect, model.LambertScatter) and first.reflect.rho == 0.01
+    assert isinstance(first.transmit, model.GaussScatter)
+    assert (first.transmit.tis, first.transmit.sigma) == (0.02, 0.05)
+    assert isinstance(first.target, model.ScatterTargetSphere)
+    assert (first.target.centre, first.target.radius) == ([0.0, 0.0, 106.363], 20.0)
+    assert first.q == 0.5
+    assert second.reflect is None and isinstance(second.transmit, model.AbgScatter)
+    assert (second.transmit.a, second.transmit.b, second.transmit.g) == (0.001, 0.0001, 2.0)
+    assert isinstance(second.target, model.ScatterTargetElement)
+    assert (second.target.element, second.q) == ("image", 0.3)
+    section = rt.load(REFERENCE_DIR / "m9" / "plate_scatter.rtt.json").nonsequential
+    assert section is not None
+    assert (section.scatter_rays, section.roulette_threshold) == (4, 1e-3)
+    # defaults: no scattering, one sample per branch, no roulette
+    assert DEFAULTS[model.Surface].scatter is None
+    assert (DEFAULTS[model.Nonsequential].scatter_rays,
+            DEFAULTS[model.Nonsequential].roulette_threshold) == (1, None)
+    empty = DEFAULTS[model.SurfaceScatter]
+    assert (empty.reflect, empty.transmit, empty.target, empty.q) == (None, None, None, None)
+    data = json.loads(DEFAULTS_TEXT)
+    data["root"]["children"][0]["surfaces"][1]["scatter"] = {
+        "reflect": {"type": "table", "name": "BSDF:ground_glass"}}
+    lens = rt.System.from_json(json.dumps(data)).root.children[0]
+    assert isinstance(lens, model.Element)
+    surface = lens.surfaces[1]
+    assert surface.scatter is not None
+    table = surface.scatter.reflect
+    assert isinstance(table, model.TableScatter) and table.name == "BSDF:ground_glass"
+    for obj in (table, first, first.reflect, first.target, second.target):
         for name in attributes(obj):
             with pytest.raises(AttributeError):
                 setattr(obj, name, getattr(obj, name))

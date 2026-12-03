@@ -977,6 +977,29 @@ std::vector<Case> cases() {
        }},
       {"nonsequential.power_invalid", "/nonsequential/sources/0/power",
        [](System& s) { nonseq(s).sources[0].power = kNaN; }},
+      // --- schema 0.16 (#459): surface scattering and its options (ADR 0060)
+      {"nonsequential.roulette_ineffective", "/nonsequential/roulette/threshold",
+       [](System& s) { nonseq(s).roulette_threshold = 1e-9; }},
+      {"scatter.parameter_invalid", "/root/children/1/surfaces/0/scatter/reflect/rho",
+       [](System& s) {
+         rtt::model::SurfaceScatter sc;
+         sc.reflect = rtt::model::LambertScatter{2.0};
+         element(s, 1).surfaces[0].scatter = sc;
+       }},
+      {"scatter.side_without_branch", "/root/children/1/surfaces/0/scatter/transmit",
+       [](System& s) {
+         rtt::model::SurfaceScatter sc;
+         sc.transmit = rtt::model::LambertScatter{0.1};
+         element(s, 1).surfaces[0].scatter = sc;
+         element(s, 1).surfaces[0].interaction = rtt::model::IdealMirror{};
+       }},
+      {"scatter.target_invalid", "/root/children/1/surfaces/0/scatter/target/element",
+       [](System& s) {
+         rtt::model::SurfaceScatter sc;
+         sc.reflect = rtt::model::LambertScatter{0.1};
+         sc.target = rtt::model::ScatterTargetElement{"nobody"};
+         element(s, 1).surfaces[0].scatter = sc;
+       }},
       {"nonsequential.rays_invalid", "/nonsequential/sources/0/rays",
        [](System& s) { nonseq(s).sources[0].rays = (std::uint64_t{1} << 40U) + 1U; }},
       {"nonsequential.wavelength_invalid", "/nonsequential/sources/0/wavelengths/1",

@@ -142,6 +142,11 @@ struct Nonsequential {
   std::uint32_t max_depth = 64;      ///< > 0
   double min_relative_power = 1e-6;  ///< finite and >= 0
   double report_min_share = 1e-4;    ///< in [0, 1]
+  /// Samples per scattered branch with splitting "full" (ADR 0060, point 3), > 0.
+  std::uint32_t scatter_rays = 1;
+  /// Russian roulette below this weight, relative to the start weight like min_relative_power
+  /// (ADR 0060, point 5); none: off. Dimensionless, finite and > 0.
+  std::optional<double> roulette_threshold{};  // NOLINT(readability-redundant-member-init)
   std::vector<NonseqSource> sources;
   std::vector<NonseqDetector> detectors;
   std::vector<NonseqBody> bodies;  ///< at most one entry per element

@@ -144,7 +144,8 @@ void variant(const json& o,
 }
 
 void surface_keys(const json& s, const std::string& at) {
-  has_keys(s, {"id", "pose", "shape", "obscurations", "phases", "interaction"}, {"aperture"}, at);
+  has_keys(s, {"id", "pose", "shape", "obscurations", "phases", "interaction"},
+           {"aperture", "scatter"}, at);
   pose(s["pose"], at + "/pose");
   has_keys(s["shape"], {"base", "terms"}, {}, at + "/shape");
   variant(s["shape"]["base"],
@@ -207,6 +208,30 @@ void surface_keys(const json& s, const std::string& at) {
            {"ideal_lens", {"type", "focal_length"}},
            {"ideal_cylinder_lens", {"type", "focal_length", "axis_deg"}}},
           at + "/interaction");
+  if (s.contains("scatter")) {  // ADR 0060, point 1: every key optional, plain numbers
+    const json& sc = s["scatter"];
+    has_keys(sc, {}, {"reflect", "transmit", "target", "q"}, at + "/scatter");
+    const std::map<std::string, Keys> models = {{"lambert", {"type", "rho"}},
+                                                {"gauss", {"type", "tis", "sigma"}},
+                                                {"abg", {"type", "a", "b", "g"}},
+                                                {"table", {"type", "name"}}};
+    for (const char* side : {"reflect", "transmit"}) {
+      if (!sc.contains(side)) continue;
+      variant(sc[side], models, at + "/scatter/" + side, false);
+      for (const auto& item : sc[side].items()) {
+        if (item.key() != "type" && item.key() != "name") CHECK(item.value().is_number());
+      }
+    }
+    if (sc.contains("target")) {
+      const json& t = sc["target"];
+      CHECK(t.size() == 1);
+      if (t.contains("sphere")) {
+        has_keys(t["sphere"], {"centre", "radius"}, {}, at + "/scatter/target/sphere");
+      } else {
+        has_keys(t, {"element"}, {}, at + "/scatter/target");
+      }
+    }
+  }
 }
 
 void node_keys(const json& n, const std::string& where) {
@@ -234,9 +259,12 @@ void edit_form_keys(const json& e) {
   if (e.contains("nonsequential")) {
     const json& n = e["nonsequential"];
     has_keys(n,
-             {"splitting", "seed", "max_depth", "min_relative_power", "report_min_share", "sources",
-              "detectors", "bodies", "stops"},
-             {}, "/nonsequential");
+             {"splitting", "seed", "max_depth", "min_relative_power", "report_min_share",
+              "scatter_rays", "sources", "detectors", "bodies", "stops"},
+             {"roulette"}, "/nonsequential");
+    // ADR 0060, point 5: only if switched on, then with its threshold
+    if (n.contains("roulette"))
+      has_keys(n["roulette"], {"threshold"}, {}, "/nonsequential/roulette");
     const auto plain_pose = [](const json& p, const std::string& where) {
       has_keys(p, {"order", "position", "rotation_deg", "pivot"}, {}, where);
       for (const char* key : {"position", "rotation_deg", "pivot"}) {

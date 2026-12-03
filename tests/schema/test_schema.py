@@ -991,3 +991,52 @@ def test_0_15_needs_the_current_version():
     doc["schema_version"] = "0.14.0"
     with pytest.raises(jsonschema.ValidationError):
         VALIDATOR.validate(doc)
+
+
+SCATTER = M9 / "plate_scatter.rtt.json"
+
+
+def _scatter(doc):
+    return doc["root"]["children"][0]["surfaces"][0]["scatter"]
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: _scatter(d).update(reflect={"type": "table", "name": "BSDF:ground_glass"}),
+    lambda d: _scatter(d).update(target={"element": "image"}),
+    lambda d: _scatter(d).clear(),
+    lambda d: d["nonsequential"].pop("roulette"),
+], ids=["table", "element_target", "empty", "no_roulette"])
+def test_0_16_scatter_is_accepted(mutate):
+    # ADR 0060, point 1: four models, either target, every key optional
+    doc = load(SCATTER)
+    mutate(doc)
+    VALIDATOR.validate(doc)
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: _scatter(d)["target"].update(element="image"),
+    lambda d: _scatter(d).update(target={}),
+    lambda d: _scatter(d)["reflect"].update(type="phong"),
+    lambda d: _scatter(d)["transmit"].pop("sigma"),
+    lambda d: _scatter(d)["reflect"].update(sigma=0.1),
+    lambda d: _scatter(d).update(spin=1),
+    lambda d: _scatter(d)["target"]["sphere"].pop("radius"),
+    lambda d: d["nonsequential"].update(roulette={}),
+    lambda d: d["nonsequential"].update(roulette={"limit": 1e-3}),
+    lambda d: d["nonsequential"].update(scatter_rays=-1),
+    lambda d: d["nonsequential"].update(scatter_rays=1.5),
+], ids=["two_targets", "no_target", "unknown_model", "gauss_without_sigma", "extra_model_key",
+        "extra_key", "sphere_without_radius", "roulette_without_threshold", "roulette_extra_key",
+        "negative_rays", "fractional_rays"])
+def test_0_16_scatter_errors_are_rejected(mutate):
+    doc = load(SCATTER)
+    mutate(doc)
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)
+
+
+def test_0_16_needs_the_current_version():
+    doc = load(SCATTER)
+    doc["schema_version"] = "0.15.0"
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)

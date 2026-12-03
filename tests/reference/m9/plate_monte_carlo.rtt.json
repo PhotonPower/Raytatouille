@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.15.0",
+  "schema_version": "0.16.0",
   "name": "M9 case 2: the Fresnel plate of case 1 with Monte Carlo, within 4 sigma of T",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [

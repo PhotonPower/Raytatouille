@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/PhotonPower/Raytatouille/schema/raytatouille.schema.json",
-  "title": "Raytatouille system file (.rtt.json), schema 0.15",
-  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.14); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
+  "title": "Raytatouille system file (.rtt.json), schema 0.16",
+  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.15); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "units", "wavelengths", "aperture", "fields", "root", "paths"],
   "properties": {
-    "schema_version": {"type": "string", "pattern": "^0\\.15\\.[0-9]+$"},
+    "schema_version": {"type": "string", "pattern": "^0\\.16\\.[0-9]+$"},
     "name": {"type": "string"},
     "units": {
       "type": "object",
@@ -158,6 +158,13 @@
         "max_depth": {"$ref": "#/$defs/uint32"},
         "min_relative_power": {"type": "number"},
         "report_min_share": {"type": "number"},
+        "scatter_rays": {"$ref": "#/$defs/uint32"},
+        "roulette": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["threshold"],
+          "properties": {"threshold": {"type": "number"}}
+        },
         "sources": {"type": "array", "items": {"$ref": "#/$defs/nonseq_source"}},
         "detectors": {"type": "array", "items": {"$ref": "#/$defs/nonseq_detector"}},
         "bodies": {
@@ -672,8 +679,51 @@
             }
           }
         },
-        "interaction": {"$ref": "#/$defs/interaction"}
+        "interaction": {"$ref": "#/$defs/interaction"},
+        "scatter": {
+          "description": "Surface scattering in the non-sequential tracer (schema 0.16, ADR 0060): models for the reflected and the transmitted half space, an optional target aid and its fraction q. Ignored by sequential paths. Ranges (rho, tis in [0, 1], sigma > 0, A >= 0, B > 0, g >= 0, q in (0, 1), radius > 0), the target element and CATALOG:NAME of a table are checked by validate (scatter.*).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reflect": {"$ref": "#/$defs/scatter_model"},
+            "transmit": {"$ref": "#/$defs/scatter_model"},
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "element": {"type": "string"},
+                "sphere": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["centre", "radius"],
+                  "properties": {
+                    "centre": {"$ref": "#/$defs/vec3"},
+                    "radius": {"type": "number"}
+                  }
+                }
+              }
+            },
+            "q": {"type": "number"}
+          }
+        }
       }
+    },
+    "scatter_model": {
+      "description": "A scattering model (ADR 0060, point 2): lambert {rho}, gauss {tis, sigma} (direction cosines), abg {a, b, g} or a table {name: CATALOG:NAME}.",
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["type", "rho"],
+         "properties": {"type": {"const": "lambert"}, "rho": {"type": "number"}}},
+        {"type": "object", "additionalProperties": false, "required": ["type", "tis", "sigma"],
+         "properties": {"type": {"const": "gauss"}, "tis": {"type": "number"},
+                        "sigma": {"type": "number"}}},
+        {"type": "object", "additionalProperties": false, "required": ["type", "a", "b", "g"],
+         "properties": {"type": {"const": "abg"}, "a": {"type": "number"}, "b": {"type": "number"},
+                        "g": {"type": "number"}}},
+        {"type": "object", "additionalProperties": false, "required": ["type", "name"],
+         "properties": {"type": {"const": "table"}, "name": {"type": "string"}}}
+      ]
     },
     "shape": {
       "type": "object",

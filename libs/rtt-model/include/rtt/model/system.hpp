@@ -32,7 +32,7 @@ namespace rtt::model {
 /// dimensions as Param, ADR 0050; 0.12: the tilt of the object plane object.slope, ADR 0055;
 /// 0.13: exact constraints of the merit function, ADR 0056; 0.14: the section nonsequential,
 /// ADR 0057; 0.15: the phase layer chirped_grating, ADR 0058).
-inline constexpr std::string_view kSchemaVersion = "0.15.0";
+inline constexpr std::string_view kSchemaVersion = "0.16.0";
 
 struct Wavelength {
   double um = 0.0;  ///< vacuum wavelength in micrometre
