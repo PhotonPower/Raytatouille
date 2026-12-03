@@ -667,10 +667,63 @@ std::vector<DiffractionEfficiency> read_efficiency(const Json& j, const Ctx& c) 
   return out;
 }
 
+/// A scattering model of the field "scatter" (ADR 0060, point 1).
+ScatterModel read_scatter_model(const Json& j, const Ctx& c) {
+  if (!j.is_object()) c.fail("expected an object");
+  const std::string type = read_string(require(j, "type", c), c.at("type"));
+  if (type == "lambert") {
+    expect_object(j, c, {"type", "rho"});
+    return LambertScatter{read_number(require(j, "rho", c), c.at("rho"))};
+  }
+  if (type == "gauss") {
+    expect_object(j, c, {"type", "tis", "sigma"});
+    return GaussScatter{read_number(require(j, "tis", c), c.at("tis")),
+                        read_number(require(j, "sigma", c), c.at("sigma"))};
+  }
+  if (type == "abg") {
+    expect_object(j, c, {"type", "a", "b", "g"});
+    return AbgScatter{read_number(require(j, "a", c), c.at("a")),
+                      read_number(require(j, "b", c), c.at("b")),
+                      read_number(require(j, "g", c), c.at("g"))};
+  }
+  if (type == "table") {
+    expect_object(j, c, {"type", "name"});
+    return TableScatter{read_string(require(j, "name", c), c.at("name"))};
+  }
+  c.at("type").fail("unknown scattering model '" + type + "' (lambert, gauss, abg or table)");
+}
+
+/// The field "scatter" of a surface (ADR 0060, point 1).
+SurfaceScatter read_scatter(const Json& j, const Ctx& c) {
+  expect_object(j, c, {"reflect", "transmit", "target", "q"});
+  SurfaceScatter sc;
+  if (const Json* r = find(j, "reflect")) sc.reflect = read_scatter_model(*r, c.at("reflect"));
+  if (const Json* t = find(j, "transmit")) sc.transmit = read_scatter_model(*t, c.at("transmit"));
+  if (const Json* t = find(j, "target")) {
+    const Ctx tc = c.at("target");
+    expect_object(*t, tc, {"element", "sphere"});
+    const Json* element = find(*t, "element");
+    const Json* sphere = find(*t, "sphere");
+    if ((element == nullptr) == (sphere == nullptr)) {
+      tc.fail("a target is either {\"element\": name} or {\"sphere\": {...}}");
+    }
+    if (element != nullptr) {
+      sc.target = ScatterTargetElement{read_string(*element, tc.at("element"))};
+    } else {
+      const Ctx sp = tc.at("sphere");
+      expect_object(*sphere, sp, {"centre", "radius"});
+      sc.target = ScatterTargetSphere{read_vec3(require(*sphere, "centre", sp), sp.at("centre")),
+                                      read_number(require(*sphere, "radius", sp), sp.at("radius"))};
+    }
+  }
+  if (const Json* q = find(j, "q")) sc.q = read_number(*q, c.at("q"));
+  return sc;
+}
+
 Surface read_surface(const Json& j, const Ctx& c) {
   expect_object(j, c,
                 {"id", "pose", "shape", "aperture", "obscurations", "phases",
-                 "diffraction_efficiency", "interaction"});
+                 "diffraction_efficiency", "interaction", "scatter"});
   Surface s;
   s.id = SurfaceId(read_string(require(j, "id", c), c.at("id")));
   read_opt(j, "pose", c, s.pose, read_pose);
@@ -694,6 +747,7 @@ Surface read_surface(const Json& j, const Ctx& c) {
     s.diffraction_efficiency = read_efficiency(*d, c.at("diffraction_efficiency"));
   }
   read_opt(j, "interaction", c, s.interaction, read_interaction);
+  if (const Json* sc = find(j, "scatter")) s.scatter = read_scatter(*sc, c.at("scatter"));
   return s;
 }
 
@@ -832,6 +886,7 @@ struct Migration {
   bool before_0_13 = false;  ///< no exact constraints in the merit function (ADR 0056)
   bool before_0_14 = false;  ///< no section "nonsequential" (ADR 0057)
   bool before_0_15 = false;  ///< no phase layer "chirped_grating" (ADR 0058)
+  bool before_0_16 = false;  ///< no surface scattering (ADR 0060)
 };
 
 /// Checks the schema version of `j` and tells which migrations to the current version it needs.
@@ -862,6 +917,8 @@ struct Migration {
 /// - 0.13 -> 0.14 (ADR 0057, point 9): content unchanged, only the section "nonsequential" is new.
 /// - 0.14 -> 0.15 (ADR 0058, point 6): content unchanged, only the phase layer "chirped_grating"
 ///   is new.
+/// - 0.15 -> 0.16 (ADR 0060, point 1): content unchanged, only the surface field "scatter" and the
+///   options "scatter_rays" and "roulette" of "nonsequential" are new.
 Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
   const std::string ours(kSchemaVersion);
   const std::string mm = major_minor(version);
@@ -870,44 +927,54 @@ Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
     if (const Json* root = find(j, "root")) {
       check_material_forms(*root, Ctx().at("root"), mm == "0.2");
     }
-    return {true, true, true, true, true, true, true, true, true, true, true, true, true};
+    return {true, true, true, true, true, true, true, true, true, true, true, true, true, true};
   }
   if (mm == "0.3")
-    return {false, true, true, true, true, true, true, true, true, true, true, true, true};
+    return {false, true, true, true, true, true, true, true, true, true, true, true, true, true};
   if (mm == "0.4")
-    return {false, false, true, true, true, true, true, true, true, true, true, true, true};
+    return {false, false, true, true, true, true, true, true, true, true, true, true, true, true};
   if (mm == "0.5")
-    return {false, false, false, true, true, true, true, true, true, true, true, true, true};
+    return {false, false, false, true, true, true, true, true, true, true, true, true, true, true};
   if (mm == "0.6")
-    return {false, false, false, false, true, true, true, true, true, true, true, true, true};
+    return {false, false, false, false, true, true, true, true, true, true, true, true, true, true};
   if (mm == "0.7")
-    return {false, false, false, false, false, true, true, true, true, true, true, true, true};
+    return {false, false, false, false, false, true, true,
+            true,  true,  true,  true,  true,  true, true};
   if (mm == "0.8") {
-    return {false, false, false, false, false, false, true, true, true, true, true, true, true};
+    return {false, false, false, false, false, false, true,
+            true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.9") {
-    return {false, false, false, false, false, false, false, true, true, true, true, true, true};
+    return {false, false, false, false, false, false, false,
+            true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.10") {
-    return {false, false, false, false, false, false, false, false, true, true, true, true, true};
+    return {false, false, false, false, false, false, false,
+            false, true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.11") {
-    return {false, false, false, false, false, false, false, false, false, true, true, true, true};
+    return {false, false, false, false, false, false, false,
+            false, false, true,  true,  true,  true,  true};
   }
   if (mm == "0.12") {
-    return {false, false, false, false, false, false, false, false, false, false, true, true, true};
+    return {false, false, false, false, false, false, false,
+            false, false, false, true,  true,  true,  true};
   }
   if (mm == "0.13") {
     return {false, false, false, false, false, false, false,
-            false, false, false, false, true,  true};
+            false, false, false, false, true,  true,  true};
   }
   if (mm == "0.14") {
     return {false, false, false, false, false, false, false,
-            false, false, false, false, false, true};
+            false, false, false, false, false, true,  true};
   }
-  c.fail(
-      "incompatible schema_version '" + version + "', this build reads " + ours +
-      " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12, 0.13 and 0.14");
+  if (mm == "0.15") {
+    return {false, false, false, false, false, false, false,
+            false, false, false, false, false, false, true};
+  }
+  c.fail("incompatible schema_version '" + version + "', this build reads " + ours +
+         " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12, 0.13, 0.14 "
+         "and 0.15");
 }
 
 /// Files before 0.13 (ADR 0056): the key "constraint" of an operand (of the merit function, the
@@ -1115,6 +1182,26 @@ void check_0_15_forms(const Json& node, const Ctx& c) {
   if (const Json* children = find(node, "children"); children != nullptr && children->is_array()) {
     for (std::size_t i = 0; i < children->size(); ++i) {
       check_0_15_forms((*children)[i], c.at("children").at(i));
+    }
+  }
+}
+
+/// Files before 0.16 (ADR 0060): the surface field "scatter" is an error at its pointer.
+void check_0_16_forms(const Json& node, const Ctx& c) {
+  if (!node.is_object()) return;  // structural errors are reported by the reader
+  if (const Json* surfaces = find(node, "surfaces"); surfaces != nullptr && surfaces->is_array()) {
+    for (std::size_t i = 0; i < surfaces->size(); ++i) {
+      if (find((*surfaces)[i], "scatter") != nullptr) {
+        c.at("surfaces")
+            .at(i)
+            .at("scatter")
+            .fail("surface scattering needs schema_version 0.16 or later (ADR 0060)");
+      }
+    }
+  }
+  if (const Json* children = find(node, "children"); children != nullptr && children->is_array()) {
+    for (std::size_t i = 0; i < children->size(); ++i) {
+      check_0_16_forms((*children)[i], c.at("children").at(i));
     }
   }
 }
@@ -1731,7 +1818,7 @@ NonseqStop read_nonseq_stop(const Json& j, const Ctx& c) {
 Nonsequential read_nonsequential(const Json& j, const Ctx& c) {
   expect_object(j, c,
                 {"splitting", "seed", "max_depth", "min_relative_power", "report_min_share",
-                 "sources", "detectors", "bodies", "stops"});
+                 "scatter_rays", "roulette", "sources", "detectors", "bodies", "stops"});
   Nonsequential n;
   if (const Json* v = find(j, "splitting")) {
     n.splitting = read_enum(*v, c.at("splitting"), kNonseqSplittings);
@@ -1740,6 +1827,12 @@ Nonsequential read_nonsequential(const Json& j, const Ctx& c) {
   read_opt(j, "max_depth", c, n.max_depth, read_uint32);
   read_opt(j, "min_relative_power", c, n.min_relative_power, read_number);
   read_opt(j, "report_min_share", c, n.report_min_share, read_number);
+  read_opt(j, "scatter_rays", c, n.scatter_rays, read_uint32);
+  if (const Json* r = find(j, "roulette")) {
+    const Ctx rc = c.at("roulette");
+    expect_object(*r, rc, {"threshold"});
+    n.roulette_threshold = read_number(require(*r, "threshold", rc), rc.at("threshold"));
+  }
   read_list(j, "sources", c, n.sources, read_source);
   read_list(j, "detectors", c, n.detectors, read_detector);
   read_list(j, "bodies", c, n.bodies, read_body);
@@ -1840,6 +1933,19 @@ System read_system_tree(const Json& j, std::vector<Diagnostic>* warnings) {
   // Files before 0.15 (ADR 0058, point 6): a chirped grating is an error at its type.
   if (m.before_0_15) {
     if (const Json* root = find(j, "root")) check_0_15_forms(*root, c.at("root"));
+  }
+  // Files before 0.16 (ADR 0060, point 1): scattering and its nonsequential options are errors.
+  if (m.before_0_16) {
+    if (const Json* root = find(j, "root")) check_0_16_forms(*root, c.at("root"));
+    if (const Json* n = find(j, "nonsequential"); n != nullptr && n->is_object()) {
+      for (const char* key : {"scatter_rays", "roulette"}) {
+        if (find(*n, key) != nullptr) {
+          c.at("nonsequential")
+              .at(key)
+              .fail(std::string(key) + " needs schema_version 0.16 or later (ADR 0060)");
+        }
+      }
+    }
   }
   if (!m.before_0_4) return read_migrated(j, m);
   Json current = j;
@@ -2127,6 +2233,12 @@ class Writer {
     }
     if (edit_ || n.report_min_share != d.report_min_share) {
       o["report_min_share"] = num(n.report_min_share);
+    }
+    if (edit_ || n.scatter_rays != d.scatter_rays) o["scatter_rays"] = n.scatter_rays;
+    if (n.roulette_threshold) {
+      OJson r;
+      r["threshold"] = num(*n.roulette_threshold);
+      o["roulette"] = std::move(r);
     }
     OJson sources = OJson::array();
     for (const NonseqSource& src : n.sources) sources.push_back(source(src));
@@ -2570,6 +2682,51 @@ class Writer {
     }
     if (edit_ || !std::holds_alternative<Fresnel>(s.interaction))
       o["interaction"] = interaction(s.interaction);
+    if (s.scatter) o["scatter"] = scatter(*s.scatter);
+    return o;
+  }
+
+  // ADR 0060, point 1: the field "scatter" of a surface.
+  static OJson scatter_model(const ScatterModel& m) {
+    OJson o;
+    if (const auto* l = std::get_if<LambertScatter>(&m)) {
+      o["type"] = "lambert";
+      o["rho"] = num(l->rho);
+    } else if (const auto* g = std::get_if<GaussScatter>(&m)) {
+      o["type"] = "gauss";
+      o["tis"] = num(g->tis);
+      o["sigma"] = num(g->sigma);
+    } else if (const auto* a = std::get_if<AbgScatter>(&m)) {
+      o["type"] = "abg";
+      o["a"] = num(a->a);
+      o["b"] = num(a->b);
+      o["g"] = num(a->g);
+    } else {
+      o["type"] = "table";
+      o["name"] = std::get<TableScatter>(m).name;
+    }
+    return o;
+  }
+
+  static OJson scatter(const SurfaceScatter& sc) {
+    OJson o;
+    if (sc.reflect) o["reflect"] = scatter_model(*sc.reflect);
+    if (sc.transmit) o["transmit"] = scatter_model(*sc.transmit);
+    if (sc.target) {
+      OJson t;
+      const ScatterTarget& target = *sc.target;
+      if (const auto* e = std::get_if<ScatterTargetElement>(&target)) {
+        t["element"] = e->element;
+      } else {
+        const auto& sp = std::get<ScatterTargetSphere>(target);
+        OJson so;
+        so["centre"] = vec3(sp.centre);
+        so["radius"] = num(sp.radius);
+        t["sphere"] = std::move(so);
+      }
+      o["target"] = std::move(t);
+    }
+    if (sc.q) o["q"] = num(*sc.q);
     return o;
   }
 

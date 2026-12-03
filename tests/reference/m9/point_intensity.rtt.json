@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.15.0",
+  "schema_version": "0.16.0",
   "name": "M9 case 6: polar intensity of a point source (cone 60 deg), I = Phi/(2 pi (1 - cos theta_max)) (NBS TN 910-1, Eq. (A2-10)); the rays pass the opening of a stop (radius 50 mm at z = 20 mm)",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [

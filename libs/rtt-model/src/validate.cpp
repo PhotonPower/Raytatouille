@@ -120,6 +120,7 @@ class Validator {
     check_optimization();
     check_tolerances();
     if (system_.nonsequential) check_nonsequential(*system_.nonsequential);  // after the tree
+    check_scatter_targets();  // after the tree: the target elements are known
     return std::move(out_);
   }
 
@@ -468,6 +469,17 @@ class Validator {
       }
       check_pose_values(e.surfaces[i].pose, sloc + "/pose");
       check_surface(e.surfaces[i], sloc);
+      if (e.kind == ElementKind::Detector && e.surfaces[i].scatter) {
+        // a detector face skips the candidates of the event (ADR 0060, point 1)
+        report("scatter.side_without_branch", sloc + "/scatter",
+               "a detector surface has no branches to scatter");
+      }
+      if (const auto& scatter = e.surfaces[i].scatter;
+          e.kind == ElementKind::Mirror && scatter && scatter->transmit) {
+        // the back of a mirror absorbs: no refracted branch (ADR 0060, points 1 and 9)
+        report("scatter.side_without_branch", sloc + "/scatter/transmit",
+               "a mirror surface has no transmitted branch");
+      }
       check_ideal_lens_place(e, i, sloc);
       // For aperture.stop (ADR 0039, point 8): the first surface of each id.
       surface_info_.try_emplace(
@@ -557,6 +569,93 @@ class Validator {
       check_efficiency(s, *efficiency, loc + "/diffraction_efficiency");
     }
     check_interaction(s.interaction, loc + "/interaction");
+    if (s.scatter) check_scatter(s, *s.scatter, loc + "/scatter");
+  }
+
+  // ========================================================== scattering =====
+  //
+  // The field "scatter" of a surface (ADR 0060, points 1 and 9). The crystal check needs the
+  // media and is done by compile.
+
+  void check_scatter_model(const ScatterModel& m, const std::string& loc) {
+    const auto bad = [&](const std::string& key, const std::string& what) {
+      report("scatter.parameter_invalid", loc + "/" + key, what);
+    };
+    const auto unit = [](double x) { return std::isfinite(x) && x >= 0.0 && x <= 1.0; };
+    if (const auto* l = std::get_if<LambertScatter>(&m)) {
+      if (!unit(l->rho)) bad("rho", "rho must be in [0, 1]");
+    } else if (const auto* g = std::get_if<GaussScatter>(&m)) {
+      if (!unit(g->tis)) bad("tis", "tis must be in [0, 1]");
+      if (!(std::isfinite(g->sigma) && g->sigma > 0.0))
+        bad("sigma", "sigma must be finite and > 0");
+    } else if (const auto* a = std::get_if<AbgScatter>(&m)) {
+      if (!(std::isfinite(a->a) && a->a >= 0.0)) bad("a", "A must be finite and >= 0");
+      if (!(std::isfinite(a->b) && a->b > 0.0)) bad("b", "B must be finite and > 0");
+      if (!(std::isfinite(a->g) && a->g >= 0.0)) bad("g", "g must be finite and >= 0");
+    } else {
+      const auto& t = std::get<TableScatter>(m);
+      const auto colon = t.name.find(':');
+      if (colon == std::string::npos || colon == 0 || colon + 1 == t.name.size()) {
+        bad("name", "a table is referenced as CATALOG:NAME");
+      }
+    }
+  }
+
+  void check_scatter(const Surface& s, const SurfaceScatter& sc, const std::string& loc) {
+    if (sc.reflect) check_scatter_model(*sc.reflect, loc + "/reflect");
+    if (sc.transmit) {
+      check_scatter_model(*sc.transmit, loc + "/transmit");
+      // no refracted branch behind an absorber or an ideal mirror (ADR 0060, point 9)
+      if (std::holds_alternative<Absorber>(s.interaction) ||
+          std::holds_alternative<IdealMirror>(s.interaction)) {
+        report("scatter.side_without_branch", loc + "/transmit",
+               "the interaction of this surface has no transmitted branch");
+      }
+    }
+    // only a transmitted branch: absorber, ideal polarizer, retarder and lenses (decision 2 on
+    // #459, 2026-12-03)
+    if (sc.reflect && (std::holds_alternative<Absorber>(s.interaction) ||
+                       std::holds_alternative<IdealPolarizer>(s.interaction) ||
+                       std::holds_alternative<IdealRetarder>(s.interaction) ||
+                       std::holds_alternative<IdealLens>(s.interaction) ||
+                       std::holds_alternative<IdealCylinderLens>(s.interaction))) {
+      report("scatter.side_without_branch", loc + "/reflect",
+             "the interaction of this surface has no reflected branch");
+    }
+    if (sc.q && !(std::isfinite(*sc.q) && *sc.q > 0.0 && *sc.q < 1.0)) {
+      report("scatter.target_invalid", loc + "/q", "q must be in (0, 1)");
+    }
+    if (sc.q && !sc.target) {
+      report("scatter.target_invalid", loc + "/q", "q needs a target");
+    }
+    if (sc.target) {
+      const ScatterTarget& target = *sc.target;
+      if (const auto* e = std::get_if<ScatterTargetElement>(&target)) {
+        scatter_targets_.emplace_back(e->element, loc + "/target/element");
+      } else {
+        const auto& sp = std::get<ScatterTargetSphere>(target);
+        if (!(std::isfinite(sp.centre[0]) && std::isfinite(sp.centre[1]) &&
+              std::isfinite(sp.centre[2]))) {
+          report("scatter.target_invalid", loc + "/target/sphere/centre",
+                 "the centre must be finite");
+        }
+        if (!(std::isfinite(sp.radius) && sp.radius > 0.0)) {
+          report("scatter.target_invalid", loc + "/target/sphere/radius",
+                 "the radius must be finite and > 0");
+        }
+      }
+    }
+    if (!sc.reflect && !sc.transmit && (sc.target || sc.q)) {
+      report("scatter.target_invalid", loc, "a target without a scattering model");
+    }
+  }
+
+  void check_scatter_targets() {
+    for (const auto& [name, loc] : scatter_targets_) {
+      if (!element_kinds_.contains(name)) {
+        report("scatter.target_invalid", loc, "unknown element '" + name + "'");
+      }
+    }
   }
 
   /// Efficiency per diffraction order (ADR 0025, point 5); `list` is the surface's list.
@@ -2119,6 +2218,19 @@ class Validator {
       report("nonsequential.option_invalid", loc + "/report_min_share",
              "report_min_share must be in [0, 1]");
     }
+    if (n.scatter_rays == 0) {
+      report("nonsequential.option_invalid", loc + "/scatter_rays", "scatter_rays must be > 0");
+    }
+    if (n.roulette_threshold) {
+      const double w = *n.roulette_threshold;
+      if (!(std::isfinite(w) && w > 0.0)) {
+        report("nonsequential.option_invalid", loc + "/roulette/threshold",
+               "the roulette threshold must be finite and > 0");
+      } else if (w <= n.min_relative_power) {
+        report("nonsequential.roulette_ineffective", loc + "/roulette/threshold",
+               "the roulette threshold is at most min_relative_power: roulette never acts");
+      }
+    }
     std::unordered_map<std::string, std::string> names;
     for (std::size_t i = 0; i < n.sources.size(); ++i) {
       const std::string at = idx(loc + "/sources", i);
@@ -2356,6 +2468,7 @@ class Validator {
   std::unordered_set<std::string> node_locations_;
   /// Kind of each named element, for nonsequential bodies and stops (ADR 0057, point 9).
   std::unordered_map<std::string, ElementKind> element_kinds_;
+  std::vector<std::pair<std::string, std::string>> scatter_targets_;  ///< (element, pointer)
   /// Location and effective state of each Stop element (ADR 0049, point 3).
   struct StopInfo {
     std::string location;

@@ -490,6 +490,10 @@ void bind_nonsequential(nb::module_& m) {
               "A branch ends below this share of its start weight.")
       .def_ro("report_min_share", &model::Nonsequential::report_min_share,
               "Smallest share of the source power a path needs for the report.")
+      .def_ro("scatter_rays", &model::Nonsequential::scatter_rays,
+              "Samples per scattered branch with splitting full (schema 0.16, ADR 0060).")
+      .def_ro("roulette_threshold", &model::Nonsequential::roulette_threshold,
+              "Russian roulette below this weight; None: off (schema 0.16, ADR 0060).")
       .def_ro("sources", &model::Nonsequential::sources, "NonseqSource list in file order.")
       .def_ro("detectors", &model::Nonsequential::detectors,
               "IrradianceDetectorSpec or IntensityDetectorSpec in file order.")
@@ -998,6 +1002,41 @@ void bind_model_tree(nb::module_& m) {
       .def_ro("order", &model::DiffractionEfficiency::order, "Diffraction order.")
       .def_ro("efficiency", &model::DiffractionEfficiency::efficiency,
               "Power fraction of the order, 0 ... 1, dimensionless.");
+  // surface scattering (schema 0.16, ADR 0060; no effect in the tracer before #459 PR 2)
+  read_only_class<model::LambertScatter>(m, "LambertScatter",
+                                         "Lambert scatterer, BSDF rho / pi (read-only copy).")
+      .def_ro("rho", &model::LambertScatter::rho, "TIS = rho, 0 ... 1.");
+  read_only_class<model::GaussScatter>(
+      m, "GaussScatter",
+      "Gaussian in direction cosines around the specular direction (read-only copy).")
+      .def_ro("tis", &model::GaussScatter::tis, "Integral over the whole plane, 0 ... 1.")
+      .def_ro("sigma", &model::GaussScatter::sigma, "1/e radius in direction cosines.");
+  read_only_class<model::AbgScatter>(m, "AbgScatter",
+                                     "ABg model A / (B + |beta - beta_0|^g) (read-only copy).")
+      .def_ro("a", &model::AbgScatter::a, "A in 1/sr.")
+      .def_ro("b", &model::AbgScatter::b, "B, dimensionless.")
+      .def_ro("g", &model::AbgScatter::g, "g, dimensionless.");
+  read_only_class<model::TableScatter>(m, "TableScatter",
+                                       "Tabulated BSDF from a catalog (read-only copy).")
+      .def_ro("name", &model::TableScatter::name, "Reference CATALOG:NAME.");
+  read_only_class<model::ScatterTargetElement>(
+      m, "ScatterTargetElement", "Target aid: the bounding sphere of an element (read-only copy).")
+      .def_ro("element", &model::ScatterTargetElement::element, "Element name.");
+  read_only_class<model::ScatterTargetSphere>(m, "ScatterTargetSphere",
+                                              "Target aid: a sphere, global mm (read-only copy).")
+      .def_ro("centre", &model::ScatterTargetSphere::centre, "Centre (x, y, z) in mm.")
+      .def_ro("radius", &model::ScatterTargetSphere::radius, "Radius in mm.");
+  read_only_class<model::SurfaceScatter>(
+      m, "SurfaceScatter",
+      "The field scatter of a surface (schema 0.16, ADR 0060; read-only copy). Models: "
+      "LambertScatter, GaussScatter, AbgScatter, TableScatter.")
+      .def_ro("reflect", &model::SurfaceScatter::reflect,
+              "Model for the reflected half space, or None.")
+      .def_ro("transmit", &model::SurfaceScatter::transmit,
+              "Model for the transmitted half space, or None.")
+      .def_ro("target", &model::SurfaceScatter::target,
+              "ScatterTargetElement, ScatterTargetSphere or None.")
+      .def_ro("q", &model::SurfaceScatter::q, "Fraction of the target technique, or None.");
   read_only_class<model::Surface>(m, "Surface",
                                   "Surface with its layer stack (read-only copy): shape, "
                                   "aperture, phases, interaction.")
@@ -1017,6 +1056,8 @@ void bind_model_tree(nb::module_& m) {
       .def_ro("diffraction_efficiency", &model::Surface::diffraction_efficiency,
               "Efficiency per diffraction order (DiffractionEfficiency); None: every order has "
               "efficiency 1. If given, orders not listed have efficiency 0.")
+      .def_ro("scatter", &model::Surface::scatter,
+              "Surface scattering in the non-sequential tracer (SurfaceScatter), or None.")
       .def_ro("interaction", &model::Surface::interaction,
               "Interaction (Fresnel, IdealMirror, IdealAntiReflection, IdealBeamSplitter, "
               "CoatingRef, IdealPolarizer, IdealRetarder, Absorber, IdealLens, "

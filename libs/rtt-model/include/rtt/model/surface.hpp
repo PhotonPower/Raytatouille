@@ -398,6 +398,71 @@ struct DiffractionEfficiency {
   bool operator==(const DiffractionEfficiency&) const = default;
 };
 
+// ------------------------------------------------------------ scattering -----
+// Surface scattering in the non-sequential tracer (ADR 0060, point 1). The models split the
+// power of the specular branch on their side: w (1 - TIS) specular, w TIS scattered. Plain
+// numbers, not Param (as DiffractionEfficiency; ADR 0060, addendum PR 1). Ignored by sequential
+// paths, analyses and optimization.
+
+/// Lambert scatterer, BSDF rho / pi in 1/sr (NBS Monograph 160, Eq. (C4)); TIS = rho.
+struct LambertScatter {
+  double rho = 0.0;  ///< dimensionless, 0 <= rho <= 1
+  bool operator==(const LambertScatter&) const = default;
+};
+
+/// Gaussian in direction cosines around the specular direction,
+/// f = tis / (pi sigma^2) exp(-|beta - beta_0|^2 / sigma^2) (ADR 0060, point 2). The direction
+/// cosines (alpha, beta) refer to the local x and y axes of the surface, whichever side the ray
+/// comes from, in the medium of the branch; beta_0 is the tangential part of the specular
+/// (reflected or refracted) direction.
+struct GaussScatter {
+  double tis = 0.0;    ///< integral over the whole plane, dimensionless, 0 <= tis <= 1
+  double sigma = 0.1;  ///< 1/e radius in direction cosines, dimensionless, > 0
+  bool operator==(const GaussScatter&) const = default;
+};
+
+/// ABg model f = A / (B + |beta - beta_0|^g) in direction cosines (ADR 0060, point 2), in the
+/// same local coordinates as GaussScatter.
+struct AbgScatter {
+  double a = 0.0;  ///< A in 1/sr, >= 0
+  double b = 1.0;  ///< B, dimensionless, > 0
+  double g = 2.0;  ///< g, dimensionless, >= 0
+  bool operator==(const AbgScatter&) const = default;
+};
+
+/// Tabulated BSDF from a catalog (ADR 0060, point 6), reference "CATALOG:NAME".
+struct TableScatter {
+  std::string name;  ///< "CATALOG:NAME"
+  bool operator==(const TableScatter&) const = default;
+};
+
+using ScatterModel = std::variant<LambertScatter, GaussScatter, AbgScatter, TableScatter>;
+
+/// Target aid: the bounding sphere of an element (ADR 0060, point 4).
+struct ScatterTargetElement {
+  std::string element;  ///< name of an element
+  bool operator==(const ScatterTargetElement&) const = default;
+};
+
+/// Target aid: a sphere in global coordinates (mm).
+struct ScatterTargetSphere {
+  std::array<double, 3> centre{};  ///< mm, finite
+  double radius = 1.0;             ///< mm, > 0
+  bool operator==(const ScatterTargetSphere&) const = default;
+};
+
+using ScatterTarget = std::variant<ScatterTargetElement, ScatterTargetSphere>;
+
+/// The field "scatter" of a surface (ADR 0060, point 1).
+struct SurfaceScatter {
+  std::optional<ScatterModel> reflect;   ///< into the half space of the reflected branch
+  std::optional<ScatterModel> transmit;  ///< into the half space of the refracted branch
+  std::optional<ScatterTarget> target;   ///< target aid
+  /// Fraction of the target technique, 0 < q < 1; empty: 0.5 with a target, 0 without.
+  std::optional<double> q{};  // NOLINT(readability-redundant-member-init)
+  bool operator==(const SurfaceScatter&) const = default;
+};
+
 struct Surface {
   SurfaceId id;
   Pose pose;  ///< placement in the element
@@ -414,6 +479,8 @@ struct Surface {
   /// without an aperture. The last members carry explicit initializers, so that aggregate
   /// initialisations stay free of -Wmissing-field-initializers.
   std::vector<Obscuration> obscurations{};  // NOLINT(readability-redundant-member-init)
+  /// Surface scattering in the non-sequential tracer (ADR 0060); ignored sequentially.
+  std::optional<SurfaceScatter> scatter{};  // NOLINT(readability-redundant-member-init)
   bool operator==(const Surface&) const = default;
 };
 
