@@ -3,6 +3,7 @@
 #include <oneapi/tbb/blocked_range.h>
 #include <oneapi/tbb/parallel_for.h>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -58,16 +59,99 @@ struct Candidate {
   int order = 0;
 };
 
-/// A ray in flight: its state, the mode it entered a crystal with, its depth and the number of
-/// Monte Carlo draws made for it.
+/// A ray in flight: its state, the mode it entered a crystal with and its depth.
 struct Branch {
   RayState ray;
   CrystalMode mode = CrystalMode::None;
   std::uint32_t last_face = kNoFace;
   std::uint32_t depth = 0;
-  std::uint32_t draws = 0;
   std::vector<PathStep> steps;  ///< events so far, only with TraceOptions::path_report
 };
+
+/// One branch of an event after the split into specular and scattered parts (ADR 0060, point 3):
+/// candidate `cand` with `weight`; a scattered option draws its direction.
+struct Option {
+  std::size_t cand = 0;
+  bool scattered = false;
+  double weight = 0.0;
+};
+
+/// The model on the side of a candidate kind (ADR 0060, point 1): `reflect` for Reflect,
+/// `transmit` for Refract and Transmit; none otherwise (crystal modes: compile rejects scatter
+/// at crystal elements, scatter.crystal).
+const model::ScatterModel* scatter_model(const CompiledSurface& s, EventKind kind) noexcept {
+  if (!s.scatter) return nullptr;
+  const model::SurfaceScatter& sc = *s.scatter;
+  if (kind == EventKind::Reflect) return sc.reflect ? &*sc.reflect : nullptr;
+  if (kind == EventKind::Refract || kind == EventKind::Transmit)
+    return sc.transmit ? &*sc.transmit : nullptr;
+  return nullptr;
+}
+
+/// TIS of a model (ADR 0060, point 2): Lambert rho (NBS 160, Eq. (C4): f = rho / pi integrates
+/// to rho over the projected hemisphere). trace() rejects the other models before the run.
+double total_integrated_scatter(const model::ScatterModel& m) noexcept {
+  const auto* lambert = std::get_if<model::LambertScatter>(&m);
+  return lambert != nullptr ? lambert->rho : 0.0;
+}
+
+/// A unit vector perpendicular to the unit vector k.
+math::Vec3 perpendicular(const math::Vec3& k) noexcept {
+  const math::Vec3 helper = std::abs(k.x()) < 0.9 ? math::Vec3::UnitX() : math::Vec3::UnitY();
+  return k.cross(helper).normalized();
+}
+
+/// The scattered ray of the specular result `specular` (ADR 0060, points 2 and 3): Lambert
+/// direction for (u1, u2) in [0, 1)^2 by Malley (PBRT 4ed, §A.5.3) with the polar disc of §A.5.1,
+/// rho = sqrt(u1), phi = 2 pi u2, gamma = sqrt(1 - u1), in the frame (t1, t2, n_s) at the hit:
+/// n_s the unit normal turned into the half space of the specular direction, t1 the local x axis
+/// of the surface projected into the tangent plane (the local y axis if x is nearly normal),
+/// t2 = n x t1 with n the normal of the face orientation, so that the frame does not depend on
+/// the side (ADR 0060, point 2; for a plane surface the local x and y axes). Unpolarized (ADR 0060,
+/// point 2): P is the real rotation with P k_0 = k_s (trace::rotation_between, through -k_0 if k_0
+/// . k_s < 0), so ||P_T||^2 / 2 = 1 and the weight is the power factor s (ADR 0021).
+RayState scattered_ray(const RayState& specular,
+                       const SceneHit& hit,
+                       const CompiledSurface& s,
+                       const math::Vec3& k0,
+                       double weight,
+                       double u1,
+                       double u2) noexcept {
+  const math::Vec3 n = specular.dir.dot(hit.normal) >= 0.0 ? hit.normal : math::Vec3(-hit.normal);
+  const math::Mat3& axes = s.to_global.rotation();
+  math::Vec3 t1 = axes.col(0) - axes.col(0).dot(n) * n;
+  if (!(t1.norm() > 1e-6)) t1 = axes.col(1) - axes.col(1).dot(n) * n;
+  t1.normalize();
+  const math::Vec3 t2 = hit.normal.cross(t1);
+  const double rho = std::sqrt(u1);
+  const double phi = 2.0 * std::numbers::pi * u2;
+  const double gamma = std::sqrt(1.0 - u1);
+  const math::Vec3 k =
+      (rho * std::cos(phi) * t1 + rho * std::sin(phi) * t2 + gamma * n).normalized();
+  // pos, last_surface, opl and q stay those of the specular ray; the non-sequential tracer uses
+  // neither the optical path nor Q.
+  RayState out = specular;
+  out.dir = k;
+  out.wave = k;
+  out.mode_index = 0.0;
+  out.status = trace::RayStatus::Alive;
+  math::Mat3 p;
+  if (k0.dot(k) >= 0.0) {
+    p = trace::rotation_between(k0, k);
+  } else {
+    // The half turn about a unit axis a perpendicular to k_0 maps k_0 to -k_0: 2 a a^T - I, by
+    // elements (GCC 13 -O3 with Eigen 5.0.1 reports -Wnull-dereference for the outer product).
+    const math::Vec3 a = perpendicular(k0);
+    math::Mat3 half_turn;
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) half_turn(r, c) = 2.0 * a[r] * a[c] - (r == c ? 1.0 : 0.0);
+    }
+    p = trace::rotation_between(-k0, k) * half_turn;
+  }
+  out.prt = p.cast<math::Complex>();
+  out.weight = weight;
+  return out;
+}
 
 /// Read-only data of a run, shared by all blocks.
 struct Run {
@@ -133,6 +217,7 @@ class PathTable {
       fnv1a(h, st.face);
       fnv1a(h, static_cast<std::uint8_t>(st.kind));
       fnv1a(h, static_cast<std::uint32_t>(st.order));
+      fnv1a(h, static_cast<std::uint8_t>(st.scattered));
     }
     std::vector<std::uint32_t>& slots = index_[h];
     for (const std::uint32_t k : slots) {
@@ -178,6 +263,7 @@ Balance empty_balance(std::size_t faces) {
   b.detected.assign(faces, 0.0);
   b.absorbed.assign(faces, 0.0);
   b.passed.assign(faces, 0.0);
+  b.scattered.assign(faces, 0.0);
   return b;
 }
 
@@ -301,21 +387,35 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
   const TraceOptions& o = run.options;
   const math::PhiloxKey key{static_cast<std::uint32_t>(o.seed),
                             static_cast<std::uint32_t>(o.seed >> 32)};
-  const auto draw = [&](std::uint32_t j) {
-    // Counter of ADR 0057, point 5, with the wavelength in the first word (Nachtrag Review PR 1,
-    // c); draws 0-2 are reserved for the start ray (PR 4).
+  // Counter of ADR 0057, point 5, with the wavelength in the first word (Nachtrag Review PR 1,
+  // c); values 0-2 are reserved for the start ray (PR 4). j runs over all branches of the start
+  // ray, and each counter value gives two numbers (ADR 0060, point 3).
+  std::uint32_t j = 0;
+  std::array<std::uint32_t, 4> words{};
+  bool second = false;
+  const auto begin_event = [&] { second = false; };
+  const auto next = [&] {
+    if (second) {
+      second = false;
+      return math::uniform53(words[2], words[3]);
+    }
     const math::PhiloxCounter counter{(source << 16) | wl, static_cast<std::uint32_t>(index),
                                       static_cast<std::uint32_t>(index >> 32), 3 + j};
-    const auto w = math::philox4x32_10(counter, key);
-    return math::uniform53(w[0], w[1]);
+    words = math::philox4x32_10(counter, key);
+    ++j;
+    second = true;
+    return math::uniform53(words[0], words[1]);
   };
 
   std::vector<Branch> stack;
   std::vector<Candidate> cands;
   std::vector<RayState> results;
+  std::vector<Option> options;
+  std::vector<Branch> children;
   Branch first;
   first.ray.pos = start.position;
   first.ray.dir = start.direction.normalized();
+  const math::Vec3 k0 = first.ray.dir;  // P k_0 = k (ADR 0021)
   first.ray.wave = first.ray.dir;
   first.ray.last_surface = trace::kNoSurface;
   stack.push_back(first);
@@ -398,8 +498,11 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
                              std::holds_alternative<model::CoatingRef>(s.interaction) ||
                              std::holds_alternative<model::IdealAntiReflection>(s.interaction);
       const bool orders = !s.phase_functions.empty() && s.diffraction_efficiency.has_value();
+      // With a transmit model the face scatters there (decision 3 on #459).
+      const bool transmit_model = s.scatter && s.scatter->transmit;
       if (interface && same && !inside && !orders && face.kind != FaceKind::Mirror &&
-          cands.size() == 1 && cands[0].kind == EventKind::Transmit && cands[0].order == 0) {
+          !transmit_model && cands.size() == 1 && cands[0].kind == EventKind::Transmit &&
+          cands[0].order == 0) {
         br.ray = moved;
         br.last_face = hit.face;
         continue;
@@ -469,6 +572,21 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
         break;
       }
 
+      // Split each branch with a model on its side into specular and scattered (ADR 0060,
+      // point 3); without scattering the options are the candidates with their weights.
+      options.clear();
+      for (std::size_t i = 0; i < results.size(); ++i) {
+        const double w = results[i].weight;
+        const model::ScatterModel* m = scatter_model(s, cands[i].kind);
+        const double tis = m != nullptr && w > 0.0 ? total_integrated_scatter(*m) : 0.0;
+        if (tis > 0.0) {
+          options.push_back({i, false, w * (1.0 - tis)});
+          options.push_back({i, true, w * tis});
+        } else {
+          options.push_back({i, false, w});
+        }
+      }
+
       const std::uint32_t depth = br.depth + 1;
       const auto next_mode = [&](EventKind k) {
         if (k == EventKind::Ordinary) return CrystalMode::Ordinary;
@@ -479,25 +597,36 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
       const auto cut = [&](double weight) {
         return depth > o.max_depth || weight < o.min_relative_power;
       };
+      const auto step = [&](const Option& opt) {
+        return PathStep{hit.face, cands[opt.cand].kind, cands[opt.cand].order, opt.scattered};
+      };
+      begin_event();
       if (o.splitting == Splitting::MonteCarlo) {
         // Branch i with p_i = w_i / W; the ray keeps P_i and gets the weight W (Nachtrag Review
         // PR 1, a; PBRT 4ed, Eq. (2.16) with one sample, §9.5).
-        const double u = draw(br.draws) * total;
-        ++br.draws;
-        std::size_t pick = results.size();
+        const double u = next() * total;
+        std::size_t pick = options.size();
         double cum = 0.0;
-        for (std::size_t i = 0; i < results.size(); ++i) {
-          if (!(results[i].weight > 0.0)) continue;
-          cum += results[i].weight;
+        for (std::size_t i = 0; i < options.size(); ++i) {
+          if (!(options[i].weight > 0.0)) continue;
+          cum += options[i].weight;
           pick = i;
           if (u < cum) break;
         }
-        br.ray = results[pick];
-        br.ray.weight = total;
-        br.mode = next_mode(cands[pick].kind);
+        const Option& opt = options[pick];
+        if (opt.scattered) {
+          const double u1 = next();
+          const double u2 = next();
+          br.ray = scattered_ray(results[opt.cand], hit, s, k0, total, u1, u2);
+          b.scattered[hit.face] += p0 * total;
+        } else {
+          br.ray = results[opt.cand];
+          br.ray.weight = total;
+        }
+        br.mode = next_mode(cands[opt.cand].kind);
         br.last_face = hit.face;
         br.depth = depth;
-        if (report) br.steps.push_back({hit.face, cands[pick].kind, cands[pick].order});
+        if (report) br.steps.push_back(step(opt));
         if (cut(total)) {
           b.cut += p0 * total;
           finish(PathEnd::Cut, kNoFace, p0 * total);
@@ -505,24 +634,41 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
         }
         continue;
       }
-      // Full splitting: push the branches in reverse so that the first candidate runs first.
-      for (std::size_t i = results.size(); i-- > 0;) {
-        if (!(results[i].weight > 0.0)) continue;
-        Branch nb;
-        nb.ray = results[i];
-        nb.mode = next_mode(cands[i].kind);
-        nb.last_face = hit.face;
-        nb.depth = depth;
-        if (report) {
-          nb.steps.reserve(br.steps.size() + 1);
-          nb.steps = br.steps;
-          nb.steps.push_back({hit.face, cands[i].kind, cands[i].order});
+      // Full splitting: the branches in the order of the options, a scattered option as
+      // scatter_rays samples of weight w TIS / n (ADR 0060, point 3), drawn in this order; then
+      // pushed in reverse so that the first runs first.
+      children.clear();
+      for (const Option& opt : options) {
+        if (!(opt.weight > 0.0)) continue;
+        const std::uint32_t samples = opt.scattered ? o.scatter_rays : 1;
+        for (std::uint32_t k = 0; k < samples; ++k) {
+          Branch nb;
+          if (opt.scattered) {
+            const double u1 = next();
+            const double u2 = next();
+            nb.ray = scattered_ray(results[opt.cand], hit, s, k0, opt.weight / samples, u1, u2);
+            b.scattered[hit.face] += p0 * nb.ray.weight;
+          } else {
+            nb.ray = results[opt.cand];
+            nb.ray.weight = opt.weight;
+          }
+          nb.mode = next_mode(cands[opt.cand].kind);
+          nb.last_face = hit.face;
+          nb.depth = depth;
+          if (report) {
+            nb.steps.reserve(br.steps.size() + 1);
+            nb.steps = br.steps;
+            nb.steps.push_back(step(opt));
+          }
+          children.push_back(std::move(nb));
         }
-        if (cut(results[i].weight)) {
-          b.cut += p0 * results[i].weight;
+      }
+      for (std::size_t i = children.size(); i-- > 0;) {
+        Branch& nb = children[i];
+        if (cut(nb.ray.weight)) {
+          b.cut += p0 * nb.ray.weight;
           if (report)
-            sink.partial.paths[source].add(PathEnd::Cut, kNoFace, nb.steps, p0 * results[i].weight,
-                                           1);
+            sink.partial.paths[source].add(PathEnd::Cut, kNoFace, nb.steps, p0 * nb.ray.weight, 1);
           continue;
         }
         stack.push_back(std::move(nb));
@@ -550,6 +696,8 @@ void check_options(const TraceOptions& options) {
   if (!(options.report_min_share >= 0.0 && options.report_min_share <= 1.0)) {
     throw std::invalid_argument("nonseq::trace: report_min_share must be in [0, 1]");
   }
+  if (options.scatter_rays == 0)
+    throw std::invalid_argument("nonseq::trace: scatter_rays must be > 0");
 }
 
 /// Boundaries of n pixels over [-half, half]: half (2 k - n) / n for k = 0 ... n; the quotient is
@@ -668,7 +816,7 @@ PathReport make_report(const PathTable& table, double source, double min_share) 
   for (const PathTable::Entry& e : table.entries()) entries.push_back(&e);
   // By end point, then power descending, then the steps (a total order: deterministic).
   const auto step_key = [](const PathStep& st) {
-    return std::tuple(st.face, static_cast<int>(st.kind), st.order);
+    return std::tuple(st.face, static_cast<int>(st.kind), st.order, st.scattered);
   };
   std::sort(entries.begin(), entries.end(), [&](const auto* a, const auto* b) {
     if (a->end != b->end) return a->end < b->end;
@@ -731,6 +879,16 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   run.fresnel_twin.resize(faces);
   for (std::size_t f = 0; f < faces; ++f) {
     const CompiledSurface& s = scene.surfaces()[scene.faces()[f].surface];
+    if (s.scatter) {
+      // Only Lambert acts so far (decision 4 on #459): gauss and abg follow with #459 PR 3,
+      // table with PR 5.
+      for (const auto* m : {&s.scatter->reflect, &s.scatter->transmit}) {
+        if (m->has_value() && !std::holds_alternative<model::LambertScatter>(m->value())) {
+          throw std::invalid_argument("nonseq::trace: surface '" + s.id.str() +
+                                      "': only the scattering model lambert is supported so far");
+        }
+      }
+    }
     if (std::holds_alternative<model::IdealAntiReflection>(s.interaction) ||
         std::holds_alternative<model::IdealBeamSplitter>(s.interaction)) {
       CompiledSurface twin = s;
@@ -821,6 +979,7 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
           r.detected[f] += q.detected[f];
           r.absorbed[f] += q.absorbed[f];
           r.passed[f] += q.passed[f];
+          r.scattered[f] += q.scattered[f];
         }
       }
       for (const CellCount& c : p.cells) {
@@ -940,6 +1099,7 @@ std::optional<model::Path> to_sequential_path(const compile::CompiledSystem& sys
     return system.surfaces()[face.system_surface].id;
   };
   for (const PathStep& st : path.steps) {
+    if (st.scattered) return std::nullopt;  // no sequential event scatters (ADR 0060, point 7)
     const auto id = surface_of(st.face);
     if (!id) return std::nullopt;
     out.events.push_back({*id, st.kind, st.order});

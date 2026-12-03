@@ -12,6 +12,7 @@ if(RTT_BUILD_TESTS)
   rtt_add_test(rtt_nonseq_tests
     SOURCES tests/test_bvh.cpp tests/test_detector.cpp tests/test_scene.cpp tests/test_setup.cpp
             tests/test_source.cpp tests/test_trace.cpp tests/test_m9_acceptance.cpp
+            tests/test_scatter.cpp
     # rtt::io loads the reference systems m9/ in the tests and rtt::io_results writes the results
     # for the comparison of thread counts; the library depends on neither.
     LIBS rtt::nonseq rtt::trace rtt::io rtt::io_results rtt::model_test_support TBB::tbb)

@@ -565,6 +565,15 @@ std::vector<Case> cases() {
          element(s, 1).optic_axis = std::array<double, 3>{0.0, 1.0, 1.0};
          element(s, 1).surfaces[0].interaction = IdealMirror{};
        }},
+      {"scatter.crystal", "/root/children/1/surfaces/0/scatter",  // ADR 0060, point 9
+       [](System& s) {
+         element(s, 1).material.reset();
+         element(s, 1).crystal = CrystalMaterial{"CONST:1.66", "CONST:1.49"};
+         element(s, 1).optic_axis = std::array<double, 3>{0.0, 1.0, 1.0};
+         rtt::model::SurfaceScatter sc;
+         sc.reflect = rtt::model::LambertScatter{0.1};
+         element(s, 1).surfaces[0].scatter = sc;
+       }},
       {"paths.crystal_mode_required", "/paths/0/events/1",
        [](System& s) {
          element(s, 1).material.reset();

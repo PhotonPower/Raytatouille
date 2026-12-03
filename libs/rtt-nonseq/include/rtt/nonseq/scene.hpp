@@ -103,7 +103,8 @@ struct Face {
 };
 
 /// How a hit acts (ADR 0057, points 2 and 3); regions where a face is not there (outside the
-/// aperture, the opening of a stop) are never hits.
+/// aperture, the opening of a stop without a transmit scattering model, ADR 0060, decision 3 on
+/// #459) are never hits.
 enum class HitRegion : std::uint8_t {
   Clear,     ///< the event of the face happens
   Absorbed,  ///< inside an obscuration or on the screen of a stop: the ray is absorbed there
@@ -206,7 +207,8 @@ class Scene {
   /// Nearest hit of `ray` (global pos and dir, |dir| = 1) over all faces (ADR 0057, point 3).
   /// Per face the nearest crossing with t > t_min, t_min = geom::kDefaultTMin for `last_face`
   /// (self-hit, Nachtrag PR 1, e) and 0 otherwise; a crossing where the face is not there (outside
-  /// the aperture, outside the bounds of a mantle, the opening of a stop) is passed and the
+  /// the aperture, outside the bounds of a mantle, the opening of a stop without a transmit
+  /// scattering model) is passed and the
   /// search on that face goes on from it. Never throws.
   [[nodiscard]] SceneHit closest_hit(const trace::RayState& ray,
                                      std::uint32_t last_face = kNoFace) const noexcept;

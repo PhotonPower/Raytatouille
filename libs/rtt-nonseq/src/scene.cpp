@@ -478,6 +478,7 @@ class SceneBuilder {
     s.ideal_axis.reset();
     s.ideal_lens.reset();
     s.ideal_conductor = false;
+    s.scatter.reset();  // generated faces do not scatter (ADR 0060, point 1)
     s.location = element_location(sys(sj));
     const bool absorbs = std::find(options_.absorbing_rims.begin(), options_.absorbing_rims.end(),
                                    e) != options_.absorbing_rims.end();
@@ -954,11 +955,16 @@ SceneHit Scene::intersect_face(const trace::RayState& ray,
     // Where the face is there (ADR 0057, points 2 and 3; Nachtrag PR 2, e): a stop is open in its
     // opening outside its obscurations and absorbs elsewhere on its screen (inner radius and
     // obscurations included), and is not there beyond the screen; every other face is there
-    // inside its aperture and absorbs in its obscurations.
+    // inside its aperture and absorbs in its obscurations. An opening with a transmit model is
+    // there and scatters (ADR 0060, decision 3 on #459).
+    const bool scattering_opening =
+        s.scatter && s.scatter->transmit && !std::holds_alternative<model::Absorber>(s.interaction);
     const auto region = [&](const trace::SurfaceHit& hit) -> std::optional<HitRegion> {
       const bool obscured = trace::in_obscuration(s, hit.point.x(), hit.point.y());
       if (face.kind == FaceKind::Stop) {
-        if (trace::inside_aperture(s, hit) && !obscured) return std::nullopt;
+        if (trace::inside_aperture(s, hit) && !obscured) {
+          return scattering_opening ? std::optional<HitRegion>(HitRegion::Clear) : std::nullopt;
+        }
         if (trace::inside_aperture(surfaces_[face.screen], hit)) return HitRegion::Absorbed;
         return std::nullopt;
       }

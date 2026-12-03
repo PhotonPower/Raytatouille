@@ -405,6 +405,7 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
      "more rays lost than the threshold of the analysis (default 50 %)"},
     {"report.paraxial_unavailable", Severity::Warning, "analysis",
      "system report without paraxial data for the path"},
+    {"scatter.crystal", Severity::Error, "compile", "scattering at a surface of a crystal element"},
     {"scatter.parameter_invalid", Severity::Error, "validate",
      "scattering model parameter out of range or table not referenced as CATALOG:NAME"},
     {"scatter.side_without_branch", Severity::Warning, "validate",

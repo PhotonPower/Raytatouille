@@ -423,9 +423,9 @@ function per result type, `rt.plot.spot(diagram, ax=None) -> Axes` and likewise 
 ## Limits of 0.10
 
 No freeform surfaces (Zernike sag, XY, grid) yet; automatic aiming only for rotationally
-symmetric and anamorphic paths; non-sequential tracing only stage 1 (no scattering, no
-imported meshes; sequential paths stay explicit event lists, also several per system); scalar
-diffraction; ZMX import and
+symmetric and anamorphic paths; non-sequential tracing with Lambert surface scattering only
+(Gauss, ABg and tables follow; no imported meshes; sequential paths stay explicit event lists,
+also several per system); scalar diffraction; ZMX import and
 export only in the command-line tool `rtt` (not in the wheel); only `System` pickles.
 
 ## API index (generated)

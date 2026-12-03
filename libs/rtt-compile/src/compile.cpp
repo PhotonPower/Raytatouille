@@ -1068,6 +1068,13 @@ class Compiler {
       c.phase_functions = compile_phases(s.phases);
       c.interaction = s.interaction;
       c.diffraction_efficiency = s.diffraction_efficiency;
+      c.scatter = s.scatter;
+      // A model acts from both sides, and the crystal modes have no scattering model (ADR 0060,
+      // point 2, decision on #459).
+      if (element.crystal && s.scatter) {
+        report("scatter.crystal", surface_location + "/scatter",
+               "scattering at a surface of a crystal element is not supported (ADR 0060)");
+      }
       // Axes of ideal elements are given in element coordinates (ADR 0021).
       if (const auto* polarizer = std::get_if<model::IdealPolarizer>(&s.interaction)) {
         const auto& a = polarizer->transmission_axis;

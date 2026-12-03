@@ -139,6 +139,10 @@ struct CompiledSurface {
   bool ideal_conductor = false;
   /// Set for IdealLens and IdealCylinderLens: the resolved lens data (ADR 0031).
   std::optional<CompiledIdealLens> ideal_lens;
+  /// Surface scattering as in the model (ADR 0060, point 1): only the non-sequential tracer
+  /// reads it; sequential paths, analyses and optimization ignore it. compile rejects it at a
+  /// surface of a crystal element (scatter.crystal, ADR 0060, point 9).
+  std::optional<model::SurfaceScatter> scatter;
   /// False if the owning element or one of its ancestors has active false (ADR 0049, point 2):
   /// the surface keeps its place and frame, but no path has an event at it.
   bool active = true;

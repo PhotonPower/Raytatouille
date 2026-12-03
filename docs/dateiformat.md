@@ -629,8 +629,23 @@ einem Absorber, einem idealen Spiegel oder einer Fläche eines Elements `mirror`
 absorbiert), `reflect` an einem Absorber, idealen Polarisator, Retarder, einer idealen Linse oder
 Zylinderlinse und jede Streuung an einer Detektorfläche. Sequenzielle Pfade, Analysen und Optimierung beachten `scatter` nicht.
 
-Bis zum zweiten PR von #459 liest und prüft Raytatouille die Felder nur; der Tracer streut
-noch nicht.
+**Wirkung im nichtsequenziellen Tracer** (ADR 0060, Punkte 2 und 3): Ein Zweig mit dem Gewicht
+w auf einer Seite mit Modell teilt sich in den spiegelnden Zweig w·(1 − TIS) und den gestreuten
+Zweig w·TIS. Bei Monte Carlo wird einer davon nach Gewicht gewählt; beim vollen Splitting wird
+der gestreute Zweig zu `scatter_rays` Proben mit je w·TIS/n. Jede Beugungsordnung streut um ihre
+eigene Richtung. Eine Fläche zwischen gleichen Medien, auch die Öffnung einer Blende, streut mit
+einem `transmit`-Modell (sonst durchläuft der Strahl sie ohne Ereignis); eine Blende ohne
+Apertur hat im Tracer keine Fläche und streut nicht. Erzeugte Flächen
+(Mantel, Schulter) und Detektorflächen streuen nicht; Streuung an einem Kristallelement ist ein
+Fehler beim Kompilieren (`scatter.crystal`).
+
+Annahmen des Modells: Ein gestreuter Strahl ist unpolarisiert. Fresnel-Faktoren und
+Beschichtungen gelten beim spiegelnden Winkel, nicht beim Streuwinkel.
+
+Bisher wirkt nur `lambert` (TIS = ρ, Richtungen kosinusgewichtet um die Flächennormale).
+`gauss`, `abg` und `table` liest und prüft Raytatouille schon. Ein nichtsequenzieller Lauf mit
+einer solchen Fläche bricht aber mit einer Meldung ab, bis diese Modelle im Tracer umgesetzt
+sind (#459).
 
 Die Migration 0.15 → 0.16 ändert nur die Version. `scatter`, `scatter_rays` und `roulette` in
 einer Datei vor 0.16 sind Lesefehler. Beispiel: `tests/reference/m9/plate_scatter.rtt.json`.

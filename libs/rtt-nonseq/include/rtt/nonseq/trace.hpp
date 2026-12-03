@@ -68,6 +68,9 @@ struct TraceOptions {
   double report_min_share = 1e-4;
   /// Record every hit on an irradiance detector in NonseqResult::hits.
   bool record_hits = false;
+  /// Samples per scattered branch with Splitting::Full, each with the weight w TIS / n
+  /// (ADR 0060, point 3); > 0. Monte Carlo draws one direction per chosen scattered branch.
+  std::uint32_t scatter_rays = 1;
 };
 
 /// Irradiance detector (ADR 0057, point 7; Nachtrag PR 4, b): nx * ny pixels over the
@@ -161,8 +164,11 @@ enum class PathEnd : std::uint8_t {
 /// One event of a ray path: face, kind and diffraction order.
 struct PathStep {
   std::uint32_t face = kNoFace;  ///< index into Scene::faces()
+  /// Reflect or Refract/Transmit also for a scattered branch: the side it scatters into.
   model::EventKind kind = model::EventKind::Refract;
   int order = 0;  ///< diffraction order (ADR 0025); 0 without diffraction
+  /// The branch left the face as a scattered ray (ADR 0060, point 7) instead of the specular one.
+  bool scattered = false;
   bool operator==(const PathStep&) const = default;
 };
 
@@ -210,6 +216,9 @@ struct Balance {
   double not_modelled = 0.0;  ///< TIR inside a crystal, NoConvergence, impossible events
   /// Not part of the sum: power through each transparent detector, counted in both directions.
   std::vector<double> passed;
+  /// Not part of the sum: power in W leaving each face as scattered rays (ADR 0060, point 7),
+  /// with Monte Carlo the power of the chosen scattered branches.
+  std::vector<double> scattered;
 
   /// Sum of all sinks (detected, absorbed, volume, escaped, cut, not_modelled), W.
   [[nodiscard]] double sinks() const noexcept;
@@ -275,9 +284,24 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 ///   0 only without efficiencies); Ordinary and Extraordinary into a crystal, Refract only inside
 ///   it (Tir there -> not_modelled).
 /// The loss w_in - W of an event is absorbed at the face; if no candidate is possible
-/// (EventImpossible), the ray is not_modelled. Monte Carlo draws one number per event from
-/// Philox-4x32-10 with key = seed and counter (source 2^16 + wavelength, index low, index high,
-/// 3 + event number) (ADR 0057, point 5, Nachtrag Review PR 1, c).
+/// (EventImpossible), the ray is not_modelled.
+///
+/// Scattering (ADR 0060, points 2 and 3): at a model surface (not a generated face, not a
+/// detector) a candidate with weight w and a model on its side (`reflect` for Reflect, `transmit`
+/// for Refract and Transmit) splits into the specular branch w (1 - TIS) and the scattered branch
+/// w TIS. A face between equal media with a `transmit` model makes a Transmit event instead of
+/// the pass without event (decision 3 on #459). Lambert: TIS = rho, direction cosine-weighted
+/// about the normal into the half space of the specular branch (Malley, PBRT 4ed, §A.5.3, with
+/// the polar disc of §A.5.1); the scattered ray is unpolarized: its P is a real rotation with
+/// P k_0 = k_s, so ||P_T||^2 / 2 = 1 and its weight is the power factor s (ADR 0021).
+///
+/// Random numbers: Philox-4x32-10 with key = seed and counter (source 2^16 + wavelength, index
+/// low, index high, 3 + j) (ADR 0057, point 5, Nachtrag Review PR 1, c); j counts the counter
+/// values of the start ray over all its branches, with full splitting in the depth-first order of
+/// the branches (ADR 0060, point 3). Each event that draws starts a new counter value and takes
+/// two numbers from each, in this order: the choice of the Monte Carlo branch (uniform53 of words
+/// 0 and 1, as without scattering), then the two coordinates of each scattered direction. A run
+/// without scattering therefore draws as before.
 ///
 /// The start rays of all sources, in order, are split into blocks of kNonseqBlockSize; blocks
 /// run in parallel (oneTBB) and are summed in block order. `control` cancels between blocks and
@@ -288,7 +312,9 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 /// @throws std::invalid_argument for more than 65535 sources, a source that check_source()
 ///         rejects, an irradiance detector on a face that is no Detector, a detector with 0
 ///         cells or more than kMaxDetectorCells cells or an intensity max_angle outside (0, pi],
-///         max_depth 0, min_relative_power < 0 or not finite, or report_min_share outside [0, 1]
+///         max_depth 0, min_relative_power < 0 or not finite, report_min_share outside [0, 1],
+///         scatter_rays 0, or a face with a scattering model the tracer does not support yet
+///         (gauss and abg until #459 PR 3, table until PR 5; decision 4 on #459)
 /// @throws whatever the progress callback throws (RunMonitor)
 [[nodiscard]] NonseqResult trace(const compile::CompiledSystem& system,
                                  const Scene& scene,
@@ -314,7 +340,7 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 /// and for a path that ends at a detector a Transmit event at the detector surface.
 /// @param end  the end point the path belongs to
 /// @return none if a step lies on a generated face (mantle or ring shoulder), which has no
-///         surface in the model
+///         surface in the model, or is scattered (ADR 0060, point 7)
 /// @throws std::out_of_range for a face index outside Scene::faces()
 [[nodiscard]] std::optional<model::Path> to_sequential_path(const compile::CompiledSystem& system,
                                                             const Scene& scene,
