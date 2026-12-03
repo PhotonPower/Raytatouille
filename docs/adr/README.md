@@ -68,6 +68,7 @@ Präzisierungen und Ergänzungen einer angenommenen Entscheidung kommen als dati
 | [0057](0057.md) | Nichtsequenzielles Raytracing, Stufe 1 (`rtt-nonseq`, Körper, BVH, Monte-Carlo- und volles Splitting, Quellen, Detektoren, Schema 0.14.0) | angenommen |
 | [0058](0058.md) | Phasenschicht mit polynomialer Gitterfrequenz (`chirped_grating`, Schema 0.15.0) | angenommen |
 | [0059](0059.md) | Bibliothek `rtt-field` – Felder mit Field Tracing (Schicht Auswertung, unabhängig von `rtt-analysis`; Nachtrag #285: Bausteine und Zielplattformen) | angenommen |
+| [0061](0061.md) | Nichtsequenzielle Netzkörper aus Nurbforge-Geometrie (M9, Stufe 3; N2: Dreiecksnetz in `nonsequential.meshes`, Schnitt nach Woop) | angenommen |
 
 ## Vorlage
 

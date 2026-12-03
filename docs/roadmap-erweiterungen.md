@@ -75,7 +75,7 @@ Setzt ADR 0029 (Parametertabelle) und ADR 0030 (Merit-Funktion im Abschnitt `opt
 | ID | Auftrag | Bibliothek | Abnahme (Vorschlag) | Vorbild |
 | --- | --- | --- | --- | --- |
 | N1 | **Rayfile-Export und -Import** für Quellen, zuerst im eigenen dokumentierten Austauschformat (Spalten wie `RayBatch`, Kopf mit Einheiten, Wellenlänge und Gesamtleistung, blockweises Lesen); Fremdformate nur nach Bedarf und nur mit frei zugänglicher Spezifikation (F, ADR) | `rtt-io`, `rtt-trace` | Roundtrip bitgleich in Ort, Richtung und Fluss; Summe der Flüsse bleibt erhalten | 26.3.1 |
-| N2 | **STL- und STEP-Import** als Absorber oder Streukörper (braucht die BVH von M9) | `rtt-io`, `rtt-trace` | Würfel als STL: Strahlen treffen die sechs Seiten an den analytischen Orten | 21.0.2 |
+| N2 | **Netzkörper aus Nurbforge-Geometrie** (Dreiecksnetz in `nonsequential.meshes`, ADR 0061; STL nur als Python-Import, STEP später) als Körper mit Material, Absorber, Spiegel oder Streukörper (braucht die BVH von M9) | `rtt-nonseq`, `rtt-io`, `rtt-compile` | Würfel aus Nurbforge: Strahlen treffen die sechs Seiten an den analytischen Orten | 21.0.2 |
 
 ## Paket P7: v2 und später
 
