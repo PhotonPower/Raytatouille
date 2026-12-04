@@ -38,7 +38,7 @@ struct NonseqInput {
 /// - pose: global = to_global(relative_to) * model::to_isometry(pose), with the identity without
 ///   relative_to; angles deg -> rad (the limits 90 and 180 deg map to exactly pi/2 and pi);
 /// - an irradiance detector counts on the Detector face of its surface;
-/// - splitting, seed, max_depth, min_relative_power and report_min_share as given.
+/// - splitting, seed, max_depth, min_relative_power, report_min_share and scatter_rays as given.
 /// @param scene built from `system` with scene_options()
 /// @throws std::invalid_argument for a relative_to without a frame in `system` or a detector
 ///         surface without a Detector face in `scene` (both found by model::validate)
