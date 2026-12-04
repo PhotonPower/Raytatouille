@@ -351,8 +351,9 @@ TEST_CASE("ADR 0060, case 6: Monte Carlo and full splitting converge to the same
     }
     return e;
   };
-  const Estimate mc = run(Splitting::MonteCarlo, 60000, 1);
-  const Estimate full = run(Splitting::Full, 6000, 8);
+  // sizes kept small for the sanitizer build of the CI (decision 8 on #459)
+  const Estimate mc = run(Splitting::MonteCarlo, 20000, 1);
+  const Estimate full = run(Splitting::Full, 2000, 4);
   for (std::size_t k = 0; k < 9; ++k) {
     INFO("pixel " << k);
     CHECK(mc.power[k] > 0.0);  // guard: the scattered light reaches every pixel
@@ -363,9 +364,11 @@ TEST_CASE("ADR 0060, case 6: Monte Carlo and full splitting converge to the same
 
 TEST_CASE("ADR 0060, case 7: balance closed and bitwise equal for 1, 2 and 8 threads",
           "[nonseq][scatter][acceptance]") {
-  // Three blocks of 4096 start rays, so that the block order of the sums matters; the result is
-  // compared as its JSON text and, until the result format carries it (#459 PR 6), the track
-  // Balance::scattered separately.
+  // Three blocks of 4096 start rays (8200 rays), so that the block order of the sums matters; the
+  // result is compared as its JSON text and, until the result format carries it (#459 PR 6), the
+  // track Balance::scattered separately. min_relative_power 1e-2 and max_depth 16 keep the trees of
+  // the trapped scattered light small (sanitizer build of the CI, decision 8 on #459); the case
+  // checks no expected value.
   const CompiledSystem system = compiled(lambert_plate(0.4));
   const Scene scene = Scene::build(system);
   const std::uint32_t det = face_of(scene, FaceKind::Detector);
@@ -375,7 +378,9 @@ TEST_CASE("ADR 0060, case 7: balance closed and bitwise equal for 1, 2 and 8 thr
     o.splitting = splitting;
     o.scatter_rays = 3;
     o.seed = 7;
-    const std::vector<Source> src{beam(12000)};
+    o.min_relative_power = 1e-2;
+    o.max_depth = 16;
+    const std::vector<Source> src{beam(8200)};
     const auto run = [&](int threads) {
       oneapi::tbb::task_arena arena(threads);
       return arena.execute([&] { return trace(system, scene, src, dets, o); });
