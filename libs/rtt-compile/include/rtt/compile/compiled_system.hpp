@@ -10,6 +10,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "rtt/coating/bsdf.hpp"
 #include "rtt/coating/transfer_matrix.hpp"
 #include "rtt/compile/compiled_element.hpp"
 #include "rtt/compile/perturbation.hpp"
@@ -87,6 +89,45 @@ struct CompiledCoating {
   std::vector<std::vector<coating::Layer<double>>> layers;
 };
 
+/// Sub-cells per axis of a BSDF cell at the rim of the cone of validity (ADR 0060, Nachtrag
+/// PR 5): such a cell holds its value on the sub-cells whose midpoint lies inside the circle.
+inline constexpr std::uint32_t kBsdfRimSubcells = 16;
+
+/// True if the midpoint of sub-cell (sr, sc) of cell (r, c) of an n x n grid over [-1, 1]^2 lies
+/// inside the circle of radius `radius` (rows along beta, columns along alpha).
+[[nodiscard]] inline bool bsdf_subcell_inside(std::uint32_t n,
+                                              std::uint32_t r,
+                                              std::uint32_t c,
+                                              std::uint32_t sr,
+                                              std::uint32_t sc,
+                                              double radius) noexcept {
+  const double h = 2.0 / n;
+  const double hs = h / kBsdfRimSubcells;
+  const double a = -1.0 + c * h + (sc + 0.5) * hs;
+  const double b = -1.0 + r * h + (sr + 0.5) * hs;
+  return a * a + b * b < radius * radius;
+}
+
+/// A tabulated BSDF resolved for the system (ADR 0060, point 6; #459 PR 5): the table's axes in
+/// rad and its values interpolated linearly to every system wavelength. Grid and frame as in
+/// rtt/coating/bsdf.hpp.
+struct CompiledBsdf {
+  std::string reference;        ///< "CATALOG:NAME"
+  std::vector<double> theta_i;  ///< angles of incidence, rad, ascending
+  std::vector<double> phi_i;    ///< azimuths of incidence, rad, ascending; empty: isotropic
+  std::uint32_t cells = 0;      ///< n per axis
+  double radius = 1.0;          ///< sin(theta_s_max), radius of the cone of validity
+  /// Area of each cell (row-major, row = beta) inside the circle of `radius`: the cell area, 0,
+  /// or for a rim cell the area of its inside sub-cells (bsdf_subcell_inside).
+  std::vector<double> area;
+  /// Per system wavelength: the BSDF in 1/sr, [phi][theta][row][column].
+  std::vector<std::vector<double>> values;
+  /// Per system wavelength: TIS = sum of value * area per incidence, [phi][theta].
+  std::vector<std::vector<double>> tis;
+
+  [[nodiscard]] std::size_t phi_count() const noexcept { return phi_i.empty() ? 1 : phi_i.size(); }
+};
+
 /// One surface with everything the tracer needs, independent of the model.
 struct CompiledSurface {
   model::SurfaceId id;  ///< stable surface id from the model, e.g. "L1.S1"
@@ -143,6 +184,10 @@ struct CompiledSurface {
   /// reads it; sequential paths, analyses and optimization ignore it. compile rejects it at a
   /// surface of a crystal element (scatter.crystal, ADR 0060, point 9).
   std::optional<model::SurfaceScatter> scatter;
+  /// The resolved tables of a `table` model on the reflected and the transmitted side (ADR 0060,
+  /// point 6); shared between surfaces with the same reference.
+  std::shared_ptr<const CompiledBsdf> reflect_table;
+  std::shared_ptr<const CompiledBsdf> transmit_table;
   /// False if the owning element or one of its ancestors has active false (ADR 0049, point 2):
   /// the surface keeps its place and frame, but no path has an event at it.
   bool active = true;
@@ -356,6 +401,19 @@ class CompiledSystem;
                                      std::size_t configuration,
                                      const Perturbation& perturbation);
 
+/// compile() with BSDF tables (ADR 0060, point 6): a scattering model `table` is resolved in
+/// `bsdfs` (scatter.table_unknown otherwise) and interpolated linearly to the system wavelengths.
+/// Errors: a system wavelength outside the table's (scatter.table_wavelength), TIS above 1 or
+/// measured specular fraction + TIS above 1 at an incidence (scatter.table_tis); a warning if the
+/// angles of incidence do not cover 0 to 85 deg (scatter.table_range, decision 10 on #459). The
+/// overloads without `bsdfs` compile with an empty library.
+[[nodiscard]] CompiledSystem compile(const model::System& system,
+                                     const material::MaterialLibrary& materials,
+                                     const coating::CoatingLibrary& coatings,
+                                     const coating::BsdfLibrary& bsdfs,
+                                     std::size_t configuration = 0,
+                                     const Perturbation& perturbation = {});
+
 /// The variant of `system` with the object at infinity for the axis-parallel bundle of efl and
 /// bfl (ADR 0030, addenda #256 and #397): a copy whose object is at infinity (object.reference
 /// and object_reference_z() none), whose fields are one field at 0 degree (FieldType::AngleDeg)
@@ -499,6 +557,7 @@ class CompiledSystem {
   friend CompiledSystem compile(const model::System&,
                                 const material::MaterialLibrary&,
                                 const coating::CoatingLibrary&,
+                                const coating::BsdfLibrary&,
                                 std::size_t,
                                 const Perturbation&);
   friend CompiledSystem with_object_at_infinity(const CompiledSystem&);

@@ -660,9 +660,41 @@ Beschichtungen gelten beim spiegelnden Winkel, nicht beim Streuwinkel.
 Einheitskreis der Richtungskosinus und wird deshalb bei streifendem Einfall kleiner (keine
 Renormierung). Die Richtungen werden genau im Kreis gezogen. Ein ABg-Modell, dessen TIS bei
 senkrechtem Einfall, 2πA∫₀¹ r/(B + r^g) dr, über 1 liegt, ist ein Fehler
-(`scatter.parameter_invalid` an `…/a`). `table` liest und prüft Raytatouille schon; ein
-nichtsequenzieller Lauf mit einer Tabelle bricht aber mit einer Meldung ab, bis Tabellen im
-Tracer umgesetzt sind (#459).
+(`scatter.parameter_invalid` an `…/a`).
+
+**Tabellen** (`{"type": "table", "name": "KATALOG:NAME"}`, ADR 0060, Punkt 6) kommen aus einem
+BSDF-Katalog im Format `raytatouille-bsdf` (Schema `schema/raytatouille-bsdf.schema.json`,
+Version 0.1.0). Er wird wie die Beschichtungskataloge geladen; `validate` und der Roundtrip
+brauchen ihn nicht, `compile` löst den Bezug auf. Je Eintrag:
+
+- `theta_i_deg`: Einfallswinkel in Grad, aufsteigend in [0°, 90°);
+- `phi_i_deg` (optional, anisotrope Rauheit): Azimute des Einfalls in Grad, aufsteigend in
+  [0°, 360°);
+- `wavelengths_um`: Wellenlängen in µm, aufsteigend, > 0;
+- `cells`: n Zellen je Achse auf [−1, 1]² in den Richtungskosinus α, β der Streurichtung;
+- `theta_s_max_deg`: der Gültigkeitskegel, Standard 90°;
+- `bsdf`: die diffuse BSDF in sr⁻¹ als Array `{"dtype": "float64", "shape": [...], "values":
+  [...]}` in C-Ordnung mit der Form [n_φ,] n_θ, n_λ, n, n (Zeile β, Spalte α);
+- optional `standard_error` (gleiche Form), `specular` (gemessener spiegelnder Anteil, Form
+  [n_φ,] n_θ, n_λ) und `provenance` (`solver`, `version`, `realizations`, `sigma_um`,
+  `correlation_length_um`, `material`).
+
+Ohne `phi_i_deg` liegt +α in der Einfallsebene, längs der Tangentialkomponente der spiegelnden
+Richtung; mit `phi_i_deg` stehen α, β in den lokalen Achsen der Fläche (+β = n × +α mit der
+Flächennormalen n). Ein Zellwert gilt für den
+Teil der Zelle im Kreis mit Radius sin θ_s,max. `compile` interpoliert linear auf die
+Wellenlängen des Systems und meldet als Fehler:
+
+- eine Systemwellenlänge außerhalb der Tabelle (`scatter.table_wavelength`);
+- TIS > 1 oder gemessenen spiegelnden Anteil + TIS > 1 (`scatter.table_tis`);
+- eine Tabelle, die nicht geladen ist (`scatter.table_unknown`).
+
+Deckt eine Tabelle nicht 0° bis mindestens 85° ab, warnt `compile` (`scatter.table_range`);
+außerhalb gilt der nächste Tabellenwert. Zwischen den Einfallswinkeln (und Azimuten) mischt der
+Tracer die Nachbarn mit den linearen Gewichten; das ergibt genau die linear interpolierte BSDF.
+Große Arrays in `.npy`-Nebendateien liest Raytatouille noch nicht. Bis die CLI (`--bsdf`) und
+Python BSDF-Kataloge laden können (#459), kompiliert ein System mit `table` dort nicht
+(`scatter.table_unknown`). Beispiel: `tests/catalogs/bsdf/demo.json`.
 
 Die Migration 0.15 → 0.16 ändert nur die Version. `scatter`, `scatter_rays` und `roulette` in
 einer Datei vor 0.16 sind Lesefehler. Beispiel: `tests/reference/m9/plate_scatter.rtt.json`.

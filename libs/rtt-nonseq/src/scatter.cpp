@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <span>
 #include <stdexcept>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -148,6 +150,163 @@ std::array<double, 2> RadialScatter::sample(const std::array<double, 2>& beta0,
     p = {p[0] * f, p[1] * f};
   }
   return p;
+}
+
+BsdfSampler::BsdfSampler(const compile::CompiledBsdf& table, std::size_t wavelength)
+    : table_(&table), wavelength_(wavelength) {
+  const std::size_t n = table.cells;
+  const std::size_t incidences = table.phi_count() * table.theta_i.size();
+  const std::vector<double>& v = table.values.at(wavelength);
+  row_cdf_.assign(incidences * n, 0.0);
+  column_cdf_.assign(incidences * n * n, 0.0);
+  inside_.resize(n * n);
+  const double h = 2.0 / static_cast<double>(n);
+  for (std::size_t q = 0; q < n * n; ++q) {
+    if (!(table.area[q] > 0.0) || !(table.area[q] < h * h)) continue;
+    const auto r = static_cast<std::uint32_t>(q / n);
+    const auto c = static_cast<std::uint32_t>(q % n);
+    const std::uint32_t m = compile::kBsdfRimSubcells;
+    for (std::uint32_t sr = 0; sr < m; ++sr) {
+      for (std::uint32_t sc = 0; sc < m; ++sc) {
+        if (compile::bsdf_subcell_inside(table.cells, r, c, sr, sc, table.radius))
+          inside_[q].push_back(sr * m + sc);
+      }
+    }
+  }
+  for (std::size_t k = 0; k < incidences; ++k) {
+    double rows = 0.0;
+    for (std::size_t r = 0; r < n; ++r) {
+      double cols = 0.0;
+      for (std::size_t c = 0; c < n; ++c) {
+        const std::size_t q = r * n + c;
+        cols += v[k * n * n + q] * table.area[q];
+        column_cdf_[(k * n + r) * n + c] = cols;
+      }
+      rows += cols;
+      row_cdf_[k * n + r] = rows;
+    }
+  }
+}
+
+double BsdfSampler::tis(std::size_t incidence) const noexcept {
+  return table_->tis[wavelength_][incidence];
+}
+
+BsdfSampler::Mix BsdfSampler::mix(double theta, double phi) const noexcept {
+  // weights along one axis: (index, weight) of the bracketing grid points
+  const auto bracket = [](const std::vector<double>& grid, double x) {
+    std::array<std::pair<std::size_t, double>, 2> out{std::pair{std::size_t{0}, 1.0},
+                                                      std::pair{std::size_t{0}, 0.0}};
+    if (grid.size() == 1 || x <= grid.front()) return out;
+    if (x >= grid.back()) {
+      out[0] = {grid.size() - 1, 1.0};
+      return out;
+    }
+    const auto k =
+        static_cast<std::size_t>(std::upper_bound(grid.begin(), grid.end(), x) - grid.begin()) - 1;
+    const double t = (x - grid[k]) / (grid[k + 1] - grid[k]);
+    out[0] = {k, 1.0 - t};
+    out[1] = {k + 1, t};
+    return out;
+  };
+  const auto th = bracket(table_->theta_i, theta);
+  std::array<std::pair<std::size_t, double>, 2> ph{std::pair{std::size_t{0}, 1.0},
+                                                   std::pair{std::size_t{0}, 0.0}};
+  const std::vector<double>& grid = table_->phi_i;
+  if (grid.size() > 1) {
+    // periodic over 2 pi: between the last and the first + 2 pi
+    double x = std::fmod(phi, 2.0 * kPi);
+    if (x < 0.0) x += 2.0 * kPi;
+    const auto k =
+        static_cast<std::size_t>(std::upper_bound(grid.begin(), grid.end(), x) - grid.begin());
+    const std::size_t lo = k == 0 ? grid.size() - 1 : k - 1;
+    const std::size_t hi = k == grid.size() ? 0 : k;
+    const double x0 = k == 0 ? grid.back() - 2.0 * kPi : grid[lo];
+    const double x1 = k == grid.size() ? grid.front() + 2.0 * kPi : grid[hi];
+    const double t = (x - x0) / (x1 - x0);
+    ph[0] = {lo, 1.0 - t};
+    ph[1] = {hi, t};
+  }
+  Mix m;
+  for (const auto& [p, wp] : ph) {
+    for (const auto& [t, wt] : th) {
+      if (!(wp * wt > 0.0)) continue;
+      m.incidence[m.count] = p * table_->theta_i.size() + t;
+      m.weight[m.count] = wp * wt;
+      ++m.count;
+    }
+  }
+  return m;
+}
+
+double BsdfSampler::value(std::size_t incidence, double a, double b) const noexcept {
+  const std::uint32_t n = table_->cells;
+  const double h = 2.0 / n;
+  const auto cell = [&](double x) {
+    return static_cast<std::uint32_t>(std::clamp(std::floor((x + 1.0) / h), 0.0, n - 1.0));
+  };
+  const std::uint32_t c = cell(a);
+  const std::uint32_t r = cell(b);
+  const std::size_t q = std::size_t{r} * n + c;
+  const double area = table_->area[q];
+  if (!(area > 0.0)) return 0.0;
+  if (area < h * h) {  // rim cell: only its inside sub-cells
+    const double hs = h / compile::kBsdfRimSubcells;
+    const auto sub = [&](double x, std::uint32_t k) {
+      return static_cast<std::uint32_t>(
+          std::clamp(std::floor((x + 1.0 - k * h) / hs), 0.0, compile::kBsdfRimSubcells - 1.0));
+    };
+    if (!compile::bsdf_subcell_inside(n, r, c, sub(b, r), sub(a, c), table_->radius)) return 0.0;
+  }
+  return table_->values[wavelength_][incidence * n * n + q];
+}
+
+std::array<double, 2> BsdfSampler::sample(std::size_t incidence,
+                                          double u1,
+                                          double u2) const noexcept {
+  const std::uint32_t n = table_->cells;
+  const double h = 2.0 / n;
+  const auto rows = std::span<const double>(row_cdf_).subspan(incidence * n, n);
+  const double total = rows[n - 1];
+  // row by the marginal, column by the conditional; the remainders place the point
+  const double tr = u1 * total;
+  const std::size_t r =
+      std::min<std::size_t>(std::upper_bound(rows.begin(), rows.end(), tr) - rows.begin(), n - 1);
+  const double r_lo = r == 0 ? 0.0 : rows[r - 1];
+  const double r_mass = rows[r] - r_lo;
+  const double fr = r_mass > 0.0 ? std::clamp((tr - r_lo) / r_mass, 0.0, 1.0) : 0.5;
+  const auto cols = std::span<const double>(column_cdf_).subspan((incidence * n + r) * n, n);
+  const double tc = u2 * cols[n - 1];
+  const std::size_t c =
+      std::min<std::size_t>(std::upper_bound(cols.begin(), cols.end(), tc) - cols.begin(), n - 1);
+  const double c_lo = c == 0 ? 0.0 : cols[c - 1];
+  const double c_mass = cols[c] - c_lo;
+  const double fc = c_mass > 0.0 ? std::clamp((tc - c_lo) / c_mass, 0.0, 1.0) : 0.5;
+  const std::size_t q = r * n + c;
+  // a point inside the unit circle (see the header)
+  const auto inside_circle = [](double a, double b) -> std::array<double, 2> {
+    const double norm2 = a * a + b * b;
+    if (norm2 < 1.0 - 1e-12) return {a, b};
+    const double f = (1.0 - 1e-12) / std::sqrt(norm2);
+    return {a * f, b * f};
+  };
+  const std::vector<std::uint32_t>& inside = inside_[q];
+  if (!inside.empty()) {
+    // rim cell: the k-th inside sub-cell (row-major) by fr, the position from the rest
+    const std::uint32_t m = compile::kBsdfRimSubcells;
+    {
+      const double pos = fr * static_cast<double>(inside.size());
+      const std::size_t k = std::min<std::size_t>(static_cast<std::size_t>(pos), inside.size() - 1);
+      const double s1 = std::clamp(pos - static_cast<double>(k), 0.0, 1.0);
+      const double hs = h / m;
+      const std::uint32_t sr = inside[k] / m;
+      const std::uint32_t sc = inside[k] % m;
+      return inside_circle(-1.0 + static_cast<double>(c) * h + (sc + fc) * hs,
+                           -1.0 + static_cast<double>(r) * h + (sr + s1) * hs);
+    }
+  }
+  return inside_circle(-1.0 + (static_cast<double>(c) + fc) * h,
+                       -1.0 + (static_cast<double>(r) + fr) * h);
 }
 
 }  // namespace rtt::nonseq
