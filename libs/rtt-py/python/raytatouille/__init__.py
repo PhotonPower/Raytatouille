@@ -43,6 +43,7 @@ from . import (
 )
 from ._core import (
     SCHEMA_VERSION,
+    BsdfLibrary,
     CoatingLibrary,
     CompiledMedium,
     CompiledSystem,
@@ -69,6 +70,7 @@ from .errors import (
     AgfError,
     AnalysisError,
     ApertureError,
+    BsdfCatalogError,
     Cancelled,
     CoatingCatalogError,
     CompileError,
@@ -104,6 +106,8 @@ __all__ = [
     "AgfError",
     "AnalysisError",
     "ApertureError",
+    "BsdfCatalogError",
+    "BsdfLibrary",
     "CancelToken",
     "Cancelled",
     "CoatingCatalogError",

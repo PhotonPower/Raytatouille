@@ -115,3 +115,29 @@ def test_optimize_equals_the_python_api(tmp_path: Any) -> None:
     assert done.stdout.decode("utf-8") == r.system.to_json()
     assert result_file.read_text(encoding="utf-8") == results.to_json(r)
     assert r.status.name.startswith("CONVERGED_") and r.iterations > 0  # content guard
+
+
+@pytest.mark.skipif(not CLI, reason="RTT_CLI_EXE not set (test_the_command_line_is_given fails)")
+def test_nonseq_with_a_bsdf_catalog(tmp_path: Any) -> None:
+    """rtt nonseq --bsdf (ADR 0060, point 6; #459 PR 6): the plate of m9/plate_scatter with the
+    table DEMO:LAMBERT_20 equals rt.nonseq.trace with bsdfs=; without --bsdf the system does not
+    compile (scatter.table_unknown, exit 1)."""
+    assert CLI is not None
+    system = rt.apply_patch(rt.load(REFERENCE_DIR / "m9" / "plate_scatter.rtt.json"), [
+        {"op": "replace", "path": "/nonsequential/sources/0/rays", "value": 200},
+        {"op": "replace", "path": "/root/children/0/surfaces/0/scatter/reflect",
+         "value": {"type": "table", "name": "DEMO:LAMBERT_20"}}])
+    file = tmp_path / "table.rtt.json"
+    rt.save(system, file)
+    demo = CATALOG_DIR / "bsdf" / "demo.json"
+    done = subprocess.run([CLI, "nonseq", str(file), "--bsdf", str(demo)], capture_output=True,
+                          check=False)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    bsdfs = rt.BsdfLibrary()
+    bsdfs.add_catalog(demo)
+    expected = results.to_json(rt.nonseq.trace(rt.load(file), bsdfs=bsdfs))
+    assert done.stdout.decode("utf-8") == expected
+    assert sum(json.loads(expected)["data"]["balance"]["scattered"]["values"]) > 0  # guard
+    missing = subprocess.run([CLI, "nonseq", str(file)], capture_output=True, check=False)
+    assert missing.returncode == 1
+    assert b"scatter.table_unknown" in missing.stderr

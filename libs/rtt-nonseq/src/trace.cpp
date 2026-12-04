@@ -843,8 +843,8 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
           finish(PathEnd::Cut, kNoFace, p0 * w_out);
           break;
         }
-        if (!roulette(br.ray.weight)) {  // killed: Balance::roulette holds it, the report Cut
-          finish(PathEnd::Cut, kNoFace, p0 * w_out);
+        if (!roulette(br.ray.weight)) {  // killed: Balance::roulette holds it
+          finish(PathEnd::Roulette, kNoFace, p0 * w_out);
           break;
         }
         continue;
@@ -891,8 +891,9 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
             sink.partial.paths[source].add(PathEnd::Cut, kNoFace, nb.steps, p0 * nb.ray.weight, 1);
           continue;
         }
-        if (dead[i]) {  // Balance::roulette holds it, the report a Cut
-          if (report) sink.partial.paths[source].add(PathEnd::Cut, kNoFace, nb.steps, killed[i], 1);
+        if (dead[i]) {  // Balance::roulette holds it
+          if (report)
+            sink.partial.paths[source].add(PathEnd::Roulette, kNoFace, nb.steps, killed[i], 1);
           continue;
         }
         stack.push_back(std::move(nb));

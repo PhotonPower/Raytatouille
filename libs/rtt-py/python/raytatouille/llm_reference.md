@@ -323,10 +323,22 @@ a detector surface that is a plane with a rectangular aperture, `pixels` [nx, ny
 `bodies` (`{"element": name, "rim": "fresnel" | "absorber"}` for the generated mantle) and
 `stops` (`screen_scale`). Lenses and plates are bodies; rays split at every surface by Monte
 Carlo (default, `seed`) or `"splitting": "full"`, until `max_depth` or `min_relative_power`.
-The balance closes: source = detected + absorbed + volume + escaped + cut + not_modelled.
+The balance closes: source = detected + absorbed + volume + escaped + cut + not_modelled +
+roulette + target.
 `res.faces` names every face (`kind`, `surface_id`, `element`, generated `MANTLE`s included).
 Plots: `rt.plot.irradiance(screen)`, `rt.plot.intensity(res.detectors[1])` (polar). The command
 line writes the same result: `rtt nonseq file.rtt.json -o out.json`.
+
+Surface scattering (schema 0.16, ADR 0060): a surface gets `"scatter": {"reflect": M, "transmit":
+M, "target": {"element": name} | {"sphere": {"centre": [x, y, z], "radius": r}}, "q": 0.5}` with
+the model M `{"type": "lambert", "rho": ρ}`, `{"type": "gauss", "tis": T, "sigma": s}`,
+`{"type": "abg", "a": A, "b": B, "g": g}` or `{"type": "table", "name": "CATALOG:NAME"}`;
+`nonsequential` takes `scatter_rays` (samples per scattered branch with full splitting) and
+`roulette` (`{"threshold": w}`). Tables come from a BSDF catalogue (`raytatouille-bsdf`):
+`bsdfs = rt.BsdfLibrary(); bsdfs.add_catalog(path)`, then `rt.nonseq.trace(s, bsdfs=bsdfs)` (or
+`rtt nonseq … --bsdf path`). The balance has `scattered` per face (not part of the sum), the
+signed tracks `roulette` and `target`; a path step has `scattered`, and `PathEnd.ROULETTE` ends
+a branch killed by the roulette. Sequential paths ignore `scatter`.
 
 ### Field tracing: vector Debye PSF
 
@@ -411,7 +423,8 @@ function per result type, `rt.plot.spot(diagram, ax=None) -> Axes` and likewise 
 - Exceptions of the library (all `rt.RaytatouilleError`): `ParseError` (file text, with
   pointer), `CompileError` and `OptimError` (`.diagnostics`, `.codes`), `ParaxialError`,
   `AnalysisError`, `NoStopError`, `ApertureError`, `EditError`, `AgfError`,
-  `CoatingCatalogError`, `UnknownMaterial`. Wrong arguments raise the built-in `ValueError`,
+  `CoatingCatalogError`, `BsdfCatalogError`, `LensCatalogError`, `UnknownMaterial`. Wrong
+  arguments raise the built-in `ValueError`,
   `TypeError` or `IndexError`.
 - Cancel: analyses, `make_rays` and `trace` raise `rt.Cancelled`; `optimize`, `sensitivity` and
   `monte_carlo` do not raise but end with status `CANCELLED` and what they have.
@@ -440,7 +453,7 @@ One line per public function. `…` stands for the keywords many functions share
 ```text
 apply_patch(system: System, patch: Patch, *, check: Check = 'no_new_errors') -> System
 apply_patch_with_inverse(system: System, patch: Patch, *, check: Check = 'no_new_errors') -> PatchResult
-compile(system: System, materials: MaterialLibrary | None = None, coatings: CoatingLibrary | None = None, *, configuration: int | str = 0) -> CompiledSystem
+compile(system: System, materials: MaterialLibrary | None = None, coatings: CoatingLibrary | None = None, *, configuration: int | str = 0, bsdfs: BsdfLibrary | None = None) -> CompiledSystem
 compile_with_ghosts(system: System, base: int | str = 0, materials: MaterialLibrary | None = None, coatings: CoatingLibrary | None = None, *, max_paths: int = 10000, configuration: int | str = 0) -> GhostSystem
 ghost_paths(system: CompiledSystem, base: int | str = 0, *, max_paths: int = 10000) -> list[Path]
 llm_reference() -> str
@@ -449,7 +462,7 @@ save(system: System, file: str | os.PathLike) -> None
 schema(name: str = 'system') -> dict[str, Any]
 validate(system: System) -> list[Diagnostic]
 ```
-Classes: `CancelToken`, `CoatingLibrary`, `CompiledMedium`, `CompiledSystem`, `Diagnostic`, `Editor`, `Environment`, `Field`, `GhostPaths`, `GhostSystem`, `LoadWarning`, `MaterialLibrary`, `PatchResult`, `System`, `Wavelength`.
+Classes: `BsdfLibrary`, `CancelToken`, `CoatingLibrary`, `CompiledMedium`, `CompiledSystem`, `Diagnostic`, `Editor`, `Environment`, `Field`, `GhostPaths`, `GhostSystem`, `LoadWarning`, `MaterialLibrary`, `PatchResult`, `System`, `Wavelength`.
 
 ### rt.paraxial
 ```text
@@ -546,7 +559,7 @@ Classes: `ClassTolerance`, `ClassTolerances`, `CompensatorValue`, `Confirmation`
 
 ### rt.nonseq
 ```text
-trace(system: System, *, configuration: int | str = 0, …) -> NonseqResult
+trace(system: System, *, bsdfs: BsdfLibrary | None = None, configuration: int | str = 0, …) -> NonseqResult
 ```
 Classes: `NonseqBalance`, `NonseqDetectorField`, `NonseqFaces`, `NonseqPathEndpoint`, `NonseqPathReport`, `NonseqRayPath`, `NonseqResult`.
 

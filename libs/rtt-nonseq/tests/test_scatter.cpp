@@ -918,3 +918,43 @@ TEST_CASE("scatter: the section passes the roulette threshold to the run", "[non
   check_closed(r);
   CHECK(r.balance[0].roulette != 0.0);
 }
+
+TEST_CASE("Russian roulette: a killed branch ends as PathEnd::Roulette in the report",
+          "[nonseq][scatter]") {
+  // ADR 0060, point 7 (result format 0.1.30): with Monte Carlo and with full splitting the
+  // killed branches end as ROULETTE, without a face, with the power they had before the
+  // roulette; without roulette no path ends so.
+  const CompiledSystem system = compiled(lambert_plate(0.6));
+  const Scene scene = Scene::build(system);
+  const std::vector<Source> src{beam(1000)};
+  for (const Splitting splitting : {Splitting::MonteCarlo, Splitting::Full}) {
+    INFO("splitting " << static_cast<int>(splitting));
+    for (const bool on : {false, true}) {
+      TraceOptions o;
+      o.splitting = splitting;
+      o.scatter_rays = 2;
+      o.seed = 11;
+      o.report_min_share = 0.0;
+      // Monte Carlo keeps W = 1 in the lossless plate: a threshold above 1 makes it play
+      if (on) o.roulette_threshold = splitting == Splitting::Full ? 0.05 : 1.5;
+      const NonseqResult r = trace(system, scene, src, {}, o);
+      REQUIRE(r.paths.size() == 1);
+      double killed = 0.0;
+      std::uint64_t rays = 0;
+      for (const PathEndpoint& e : r.paths[0].endpoints) {
+        if (e.end != PathEnd::Roulette) continue;
+        CHECK(e.face == kNoFace);
+        killed += e.power;
+        rays += e.rays;
+      }
+      if (on) {
+        CHECK(rays > 0);
+        CHECK(killed > 0.0);
+        // the balance books the killed power and the gain of the survivors with sign
+        CHECK(r.balance[0].roulette < killed);
+      } else {
+        CHECK(rays == 0);
+      }
+    }
+  }
+}

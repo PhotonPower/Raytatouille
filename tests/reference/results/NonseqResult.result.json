@@ -1,10 +1,10 @@
 {
  "format": "raytatouille-result",
- "schema_version": "0.1.26",
+ "schema_version": "0.1.30",
  "type": "NonseqResult",
  "data": {
   "sources": [
-   "point"
+   "beam"
   ],
   "wavelengths_um": {
    "dtype": "float64",
@@ -35,15 +35,15 @@
     ]
    },
    "surface_id": [
-    "R.S1",
-    "R.S2",
-    "R.S1",
+    "P.S1",
+    "P.S2",
+    "P.S1",
     "IMG"
    ],
    "element": [
-    "R",
-    "R",
-    "R",
+    "P",
+    "P",
+    "P",
     "image"
    ],
    "segment": {
@@ -61,7 +61,7 @@
   },
   "detectors": [
    {
-    "name": "end",
+    "name": "screen",
     "kind": "IRRADIANCE",
     "value": {
      "dtype": "float64",
@@ -71,7 +71,7 @@
       1
      ],
      "values": [
-      0.06249937500468764
+      0.0005312500000000004
      ]
     },
     "hits": {
@@ -82,7 +82,7 @@
       1
      ],
      "values": [
-      400
+      17
      ]
     },
     "weights": {
@@ -93,7 +93,7 @@
       1
      ],
      "values": [
-      400.00000000000017
+      17.000000000000004
      ]
     },
     "cell_size": {
@@ -102,7 +102,7 @@
       1
      ],
      "values": [
-      16.0001600004
+      1600.0
      ]
     },
     "row_edges": {
@@ -111,8 +111,8 @@
       2
      ],
      "values": [
-      -2.00001,
-      2.00001
+      -20.0,
+      20.0
      ]
     },
     "col_edges": {
@@ -121,8 +121,8 @@
       2
      ],
      "values": [
-      -2.00001,
-      2.00001
+      -20.0,
+      20.0
      ]
     }
    }
@@ -135,7 +135,7 @@
      1
     ],
     "values": [
-     0.9999999999999897
+     1.0000000000000002
     ]
    },
    "detected": {
@@ -149,7 +149,7 @@
      0.0,
      0.0,
      0.0,
-     1.0000000000000029
+     0.8500000000000006
     ]
    },
    "absorbed": {
@@ -160,9 +160,9 @@
      4
     ],
     "values": [
-     -6.022959908591481e-17,
-     -2.5479618415147293e-16,
-     -1.5915047058001671e-15,
+     -2.3314683517128293e-16,
+     0.0,
+     0.0,
      0.0
     ]
    },
@@ -183,7 +183,7 @@
      1
     ],
     "values": [
-     0.0
+     0.10000000000000003
     ]
    },
    "cut": {
@@ -193,7 +193,7 @@
      1
     ],
     "values": [
-     2.3061724095390636e-31
+     0.0
     ]
    },
    "not_modelled": {
@@ -204,6 +204,26 @@
     ],
     "values": [
      0.0
+    ]
+   },
+   "roulette": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1
+    ],
+    "values": [
+     2.508041809726825e-06
+    ]
+   },
+   "target": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1
+    ],
+    "values": [
+     0.04999749195819028
     ]
    },
    "passed": {
@@ -219,428 +239,207 @@
      0.0,
      0.0
     ]
+   },
+   "scattered": {
+    "dtype": "float64",
+    "shape": [
+     1,
+     1,
+     4
+    ],
+    "values": [
+     2.508041809726825e-06,
+     0.0,
+     0.0,
+     0.0
+    ]
    }
   },
   "paths": [
    {
-    "source": 0.9999999999999897,
+    "source": 1.0000000000000002,
     "endpoints": [
      {
       "end": "DETECTED",
       "face": 3,
-      "power": 1.0000000000000018,
-      "rays": 400,
+      "power": 0.8500000000000006,
+      "rays": 17,
       "paths": [
        {
         "faces": {
          "dtype": "uint32",
          "shape": [
-          9
+          2
          ],
          "values": [
           0,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
           1
          ]
         },
         "kinds": [
          "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
          "REFRACT"
         ],
         "orders": {
          "dtype": "int32",
          "shape": [
-          9
+          2
          ],
          "values": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
           0,
           0
          ]
         },
-        "rays": 80,
-        "power": 0.20000000000000034,
-        "share": 0.2000000000000024
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
+        "scattered": {
+         "dtype": "bool",
          "shape": [
-          11
+          2
          ],
          "values": [
-          0,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          1
+          false,
+          false
          ]
         },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          11
-         ],
-         "values": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 60,
-        "power": 0.15000000000000055,
-        "share": 0.1500000000000021
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
-         "shape": [
-          10
-         ],
-         "values": [
-          0,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          1
-         ]
-        },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          10
-         ],
-         "values": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 60,
-        "power": 0.1500000000000004,
-        "share": 0.15000000000000197
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
-         "shape": [
-          7
-         ],
-         "values": [
-          0,
-          2,
-          2,
-          2,
-          2,
-          2,
-          1
-         ]
-        },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          7
-         ],
-         "values": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 60,
-        "power": 0.15000000000000024,
-        "share": 0.1500000000000018
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
-         "shape": [
-          8
-         ],
-         "values": [
-          0,
-          2,
-          2,
-          2,
-          2,
-          2,
-          2,
-          1
-         ]
-        },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          8
-         ],
-         "values": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 40,
-        "power": 0.10000000000000013,
-        "share": 0.10000000000000116
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
-         "shape": [
-          6
-         ],
-         "values": [
-          0,
-          2,
-          2,
-          2,
-          2,
-          1
-         ]
-        },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          6
-         ],
-         "values": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 40,
-        "power": 0.10000000000000005,
-        "share": 0.10000000000000107
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
-         "shape": [
-          3
-         ],
-         "values": [
-          0,
-          2,
-          1
-         ]
-        },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          3
-         ],
-         "values": [
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 20,
-        "power": 0.05000000000000003,
-        "share": 0.050000000000000544
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
-         "shape": [
-          5
-         ],
-         "values": [
-          0,
-          2,
-          2,
-          2,
-          1
-         ]
-        },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          5
-         ],
-         "values": [
-          0,
-          0,
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 20,
-        "power": 0.05000000000000003,
-        "share": 0.050000000000000544
-       },
-       {
-        "faces": {
-         "dtype": "uint32",
-         "shape": [
-          4
-         ],
-         "values": [
-          0,
-          2,
-          2,
-          1
-         ]
-        },
-        "kinds": [
-         "REFRACT",
-         "REFLECT",
-         "REFLECT",
-         "REFRACT"
-        ],
-        "orders": {
-         "dtype": "int32",
-         "shape": [
-          4
-         ],
-         "values": [
-          0,
-          0,
-          0,
-          0
-         ]
-        },
-        "rays": 20,
-        "power": 0.050000000000000024,
-        "share": 0.05000000000000054
+        "rays": 17,
+        "power": 0.8500000000000006,
+        "share": 0.8500000000000004
        }
       ]
      },
      {
-      "end": "CUT",
+      "end": "ESCAPED",
       "face": null,
-      "power": 2.3061724095390614e-31,
-      "rays": 800,
-      "paths": []
+      "power": 0.10000000000000003,
+      "rays": 2,
+      "paths": [
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          3
+         ],
+         "values": [
+          0,
+          1,
+          0
+         ]
+        },
+        "kinds": [
+         "REFRACT",
+         "REFLECT",
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          3
+         ],
+         "values": [
+          0,
+          0,
+          0
+         ]
+        },
+        "scattered": {
+         "dtype": "bool",
+         "shape": [
+          3
+         ],
+         "values": [
+          false,
+          false,
+          false
+         ]
+        },
+        "rays": 1,
+        "power": 0.050000000000000024,
+        "share": 0.05000000000000001
+       },
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          1
+         ],
+         "values": [
+          0
+         ]
+        },
+        "kinds": [
+         "REFLECT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          1
+         ],
+         "values": [
+          0
+         ]
+        },
+        "scattered": {
+         "dtype": "bool",
+         "shape": [
+          1
+         ],
+         "values": [
+          false
+         ]
+        },
+        "rays": 1,
+        "power": 0.05000000000000002,
+        "share": 0.05
+       }
+      ]
+     },
+     {
+      "end": "ROULETTE",
+      "face": null,
+      "power": 2.508041809726825e-06,
+      "rays": 1,
+      "paths": [
+       {
+        "faces": {
+         "dtype": "uint32",
+         "shape": [
+          1
+         ],
+         "values": [
+          0
+         ]
+        },
+        "kinds": [
+         "REFRACT"
+        ],
+        "orders": {
+         "dtype": "int32",
+         "shape": [
+          1
+         ],
+         "values": [
+          0
+         ]
+        },
+        "scattered": {
+         "dtype": "bool",
+         "shape": [
+          1
+         ],
+         "values": [
+          true
+         ]
+        },
+        "rays": 1,
+        "power": 2.508041809726825e-06,
+        "share": 2.5080418097268245e-06
+       }
+      ]
      }
     ]
    }
   ],
-  "rays": 400,
-  "events": 3200,
+  "rays": 20,
+  "events": 39,
   "cancelled": false
  }
 }

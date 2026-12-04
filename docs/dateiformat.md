@@ -692,9 +692,13 @@ Wellenlängen des Systems und meldet als Fehler:
 Deckt eine Tabelle nicht 0° bis mindestens 85° ab, warnt `compile` (`scatter.table_range`);
 außerhalb gilt der nächste Tabellenwert. Zwischen den Einfallswinkeln (und Azimuten) mischt der
 Tracer die Nachbarn mit den linearen Gewichten; das ergibt genau die linear interpolierte BSDF.
-Große Arrays in `.npy`-Nebendateien liest Raytatouille noch nicht. Bis die CLI (`--bsdf`) und
-Python BSDF-Kataloge laden können (#459), kompiliert ein System mit `table` dort nicht
-(`scatter.table_unknown`). Beispiel: `tests/catalogs/bsdf/demo.json`.
+Große Arrays in `.npy`-Nebendateien liest Raytatouille noch nicht. Den Katalog lädt man mit
+`rtt nonseq … --bsdf <datei|verzeichnis>` (ebenso `rtt trace` und `rtt analyze`) oder in Python
+mit `rt.BsdfLibrary` und `bsdfs=` an `rt.compile` und `rt.nonseq.trace`. Ohne ihn kompiliert ein
+System mit `table` nicht (`scatter.table_unknown`). In `rtt optimize`, der Optimierung und
+Toleranzierung in Python und `rt.compile_with_ghosts` lässt sich noch kein BSDF-Katalog
+übergeben; ein System mit `table` kompiliert dort deshalb nicht. Beispiel:
+`tests/catalogs/bsdf/demo.json`.
 
 Die Migration 0.15 → 0.16 ändert nur die Version. `scatter`, `scatter_rays` und `roulette` in
 einer Datei vor 0.16 sind Lesefehler. Beispiel: `tests/reference/m9/plate_scatter.rtt.json`.

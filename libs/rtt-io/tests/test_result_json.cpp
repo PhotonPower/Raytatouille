@@ -57,7 +57,7 @@ TEST_CASE("strings, NaN and the envelope as json.dumps (ADR 0052, point 1)", "[i
   r.history = {it};
   const std::string text = rtt::io::to_result_json(r);
   CHECK(text.starts_with(
-      R"({"format": "raytatouille-result", "schema_version": "0.1.29", "type": "OptimResult", )"
+      R"({"format": "raytatouille-result", "schema_version": "0.1.30", "type": "OptimResult", )"
       // An ordinary literal: MSVC reads \u in a raw string literal as a universal character name.
       "\"data\": {\"status\": \"CANCELLED\", \"patch\": \"a\\\"b\\\\c\\n\\u0001"
       "\x7f\xc3\xa9\xe2\x80\xa8\""));
@@ -129,4 +129,15 @@ TEST_CASE("NaN as a scalar and -infinity in an array as the format writes them",
           R"("coefficients": {"dtype": "float64", "shape": [2], "values": [1.5, "-Infinity"]})") !=
       std::string::npos);
   CHECK_THROWS_AS(rtt::io::python_float_repr(f.strehl), std::invalid_argument);
+}
+
+TEST_CASE("PathEnd::Roulette has its own name (ADR 0060, point 7; result format 0.1.30)",
+          "[io][result_json]") {
+  using rtt::nonseq::PathEnd;
+  const std::set<std::string_view> names{
+      rtt::io::result_name(PathEnd::Detected),    rtt::io::result_name(PathEnd::Absorbed),
+      rtt::io::result_name(PathEnd::Escaped),     rtt::io::result_name(PathEnd::Cut),
+      rtt::io::result_name(PathEnd::NotModelled), rtt::io::result_name(PathEnd::Roulette)};
+  CHECK(names.size() == 6);
+  CHECK(rtt::io::result_name(PathEnd::Roulette) == "ROULETTE");
 }

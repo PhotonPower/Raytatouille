@@ -126,7 +126,9 @@ void bind_nonseq(nb::module_& m) {
       .value(io::result_name(PathEnd::Cut).data(), PathEnd::Cut,
              "Ended by max_depth or min_relative_power.")
       .value(io::result_name(PathEnd::NotModelled).data(), PathEnd::NotModelled,
-             "TIR inside a crystal, no convergence or no possible event.");
+             "TIR inside a crystal, no convergence or no possible event.")
+      .value(io::result_name(PathEnd::Roulette).data(), PathEnd::Roulette,
+             "Killed by the Russian roulette (ADR 0060, point 5).");
 
   auto faces = columns<Faces>(
       m, "NonseqFaces",
@@ -215,8 +217,9 @@ void bind_nonseq(nb::module_& m) {
       m, "NonseqBalance",
       "Power balance of a non-sequential trace in W (ADR 0057, point 8), arrays (sources, "
       "wavelengths) or (sources, wavelengths, faces), faces as NonseqResult.faces: source = "
-      "detected + absorbed (summed over the faces) + volume + escaped + cut + not_modelled up to "
-      "rounding; passed is not part of the sum.")
+      "detected + absorbed (summed over the faces) + volume + escaped + cut + not_modelled + "
+      "roulette + target up to rounding; passed and scattered are flows per face, not part of the "
+      "sum.")
       .def_prop_ro(
           "source",
           [](const BalanceTable& t) { return t.scalar([](const Balance& b) { return b.source; }); },
@@ -258,13 +261,34 @@ void bind_nonseq(nb::module_& m) {
           nb::rv_policy::reference,
           "TIR inside a crystal, no convergence, impossible events (copy).")
       .def_prop_ro(
+          "roulette",
+          [](const BalanceTable& t) {
+            return t.scalar([](const Balance& b) { return b.roulette; });
+          },
+          nb::rv_policy::reference,
+          "Russian roulette (ADR 0060, point 5), with sign: killed minus gained (copy).")
+      .def_prop_ro(
+          "target",
+          [](const BalanceTable& t) { return t.scalar([](const Balance& b) { return b.target; }); },
+          nb::rv_policy::reference,
+          "Target aid (ADR 0060, point 4), with sign: nominal minus MIS power of the scattered "
+          "samples (copy).")
+      .def_prop_ro(
           "passed",
           [](const BalanceTable& t) {
             return t.per_face(
                 [](const Balance& b) -> const std::vector<double>& { return b.passed; });
           },
           nb::rv_policy::reference,
-          "Through each transparent detector, both directions; not part of the sum (copy).");
+          "Through each transparent detector, both directions; not part of the sum (copy).")
+      .def_prop_ro(
+          "scattered",
+          [](const BalanceTable& t) {
+            return t.per_face(
+                [](const Balance& b) -> const std::vector<double>& { return b.scattered; });
+          },
+          nb::rv_policy::reference,
+          "Leaving each face as scattered rays (ADR 0060, point 7); not part of the sum (copy).");
 
   nb::class_<RayPath>(m, "NonseqRayPath",
                       "Branches of one source with the same events and the same end "
@@ -292,6 +316,23 @@ void bind_nonseq(nb::module_& m) {
                                                  [](const nonseq::PathStep& s) { return s.order; });
           },
           nb::rv_policy::reference, "Diffraction order of each event; 0 without (copy).")
+      .def_prop_ro(
+          "scattered",
+          [](const RayPath& p) {
+            const std::size_t n = p.steps.size();
+            auto data = std::make_unique<bool[]>(n);
+            for (std::size_t i = 0; i < n; ++i) data[i] = p.steps[i].scattered;
+            const std::size_t shape[1] = {n};
+            const bool* values = data.get();
+            // The capsule owns the copy from here on and frees it with the array.
+            const nb::capsule owner(data.get(), [](void* q) noexcept {
+              const std::unique_ptr<bool[]> owned(static_cast<bool*>(q));
+            });
+            static_cast<void>(data.release());
+            return ReadOnlyArray<bool>(values, 1, shape, owner);
+          },
+          nb::rv_policy::reference,
+          "True for an event that left as a scattered ray (ADR 0060, point 7; copy).")
       .def_ro("rays", &RayPath::rays, "Branches that took this path.")
       .def_ro("power", &RayPath::power, "Power at the end in W, over the source's wavelengths.")
       .def_ro("share", &RayPath::share, "power / power of the source.");

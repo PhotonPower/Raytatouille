@@ -225,10 +225,10 @@ def test_round_trip_is_bit_identical(name: str, singlet: rt.CompiledSystem,
     envelope = json.loads(text, parse_constant=no_constants)  # standard JSON only
     assert list(envelope) == ["format", "schema_version", "type", "data"]
     assert envelope["format"] == "raytatouille-result"
-    assert envelope["schema_version"] == rt.results.SCHEMA_VERSION == "0.1.29"
+    assert envelope["schema_version"] == rt.results.SCHEMA_VERSION == "0.1.30"
     assert envelope["type"] == name
     loaded = rt.results.load_json(text)
-    assert (loaded.type, loaded.schema_version) == (name, "0.1.29")
+    assert (loaded.type, loaded.schema_version) == (name, "0.1.30")
     same(loaded.data, data)
 
 
@@ -446,7 +446,7 @@ def test_trace_stats_carry_the_evanescent_status(singlet: rt.CompiledSystem) -> 
     rays.status[1] = int(rt.trace.RayStatus.EVANESCENT)
     stats = rt.trace.trace(singlet, rays, path="main")
     loaded = rt.results.load_json(stats.to_json())
-    assert loaded.schema_version == rt.results.SCHEMA_VERSION == "0.1.29"
+    assert loaded.schema_version == rt.results.SCHEMA_VERSION == "0.1.30"
     counts = list(loaded.data["rays"])
     assert len(counts) == 8
     assert counts[int(rt.trace.RayStatus.EVANESCENT)] == 1
@@ -545,7 +545,7 @@ def test_two_digit_version_is_a_number(singlet: rt.CompiledSystem) -> None:
     0.1.9 as a number, older as a string. A RayBatch file without q (added in 0.1.9) must fail at
     0.1.10 as at 0.1.9, and only an older file (0.1.8, also 0.1.1) reads with the rule."""
     g = rt.analysis.interferogram(singlet, 0, 0, field=1, rays="fan_y:3")
-    assert rt.results.load_json(g.to_json()).schema_version == "0.1.29"
+    assert rt.results.load_json(g.to_json()).schema_version == "0.1.30"
     rays, _ = traced_with_q(singlet)
     envelope = json.loads(rays.to_json())
     del envelope["data"]["q"]
@@ -574,3 +574,30 @@ def test_upgrade_over_two_versions(singlet: rt.CompiledSystem) -> None:
         same(loaded.data[f"wave_{axis}"], data[f"dir_{axis}"])
     same(loaded.data["mode_index"], np.zeros(len(rays)))
     assert loaded.data["q"] is None
+
+
+def test_older_nonseq_result_reads_without_scattering() -> None:
+    # Reading rule of NonseqResult before 0.1.30 (#459, ADR 0060, point 7; ADR 0023 addendum):
+    # roulette, target and scattered are 0, no path step is scattered, in the order of to_dict.
+    text = (REFERENCE_DIR / "results" / "NonseqResult.result.json").read_text(encoding="utf-8")
+    doc = json.loads(text)
+    doc["schema_version"] = "0.1.26"
+    balance = doc["data"]["balance"]
+    for key in ("roulette", "target", "scattered"):
+        del balance[key]
+    for report in doc["data"]["paths"]:
+        for end in report["endpoints"]:
+            for p in end["paths"]:
+                del p["scattered"]
+    loaded = rt.results.load_json(json.dumps(doc))
+    b = loaded.data["balance"]
+    assert list(b) == ["source", "detected", "absorbed", "volume", "escaped", "cut",
+                       "not_modelled", "roulette", "target", "passed", "scattered"]
+    assert b["roulette"].shape == b["source"].shape and not b["roulette"].any()
+    assert b["scattered"].shape == b["passed"].shape and not b["scattered"].any()
+    paths = [p for r in loaded.data["paths"] for e in r["endpoints"] for p in e["paths"]]
+    assert paths  # guard: the example has paths
+    for p in paths:
+        assert list(p)[:4] == ["faces", "kinds", "orders", "scattered"]
+        assert p["scattered"].dtype == np.bool_ and not p["scattered"].any()
+        assert p["scattered"].shape == p["orders"].shape

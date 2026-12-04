@@ -115,6 +115,19 @@ def system_field() -> Any:
                                        70.0, rays="grid:7")
 
 
+def nonseq_result() -> Any:
+    """m9/plate_scatter with 20 start rays and every path in the report: Gauss and ABg scattering
+    with target aid and Russian roulette, so that the balance holds the tracks scattered,
+    roulette and target and the path report scattered steps (#459)."""
+    import raytatouille as rt
+
+    system = rt.load(REFERENCE / "m9" / "plate_scatter.rtt.json")
+    system = rt.apply_patch(system, [
+        {"op": "replace", "path": "/nonsequential/sources/0/rays", "value": 20},
+        {"op": "add", "path": "/nonsequential/report_min_share", "value": 0.0}])
+    return rt.nonseq.trace(system, threads=1)
+
+
 GENERATORS: dict[str, Callable[[], Any]] = {
     "DebyePsf": debye_psf,
     "FieldPlan": field_plan,
@@ -123,6 +136,7 @@ GENERATORS: dict[str, Callable[[], Any]] = {
     "ToleranceItems": tolerance_items,
     "ToleranceSensitivity": tolerance_sensitivity,
     "MonteCarloResult": monte_carlo_result,
+    "NonseqResult": nonseq_result,
     "SystemField": system_field,
 }
 

@@ -37,6 +37,7 @@
 #include "rtt/analysis/pupil.hpp"
 #include "rtt/analysis/spot.hpp"
 #include "rtt/analysis/zernike.hpp"
+#include "rtt/coating/bsdf.hpp"
 #include "rtt/coating/catalog.hpp"
 #include "rtt/compile/compiled_system.hpp"
 #include "rtt/io/json_io.hpp"
@@ -207,6 +208,7 @@ struct Prepared {
   model::System system;
   material::MaterialLibrary materials;
   coating::CoatingLibrary coatings;
+  coating::BsdfLibrary bsdfs;
   std::size_t configuration = 0;
   std::optional<compile::CompiledSystem> compiled;
   compile::PathId path{};
@@ -242,6 +244,9 @@ void prepare(Prepared& p,
   if (const auto it = a.values.find("--coatings"); it != a.values.end()) {
     for (const std::string& c : it->second) p.coatings.add_catalog(c);
   }
+  if (const auto it = a.values.find("--bsdf"); it != a.values.end()) {
+    for (const std::string& c : it->second) p.bsdfs.add_catalog(c);
+  }
   if (!compile) return;  // optimize compiles itself
   if (const std::string* c = a.value("--config")) {
     if (const std::optional<std::size_t> i = model::find_configuration(p.system, *c)) {
@@ -252,7 +257,8 @@ void prepare(Prepared& p,
     }
   }
   try {
-    p.compiled.emplace(compile::compile(p.system, p.materials, p.coatings, p.configuration));
+    p.compiled.emplace(
+        compile::compile(p.system, p.materials, p.coatings, p.bsdfs, p.configuration));
   } catch (const compile::CompileError& e) {
     print(err, file, e.diagnostics());
     throw Failed("compile");
@@ -417,6 +423,7 @@ const std::vector<OptionSpec>& common_options() {
   static const std::vector<OptionSpec> specs = {
       {"--catalog", "file.agf", true, "glass catalogue (AGF), repeatable"},
       {"--coatings", "file|dir", true, "coating catalogue, repeatable"},
+      {"--bsdf", "file|dir", true, "BSDF catalogue of the scattering tables, repeatable"},
       {"--config", "index|name", false, "configuration (default 0)"},
       {"--path", "name|index", false, "path; a path name, otherwise a 0-based index (default 0)"},
       {"--threads", "n", false, "worker threads (default: all)"},
@@ -771,8 +778,10 @@ int optimize_command(const std::vector<std::string>& args,
   std::vector<OptionSpec> own = optimize_options();
   std::vector<OptionSpec> specs;
   for (const OptionSpec& c : common_options()) {
-    // optimize runs the merit function of the file: no configuration, path or format
-    if (c.name != "--config" && c.name != "--path" && c.name != "--format") specs.push_back(c);
+    // optimize runs the merit function of the file: no configuration, path or format; it
+    // compiles in rtt-optim, which takes no BSDF tables yet (#459)
+    if (c.name != "--config" && c.name != "--path" && c.name != "--format" && c.name != "--bsdf")
+      specs.push_back(c);
   }
   own.insert(own.end(), specs.begin(), specs.end());
   Arguments a = parse(args, 1, own);

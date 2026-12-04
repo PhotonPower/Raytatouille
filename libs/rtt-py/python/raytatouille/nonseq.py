@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from . import _core
 from ._core import (
+    BsdfLibrary,
     CoatingLibrary,
     DetectorKind,
     FaceKind,
@@ -65,6 +66,7 @@ def trace(
     *,
     materials: MaterialLibrary | None = None,
     coatings: CoatingLibrary | None = None,
+    bsdfs: BsdfLibrary | None = None,
     configuration: int | str = 0,
     threads: int | None = None,
     cancel: CancelToken | None = None,
@@ -72,11 +74,13 @@ def trace(
 ) -> NonseqResult:
     """Traces the section ``system.nonsequential`` (ADR 0057, point 10; #450, decision 17).
 
-    ``system`` is compiled with ``materials`` (None: only VACUUM, AIR and CONST:), ``coatings``
-    and ``configuration`` (index or name) as in rt.compile; a source or intensity detector with
+    ``system`` is compiled with ``materials`` (None: only VACUUM, AIR and CONST:), ``coatings``,
+    ``bsdfs`` (the BSDF tables of the scattering model ``table``, ADR 0060) and ``configuration``
+    (index or name) as in rt.compile; a source or intensity detector with
     ``relative_to`` moves with its node in that configuration. Sources, detectors, bodies, stops
-    and the options (splitting, seed, max_depth, min_relative_power, report_min_share) come from
-    the section.
+    and the options (splitting, seed, max_depth, min_relative_power, report_min_share,
+    scatter_rays, roulette) come from the section; surfaces scatter with their field ``scatter``
+    (ADR 0060).
 
     The result (NonseqResult) holds, in the order of the section:
 
@@ -86,7 +90,8 @@ def trace(
       and phi in rad);
     - ``balance``: NonseqBalance with arrays (sources, wavelengths) and (sources, wavelengths,
       faces) in W; source = detected + absorbed (summed over the faces) + volume + escaped +
-      cut + not_modelled up to rounding;
+      cut + not_modelled + roulette + target up to rounding; ``passed`` and ``scattered`` are
+      flows per face, not part of the sum;
     - ``faces``: the faces of the scene (NonseqFaces); the face indices of the balance and of
       the paths refer to it;
     - ``paths``: the ray path report per source (NonseqPathReport).
@@ -99,5 +104,6 @@ def trace(
     section = system.nonsequential
     if section is None:
         raise ValueError("rt.nonseq.trace: the system has no section 'nonsequential'")
-    compiled = _core.compile(system, materials, coatings, configuration=configuration)
+    compiled = _core.compile(system, materials, coatings, configuration=configuration,
+                             bsdfs=bsdfs)
     return _core.nonseq_trace(compiled, section, threads, cancel, progress)

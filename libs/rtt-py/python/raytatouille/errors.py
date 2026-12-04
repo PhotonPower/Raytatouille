@@ -19,6 +19,7 @@ __all__ = [
     "AgfError",
     "AnalysisError",
     "ApertureError",
+    "BsdfCatalogError",
     "Cancelled",
     "CoatingCatalogError",
     "CompileError",
@@ -187,6 +188,16 @@ class RaytatouilleWarning(UserWarning):
 class CoatingCatalogError(RaytatouilleError, ValueError):
     """Malformed coating catalogue (ADR 0019); ``file`` and ``pointer`` (JSON pointer to the
     offending value, empty for the whole file)."""
+
+    def __init__(self, message: str, file: str, pointer: str) -> None:
+        super().__init__(message)
+        self.file = file
+        self.pointer = pointer
+
+
+class BsdfCatalogError(RaytatouilleError, ValueError):
+    """Malformed BSDF catalogue (ADR 0060, point 6); ``file`` and ``pointer`` (JSON pointer to
+    the offending value, empty for the whole file)."""
 
     def __init__(self, message: str, file: str, pointer: str) -> None:
         super().__init__(message)

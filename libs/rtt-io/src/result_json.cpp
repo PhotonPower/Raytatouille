@@ -1020,7 +1020,8 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
     }
     w.end_array();
 
-    // NonseqBalance: source, detected, absorbed, volume, escaped, cut, not_modelled, passed.
+    // NonseqBalance: source, detected, absorbed, volume, escaped, cut, not_modelled, roulette,
+    // target, passed, scattered (0.1.30: roulette, target, scattered; ADR 0060, point 7).
     const auto scalar = [&](std::string_view name, double nonseq::Balance::*member) {
       w.key(name);
       array(w, "float64", {sources, wls}, r.balance.size(),
@@ -1040,11 +1041,14 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
     scalar("escaped", &nonseq::Balance::escaped);
     scalar("cut", &nonseq::Balance::cut);
     scalar("not_modelled", &nonseq::Balance::not_modelled);
+    scalar("roulette", &nonseq::Balance::roulette);
+    scalar("target", &nonseq::Balance::target);
     per_face("passed", &nonseq::Balance::passed);
+    per_face("scattered", &nonseq::Balance::scattered);
     w.end_object();
 
     // NonseqPathReport: source, endpoints; NonseqPathEndpoint: end, face (null for none), power,
-    // rays, paths; NonseqRayPath: faces, kinds, orders, rays, power, share.
+    // rays, paths; NonseqRayPath: faces, kinds, orders, scattered (0.1.30), rays, power, share.
     w.key("paths");
     w.begin_array();
     for (const nonseq::PathReport& report : r.paths) {
@@ -1079,6 +1083,8 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
           w.key("orders");
           array(w, "int32", {steps}, steps,
                 [&](std::size_t i) { return static_cast<std::int32_t>(path.steps[i].order); });
+          w.key("scattered");
+          array(w, "bool", {steps}, steps, [&](std::size_t i) { return path.steps[i].scattered; });
           w.key("rays");
           w.integer(path.rays);
           w.key("power");
