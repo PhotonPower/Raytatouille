@@ -26,6 +26,7 @@
 #include "rtt/math/philox.hpp"
 #include "rtt/model/path.hpp"
 #include "rtt/model/surface.hpp"
+#include "rtt/nonseq/scatter.hpp"
 #include "rtt/trace/apply_event.hpp"
 
 namespace rtt::nonseq {
@@ -88,46 +89,51 @@ const model::ScatterModel* scatter_model(const CompiledSurface& s, EventKind kin
   return nullptr;
 }
 
-/// TIS of a model (ADR 0060, point 2): Lambert rho (NBS 160, Eq. (C4): f = rho / pi integrates
-/// to rho over the projected hemisphere). trace() rejects the other models before the run.
-double total_integrated_scatter(const model::ScatterModel& m) noexcept {
-  const auto* lambert = std::get_if<model::LambertScatter>(&m);
-  return lambert != nullptr ? lambert->rho : 0.0;
-}
-
 /// A unit vector perpendicular to the unit vector k.
 math::Vec3 perpendicular(const math::Vec3& k) noexcept {
   const math::Vec3 helper = std::abs(k.x()) < 0.9 ? math::Vec3::UnitX() : math::Vec3::UnitY();
   return k.cross(helper).normalized();
 }
 
-/// The scattered ray of the specular result `specular` (ADR 0060, points 2 and 3): Lambert
-/// direction for (u1, u2) in [0, 1)^2 by Malley (PBRT 4ed, §A.5.3) with the polar disc of §A.5.1,
-/// rho = sqrt(u1), phi = 2 pi u2, gamma = sqrt(1 - u1), in the frame (t1, t2, n_s) at the hit:
-/// n_s the unit normal turned into the half space of the specular direction, t1 the local x axis
-/// of the surface projected into the tangent plane (the local y axis if x is nearly normal),
-/// t2 = n x t1 with n the normal of the face orientation, so that the frame does not depend on
-/// the side (ADR 0060, point 2; for a plane surface the local x and y axes). Unpolarized (ADR 0060,
-/// point 2): P is the real rotation with P k_0 = k_s (trace::rotation_between, through -k_0 if k_0
-/// . k_s < 0), so ||P_T||^2 / 2 = 1 and the weight is the power factor s (ADR 0021).
+/// The frame of the direction cosines at a hit for one specular branch (ADR 0060, point 2;
+/// Nachtrag PR 2): n_s the unit normal turned into the half space of the specular direction, t1 the
+/// local x axis of the surface projected into the tangent plane (the local y axis if x is nearly
+/// normal), t2 = n x t1 with n the normal of the face orientation, so that the frame does not
+/// depend on the side (for a plane surface the local x and y axes); beta_0 the direction cosines
+/// of the specular direction along t1 and t2.
+struct ScatterFrame {
+  math::Vec3 t1 = math::Vec3::UnitX();
+  math::Vec3 t2 = math::Vec3::UnitY();
+  math::Vec3 n = math::Vec3::UnitZ();
+  std::array<double, 2> beta0{};
+};
+
+ScatterFrame scatter_frame(const RayState& specular,
+                           const SceneHit& hit,
+                           const CompiledSurface& s) noexcept {
+  ScatterFrame f;
+  f.n = specular.dir.dot(hit.normal) >= 0.0 ? hit.normal : math::Vec3(-hit.normal);
+  const math::Mat3& axes = s.to_global.rotation();
+  math::Vec3 t1 = axes.col(0) - axes.col(0).dot(f.n) * f.n;
+  if (!(t1.norm() > 1e-6)) t1 = axes.col(1) - axes.col(1).dot(f.n) * f.n;
+  f.t1 = t1.normalized();
+  f.t2 = hit.normal.cross(f.t1);
+  f.beta0 = {specular.dir.dot(f.t1), specular.dir.dot(f.t2)};
+  return f;
+}
+
+/// The scattered ray of the specular result `specular` in the direction (alpha, beta, gamma) of
+/// the frame f (ADR 0060, points 2 and 3), gamma >= 0 along n_s. Unpolarized (ADR 0060, point 2):
+/// P is the real rotation with P k_0 = k_s (trace::rotation_between, through -k_0 if
+/// k_0 . k_s < 0), so ||P_T||^2 / 2 = 1 and the weight is the power factor s (ADR 0021).
 RayState scattered_ray(const RayState& specular,
-                       const SceneHit& hit,
-                       const CompiledSurface& s,
+                       const ScatterFrame& f,
                        const math::Vec3& k0,
                        double weight,
-                       double u1,
-                       double u2) noexcept {
-  const math::Vec3 n = specular.dir.dot(hit.normal) >= 0.0 ? hit.normal : math::Vec3(-hit.normal);
-  const math::Mat3& axes = s.to_global.rotation();
-  math::Vec3 t1 = axes.col(0) - axes.col(0).dot(n) * n;
-  if (!(t1.norm() > 1e-6)) t1 = axes.col(1) - axes.col(1).dot(n) * n;
-  t1.normalize();
-  const math::Vec3 t2 = hit.normal.cross(t1);
-  const double rho = std::sqrt(u1);
-  const double phi = 2.0 * std::numbers::pi * u2;
-  const double gamma = std::sqrt(1.0 - u1);
-  const math::Vec3 k =
-      (rho * std::cos(phi) * t1 + rho * std::sin(phi) * t2 + gamma * n).normalized();
+                       double alpha,
+                       double beta,
+                       double gamma) noexcept {
+  const math::Vec3 k = (alpha * f.t1 + beta * f.t2 + gamma * f.n).normalized();
   // pos, last_surface, opl and q stay those of the specular ray; the non-sequential tracer uses
   // neither the optical path nor Q.
   RayState out = specular;
@@ -151,6 +157,24 @@ RayState scattered_ray(const RayState& specular,
   out.prt = p.cast<math::Complex>();
   out.weight = weight;
   return out;
+}
+
+/// The direction cosines (alpha, beta, gamma) of a scattered direction for (u1, u2) in [0, 1)^2
+/// (ADR 0060, point 2): Lambert by Malley (PBRT 4ed, §A.5.3) with the polar disc of §A.5.1,
+/// rho = sqrt(u1), phi = 2 pi u2, gamma = sqrt(1 - u1); Gauss and ABg from their radial
+/// distribution about beta_0 inside the unit circle (RadialScatter::sample), gamma =
+/// sqrt(1 - alpha^2 - beta^2).
+std::array<double, 3> scatter_direction(const RadialScatter* radial,
+                                        const ScatterFrame& f,
+                                        double u1,
+                                        double u2) noexcept {
+  if (radial != nullptr) {
+    const std::array<double, 2> p = radial->sample(f.beta0, u1, u2);
+    return {p[0], p[1], std::sqrt(std::max(0.0, 1.0 - p[0] * p[0] - p[1] * p[1]))};
+  }
+  const double rho = std::sqrt(u1);
+  const double phi = 2.0 * std::numbers::pi * u2;
+  return {rho * std::cos(phi), rho * std::sin(phi), std::sqrt(1.0 - u1)};
 }
 
 /// Read-only data of a run, shared by all blocks.
@@ -412,6 +436,8 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
   std::vector<RayState> results;
   std::vector<Option> options;
   std::vector<Branch> children;
+  std::vector<ScatterFrame> frames;
+  std::vector<std::optional<RadialScatter>> radial;
   Branch first;
   first.ray.pos = start.position;
   first.ray.dir = start.direction.normalized();
@@ -574,11 +600,26 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
 
       // Split each branch with a model on its side into specular and scattered (ADR 0060,
       // point 3); without scattering the options are the candidates with their weights.
+      // TIS: Lambert rho (NBS 160, Eq. (C4)); Gauss and ABg the integral of f over the unit circle
+      // for the beta_0 of this branch (RadialScatter, decision "Integral je theta_i").
       options.clear();
+      frames.resize(results.size());
+      radial.assign(results.size(), std::nullopt);
       for (std::size_t i = 0; i < results.size(); ++i) {
         const double w = results[i].weight;
         const model::ScatterModel* m = scatter_model(s, cands[i].kind);
-        const double tis = m != nullptr && w > 0.0 ? total_integrated_scatter(*m) : 0.0;
+        double tis = 0.0;
+        if (m != nullptr && w > 0.0) {
+          frames[i] = scatter_frame(results[i], hit, s);
+          if (const auto* lambert = std::get_if<model::LambertScatter>(m)) {
+            tis = lambert->rho;
+          } else {
+            const double b0 = std::hypot(frames[i].beta0[0], frames[i].beta0[1]);
+            // at most 1: the grid may exceed a TIS of exactly 1 by rounding (validate keeps the
+            // models at or below 1, decision 5 on #459)
+            tis = std::min(radial[i].emplace(*m, b0).tis(), 1.0);
+          }
+        }
         if (tis > 0.0) {
           options.push_back({i, false, w * (1.0 - tis)});
           options.push_back({i, true, w * tis});
@@ -617,7 +658,10 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
         if (opt.scattered) {
           const double u1 = next();
           const double u2 = next();
-          br.ray = scattered_ray(results[opt.cand], hit, s, k0, total, u1, u2);
+          const std::optional<RadialScatter>& rad = radial[opt.cand];
+          const auto d =
+              scatter_direction(rad.has_value() ? &*rad : nullptr, frames[opt.cand], u1, u2);
+          br.ray = scattered_ray(results[opt.cand], frames[opt.cand], k0, total, d[0], d[1], d[2]);
           b.scattered[hit.face] += p0 * total;
         } else {
           br.ray = results[opt.cand];
@@ -646,7 +690,11 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
           if (opt.scattered) {
             const double u1 = next();
             const double u2 = next();
-            nb.ray = scattered_ray(results[opt.cand], hit, s, k0, opt.weight / samples, u1, u2);
+            const std::optional<RadialScatter>& rad = radial[opt.cand];
+            const auto d =
+                scatter_direction(rad.has_value() ? &*rad : nullptr, frames[opt.cand], u1, u2);
+            nb.ray = scattered_ray(results[opt.cand], frames[opt.cand], k0, opt.weight / samples,
+                                   d[0], d[1], d[2]);
             b.scattered[hit.face] += p0 * nb.ray.weight;
           } else {
             nb.ray = results[opt.cand];
@@ -880,12 +928,11 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   for (std::size_t f = 0; f < faces; ++f) {
     const CompiledSurface& s = scene.surfaces()[scene.faces()[f].surface];
     if (s.scatter) {
-      // Only Lambert acts so far (decision 4 on #459): gauss and abg follow with #459 PR 3,
-      // table with PR 5.
+      // Tables act with #459 PR 5 (decision 4 on #459).
       for (const auto* m : {&s.scatter->reflect, &s.scatter->transmit}) {
-        if (m->has_value() && !std::holds_alternative<model::LambertScatter>(m->value())) {
+        if (m->has_value() && std::holds_alternative<model::TableScatter>(m->value())) {
           throw std::invalid_argument("nonseq::trace: surface '" + s.id.str() +
-                                      "': only the scattering model lambert is supported so far");
+                                      "': the scattering model table is not supported yet");
         }
       }
     }

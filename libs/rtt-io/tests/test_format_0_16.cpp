@@ -236,3 +236,22 @@ TEST_CASE("migration 0.15 -> 0.16: content unchanged, scattering needs 0.16", "[
   options["nonsequential"] = json{{"roulette", {{"threshold", 1e-3}}}};
   CHECK(error_pointer(options.dump()) == "/nonsequential/roulette");
 }
+
+TEST_CASE("scatter: ABg with a TIS above 1 at normal incidence is invalid", "[io][0.16]") {
+  // Decision 5 on #459: TIS(0) = 2 pi A integral_0^1 r / (B + r^g) dr (Freniere 2012) must not
+  // exceed 1; g = 2: pi A ln((B + 1) / B), g = 0: pi A / (B + 1). The limits lie between the
+  // values below (B = 0.01, g = 2: A = 1 / (pi ln 101) = 0.068972...; B = 1, g = 0: A = 2 / pi).
+  const auto with_abg = [](double a, double b, double g) {
+    System s = with_scatter();
+    rtt::model::test::element(s, 1).surfaces[0].scatter =
+        SurfaceScatter{LambertScatter{0.02}, AbgScatter{a, b, g},
+                       ScatterTargetSphere{{0.0, 0.0, 100.0}, 5.0}, 0.3};
+    return diagnostics(s);
+  };
+  using D = std::pair<std::string, std::string>;
+  const std::vector<D> invalid{{"scatter.parameter_invalid", kScatter + "/transmit/a"}};
+  CHECK(with_abg(0.068, 0.01, 2.0).empty());
+  CHECK(with_abg(0.070, 0.01, 2.0) == invalid);
+  CHECK(with_abg(0.63, 1.0, 0.0).empty());
+  CHECK(with_abg(0.64, 1.0, 0.0) == invalid);
+}

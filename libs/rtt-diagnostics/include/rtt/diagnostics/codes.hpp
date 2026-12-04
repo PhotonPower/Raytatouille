@@ -407,7 +407,8 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
      "system report without paraxial data for the path"},
     {"scatter.crystal", Severity::Error, "compile", "scattering at a surface of a crystal element"},
     {"scatter.parameter_invalid", Severity::Error, "validate",
-     "scattering model parameter out of range or table not referenced as CATALOG:NAME"},
+     "scattering model parameter out of range, ABg with a TIS above 1 at normal incidence, or "
+     "table not referenced as CATALOG:NAME"},
     {"scatter.side_without_branch", Severity::Warning, "validate",
      "scattering on a side without a specular branch (absorber, mirror, ideal element with only "
      "transmission, detector): no effect"},
