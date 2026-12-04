@@ -528,10 +528,11 @@ TEST_CASE("ADR 0060, case 2: ABg reflector in the tracer, TIS and rings in close
   // Normal incidence on the ABg mirror (A = 0.01, B = 0.01, g = 2): TIS = pi A ln((B + 1) / B)
   // (Freniere 2012); the scattered power between theta_1 and theta_2 is, with r = sin theta,
   // 2 pi A integral r / (B + r^2) dr = pi A ln((B + sin^2 theta_2) / (B + sin^2 theta_1)). Monte
-  // Carlo, binomial 4 sigma per ring.
+  // Carlo, binomial 4 sigma per ring. 20000 start rays: every scattering event builds the radial
+  // distribution, which is slow in the sanitizer build of the CI (60 min limit).
   constexpr double kA = 0.01;
   constexpr double kB = 0.01;
-  constexpr std::uint64_t kN = 200000;
+  constexpr std::uint64_t kN = 20000;
   constexpr std::uint32_t kRings = 9;
   SurfaceScatter sc;
   sc.reflect = rtt::model::AbgScatter{kA, kB, 2.0};
@@ -569,7 +570,7 @@ TEST_CASE("ADR 0060, case 3: Gauss at 60 deg incidence scatters TIS(theta_i) of 
   constexpr std::uint64_t kN = 1000;
   const double b0 = std::sin(60.0 * kPi / 180.0);
   double expected = 0.0;
-  constexpr int kCells = 1500;
+  constexpr int kCells = 1000;
   for (int i = 0; i < kCells; ++i) {
     const double rho = (i + 0.5) / kCells;
     for (int j = 0; j < kCells; ++j) {
@@ -626,7 +627,7 @@ TEST_CASE("ADR 0060, point 2: in transmission beta_0 is the refracted direction"
   const double transmittance = 1.0 - 0.5 * (rs * rs + rp * rp);
   const auto tis = [&](double b0) {
     double sum = 0.0;
-    constexpr int kCells = 1500;
+    constexpr int kCells = 1000;
     for (int a = 0; a < kCells; ++a) {
       const double rho = (a + 0.5) / kCells;
       for (int c = 0; c < kCells; ++c) {

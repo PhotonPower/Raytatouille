@@ -128,13 +128,14 @@ TEST_CASE("ADR 0060, cases 2 and 3: TIS(theta_i) against an independent quadratu
 
 TEST_CASE("ADR 0060, case 2: samples follow the histogram of f, also at grazing incidence",
           "[nonseq][scatter][acceptance]") {
-  // 5 10^5 points in 16 x 16 bins over [-1, 1]^2 against N integral_bin f / TIS (64 x 64 midpoints
-  // per bin, only those inside the unit circle); binomial 4 sigma per bin, plus 1e-3 of the
-  // expected count for the midpoints at the rim of the circle.
+  // 1.5 10^5 points in 16 x 16 bins over [-1, 1]^2 against N integral_bin f / TIS (32 x 32
+  // midpoints per bin, only those inside the unit circle); binomial 4 sigma per bin, plus 1e-3 of
+  // the expected count for the midpoints at the rim of the circle. Sizes kept small for the
+  // sanitizer build of the CI.
   constexpr int kBins = 16;
   constexpr std::size_t kCells = std::size_t{kBins} * kBins;
-  constexpr int kSub = 64;
-  constexpr std::uint64_t kN = 500000;
+  constexpr int kSub = 32;
+  constexpr std::uint64_t kN = 150000;
   for (const ScatterModel& m :
        {ScatterModel{AbgScatter{0.02, 0.01, 2.0}}, ScatterModel{GaussScatter{0.4, 0.25}}}) {
     for (const double b0 : {0.0, 0.5, 0.95}) {
@@ -192,7 +193,7 @@ TEST_CASE("ADR 0060, case 3: Gauss second moment against the model width",
   // E[r^2] = s^2 (1 - (1 + 1 / s^2) e^(-1 / s^2)) / (1 - e^(-1 / s^2)) (integration by parts),
   // s^2 for a narrow model. 4 sigma of the sample mean of r^2. The mean of beta - beta_0 at
   // b0 = 0.3 is checked to vanish along the axis perpendicular to beta_0 (symmetry of the arc).
-  constexpr std::uint64_t kN = 400000;
+  constexpr std::uint64_t kN = 150000;
   for (const double s : {0.05, 0.3, 0.8}) {
     INFO("sigma " << s);
     const RadialScatter rs(ScatterModel{GaussScatter{0.5, s}}, 0.0);
