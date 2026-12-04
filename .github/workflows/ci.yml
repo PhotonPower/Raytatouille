@@ -48,7 +48,9 @@ jobs:
   linux:
     name: Linux ${{ matrix.preset }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The sanitizer build runs the tests without optimisation and needed about 53 to over
+    # 60 minutes (#459, decision 8); the other presets keep 60.
+    timeout-minutes: ${{ matrix.preset == 'ci-linux-sanitizers' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:

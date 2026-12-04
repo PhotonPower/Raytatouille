@@ -13,6 +13,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "rtt/compile/compiled_system.hpp"
@@ -64,17 +65,22 @@ SurfaceScatter lambert_transmit(double rho) {
 }
 
 /// A mirror without material (ideal conductor, R = 1) at z = 10 whose front scatters with
-/// Lambert rho in reflection; nothing else in front of it.
-System lambert_mirror(double rho) {
+/// `scatter`; nothing else in front of it.
+System scattering_mirror(const SurfaceScatter& scatter) {
   Surface m;
   m.id = SurfaceId("M");
   m.aperture = CircularAperture{50.0, 0.0};
-  m.scatter = lambert_reflect(rho);
+  m.scatter = scatter;
   System s = rtt::model::test::make_singlet();
   s.root.children.clear();
   s.root.children.push_back(
       Node{Element{"M", ElementKind::Mirror, Pose::along_z(10.0), std::nullopt, {m}}});
   return s;
+}
+
+/// The mirror above with Lambert rho in reflection.
+System lambert_mirror(double rho) {
+  return scattering_mirror(lambert_reflect(rho));
 }
 
 /// A plate of CONST:1.5 at z = 5 ... 9 whose front scatters with Lambert rho in transmission,
@@ -98,6 +104,17 @@ System lambert_plate(double rho) {
   s.root.children.push_back(
       Node{Element{"image", ElementKind::Detector, Pose::along_z(40.0), std::nullopt, {image}}});
   return s;
+}
+
+/// The beam below turned by `deg` about x: direction (0, -sin a, cos a).
+Isometry3 tilted_about_x(double deg) {
+  const double a = deg * std::numbers::pi / 180.0;
+  Mat3 rx = Mat3::Identity();
+  rx(1, 1) = std::cos(a);
+  rx(1, 2) = -std::sin(a);
+  rx(2, 1) = std::sin(a);
+  rx(2, 2) = std::cos(a);
+  return Isometry3(rx, Vec3(0.0, 0.0, -1.0));
 }
 
 /// Collimated beam along +z from a disc of radius 1 mm at z = -1 (before every face, not in the
@@ -241,13 +258,7 @@ TEST_CASE("ADR 0060, case 1: Lambert at oblique incidence follows cos theta abou
   const CompiledSystem system = compiled(lambert_mirror(kRho));
   const Scene scene = Scene::build(system);
   Source tilted = beam(kN);
-  const double a = 25.0 * kPi / 180.0;
-  Mat3 rx = Mat3::Identity();  // rotation about x: +z -> (0, -sin a, cos a)
-  rx(1, 1) = std::cos(a);
-  rx(1, 2) = -std::sin(a);
-  rx(2, 1) = std::sin(a);
-  rx(2, 2) = std::cos(a);
-  tilted.pose = Isometry3(rx, Vec3(0.0, 0.0, -1.0));
+  tilted.pose = tilted_about_x(25.0);
   const std::vector<Source> src{tilted};
   const std::vector<Detector> dets{backward(kRings)};
   TraceOptions o;
@@ -340,8 +351,9 @@ TEST_CASE("ADR 0060, case 6: Monte Carlo and full splitting converge to the same
     }
     return e;
   };
-  const Estimate mc = run(Splitting::MonteCarlo, 60000, 1);
-  const Estimate full = run(Splitting::Full, 6000, 8);
+  // sizes kept small for the sanitizer build of the CI (decision 8 on #459)
+  const Estimate mc = run(Splitting::MonteCarlo, 20000, 1);
+  const Estimate full = run(Splitting::Full, 2000, 4);
   for (std::size_t k = 0; k < 9; ++k) {
     INFO("pixel " << k);
     CHECK(mc.power[k] > 0.0);  // guard: the scattered light reaches every pixel
@@ -352,9 +364,11 @@ TEST_CASE("ADR 0060, case 6: Monte Carlo and full splitting converge to the same
 
 TEST_CASE("ADR 0060, case 7: balance closed and bitwise equal for 1, 2 and 8 threads",
           "[nonseq][scatter][acceptance]") {
-  // Three blocks of 4096 start rays, so that the block order of the sums matters; the result is
-  // compared as its JSON text and, until the result format carries it (#459 PR 6), the track
-  // Balance::scattered separately.
+  // Three blocks of 4096 start rays (8200 rays), so that the block order of the sums matters; the
+  // result is compared as its JSON text and, until the result format carries it (#459 PR 6), the
+  // track Balance::scattered separately. min_relative_power 1e-2 and max_depth 16 keep the trees of
+  // the trapped scattered light small (sanitizer build of the CI, decision 8 on #459); the case
+  // checks no expected value.
   const CompiledSystem system = compiled(lambert_plate(0.4));
   const Scene scene = Scene::build(system);
   const std::uint32_t det = face_of(scene, FaceKind::Detector);
@@ -364,7 +378,9 @@ TEST_CASE("ADR 0060, case 7: balance closed and bitwise equal for 1, 2 and 8 thr
     o.splitting = splitting;
     o.scatter_rays = 3;
     o.seed = 7;
-    const std::vector<Source> src{beam(12000)};
+    o.min_relative_power = 1e-2;
+    o.max_depth = 16;
+    const std::vector<Source> src{beam(8200)};
     const auto run = [&](int threads) {
       oneapi::tbb::task_arena arena(threads);
       return arena.execute([&] { return trace(system, scene, src, dets, o); });
@@ -448,7 +464,7 @@ TEST_CASE("scatter: a face between equal media scatters with a transmit model",
   CHECK(sum(open.balance[0].absorbed) == 0.0);
 }
 
-TEST_CASE("scatter: generated faces do not scatter, other models are rejected for now",
+TEST_CASE("scatter: generated faces do not scatter, tables are rejected for now",
           "[nonseq][scatter]") {
   // Mantles copy the first surface of their segment without its scattering (ADR 0060, point 1).
   const CompiledSystem system = compiled(lambert_plate(0.5));
@@ -463,8 +479,8 @@ TEST_CASE("scatter: generated faces do not scatter, other models are rejected fo
     if (f.kind == FaceKind::Body && s.id.str() == "P.S1") CHECK(s.scatter.has_value());
   }
   CHECK(mantle);
-  // Gauss, ABg (PR 3) and tables (PR 5) do not act yet: an error, not a silent run (decision 4
-  // on #459); scatter_rays 0 is an error.
+  // Tables (PR 5) do not act yet: an error, not a silent run (decision 4 on #459); Gauss and ABg
+  // act since PR 3. scatter_rays 0 is an error.
   const std::vector<Source> src{beam(10)};
   for (const rtt::model::ScatterModel& m :
        {rtt::model::ScatterModel{rtt::model::GaussScatter{0.1, 0.1}},
@@ -475,7 +491,11 @@ TEST_CASE("scatter: generated faces do not scatter, other models are rejected fo
     sc.transmit = m;
     std::get<Element>(sys.root.children[0].value).surfaces[0].scatter = sc;
     const CompiledSystem other = compiled(sys);
-    CHECK_THROWS_AS(trace(other, Scene::build(other), src, {}), std::invalid_argument);
+    if (std::holds_alternative<rtt::model::TableScatter>(m)) {
+      CHECK_THROWS_AS(trace(other, Scene::build(other), src, {}), std::invalid_argument);
+    } else {
+      CHECK_NOTHROW(trace(other, Scene::build(other), src, {}));
+    }
   }
   TraceOptions o;
   o.scatter_rays = 0;
@@ -506,4 +526,140 @@ TEST_CASE("scatter: the section passes scatter_rays to the run", "[nonseq][scatt
   for (const std::uint64_t h : r.detectors[0].hits) hits += h;
   CHECK(hits == 100 * 5);
   check_closed(r);
+}
+
+TEST_CASE("ADR 0060, case 2: ABg reflector in the tracer, TIS and rings in closed form",
+          "[nonseq][scatter][acceptance]") {
+  // Normal incidence on the ABg mirror (A = 0.01, B = 0.01, g = 2): TIS = pi A ln((B + 1) / B)
+  // (Freniere 2012); the scattered power between theta_1 and theta_2 is, with r = sin theta,
+  // 2 pi A integral r / (B + r^2) dr = pi A ln((B + sin^2 theta_2) / (B + sin^2 theta_1)). Monte
+  // Carlo, binomial 4 sigma per ring. 20000 start rays: every scattering event builds the radial
+  // distribution, which is slow in the sanitizer build of the CI (60 min limit).
+  constexpr double kA = 0.01;
+  constexpr double kB = 0.01;
+  constexpr std::uint64_t kN = 20000;
+  constexpr std::uint32_t kRings = 9;
+  SurfaceScatter sc;
+  sc.reflect = rtt::model::AbgScatter{kA, kB, 2.0};
+  const CompiledSystem system = compiled(scattering_mirror(sc));
+  const Scene scene = Scene::build(system);
+  const std::uint32_t mirror = face_of(scene, FaceKind::Mirror);
+  const std::vector<Source> src{beam(kN)};
+  const std::vector<Detector> dets{backward(kRings)};
+  TraceOptions o;
+  o.seed = 2;
+  const NonseqResult r = trace(system, scene, src, dets, o);
+  check_closed(r);
+  const double tis = kPi * kA * std::log((kB + 1.0) / kB);
+  CHECK(std::abs(r.balance[0].scattered[mirror] - tis) < 4.0 * std::sqrt(tis * (1.0 - tis) / kN));
+  const DetectorField& f = r.detectors[0];
+  for (std::size_t ring = 0; ring < kRings; ++ring) {
+    INFO("ring " << ring);
+    const double s1 = std::sin(f.row_edges[ring]);
+    const double s2 = std::sin(f.row_edges[ring + 1]);
+    const double p =
+        (ring == 0 ? 1.0 - tis : 0.0) + kPi * kA * std::log((kB + s2 * s2) / (kB + s1 * s1));
+    CHECK(std::abs(ring_power(f, ring) - p) < 4.0 * std::sqrt(p * (1.0 - p) / kN));
+  }
+  CHECK(ring_power(f, kRings - 1) > 0.0);  // guard: the wide tail of ABg reaches 80 deg
+}
+
+TEST_CASE("ADR 0060, case 3: Gauss at 60 deg incidence scatters TIS(theta_i) of the unit circle",
+          "[nonseq][scatter][acceptance]") {
+  // At 60 deg beta_0 = sin 60 deg: part of the Gauss (tis 0.5, sigma 0.3) lies outside the unit
+  // circle, and the scattered power is the integral of f over the circle (no renormalisation),
+  // here by an independent midpoint rule in polar coordinates about the origin. Full splitting:
+  // every start ray scatters exactly w TIS, so the check is tight (grid against midpoint rule).
+  constexpr double kT = 0.5;
+  constexpr double kSigma = 0.3;
+  constexpr std::uint64_t kN = 1000;
+  const double b0 = std::sin(60.0 * kPi / 180.0);
+  double expected = 0.0;
+  constexpr int kCells = 1000;
+  for (int i = 0; i < kCells; ++i) {
+    const double rho = (i + 0.5) / kCells;
+    for (int j = 0; j < kCells; ++j) {
+      const double phi = (j + 0.5) * 2.0 * kPi / kCells;
+      const double d2 = std::pow(rho * std::cos(phi) - b0, 2) + std::pow(rho * std::sin(phi), 2);
+      expected += kT / (kPi * kSigma * kSigma) * std::exp(-d2 / (kSigma * kSigma)) * rho;
+    }
+  }
+  expected *= (1.0 / kCells) * (2.0 * kPi / kCells);
+  REQUIRE(expected < 0.9 * kT * -std::expm1(-1.0 / (kSigma * kSigma)));  // the circle cuts f
+  SurfaceScatter sc;
+  sc.reflect = rtt::model::GaussScatter{kT, kSigma};
+  const CompiledSystem system = compiled(scattering_mirror(sc));
+  const Scene scene = Scene::build(system);
+  Source s = beam(kN);
+  s.pose = tilted_about_x(60.0);
+  const std::vector<Source> src{s};
+  TraceOptions o;
+  o.seed = 3;
+  o.splitting = Splitting::Full;
+  const NonseqResult r = trace(system, scene, src, {}, o);
+  check_closed(r);
+  const double got = r.balance[0].scattered[face_of(scene, FaceKind::Mirror)];
+  CHECK(std::abs(got - expected) < 1e-5 * expected);
+}
+
+TEST_CASE("ADR 0060, point 2: in transmission beta_0 is the refracted direction",
+          "[nonseq][scatter][acceptance]") {
+  // A beam at 60 deg on the front of a plate of CONST:1.5 with a Gauss transmit model; the back
+  // and the rim absorb, so only the first refraction scatters. Its weight is the Fresnel
+  // transmittance T for unpolarized light, T = 1 - (r_s^2 + r_p^2) / 2 with r_s = (n0 cos i -
+  // n cos t) / (n0 cos i + n cos t), r_p = (n cos i - n0 cos t) / (n cos i + n0 cos t) (Byrnes,
+  // arXiv:1603.02720v5, Eqs. (1)-(6)), n0 the index of the air around the plate, and the
+  // scattered power T TIS(sin t), with sin t = n0 sin i / n in the medium behind (ADR 0060,
+  // point 2), not TIS(sin i). Full splitting: exact up to the quadratures.
+  constexpr double kT = 0.5;
+  constexpr double kSigma = 0.3;
+  System sys = lambert_plate(0.5);
+  auto& plate = std::get<Element>(sys.root.children[0].value);
+  SurfaceScatter sc;
+  sc.transmit = rtt::model::GaussScatter{kT, kSigma};
+  plate.surfaces[0].scatter = sc;
+  plate.surfaces[1].interaction = rtt::model::Absorber{};
+  const CompiledSystem system = compiled(sys);
+  const auto& front_surface = system.surfaces()[0];
+  REQUIRE(front_surface.id.str() == "P.S1");
+  const double n0 = system.media()[front_surface.medium_front].index[0].real();
+  const double n = system.media()[front_surface.medium_back].index[0].real();
+  REQUIRE(n == 1.5);
+  const double i = 60.0 * kPi / 180.0;
+  const double t = std::asin(n0 * std::sin(i) / n);
+  const double rs = (n0 * std::cos(i) - n * std::cos(t)) / (n0 * std::cos(i) + n * std::cos(t));
+  const double rp = (n * std::cos(i) - n0 * std::cos(t)) / (n * std::cos(i) + n0 * std::cos(t));
+  const double transmittance = 1.0 - 0.5 * (rs * rs + rp * rp);
+  const auto tis = [&](double b0) {
+    double sum = 0.0;
+    constexpr int kCells = 1000;
+    for (int a = 0; a < kCells; ++a) {
+      const double rho = (a + 0.5) / kCells;
+      for (int c = 0; c < kCells; ++c) {
+        const double phi = (c + 0.5) * 2.0 * kPi / kCells;
+        const double d2 = std::pow(rho * std::cos(phi) - b0, 2) + std::pow(rho * std::sin(phi), 2);
+        sum += kT / (kPi * kSigma * kSigma) * std::exp(-d2 / (kSigma * kSigma)) * rho;
+      }
+    }
+    return sum * (1.0 / kCells) * (2.0 * kPi / kCells);
+  };
+  const double expected = transmittance * tis(std::sin(t));
+  REQUIRE(std::abs(tis(std::sin(i)) - tis(std::sin(t))) > 0.05);  // the two differ clearly
+  SceneOptions so;
+  so.absorbing_rims = {0};  // element P
+  const Scene scene = Scene::build(system, so);
+  Source s = beam(200);
+  s.pose = tilted_about_x(60.0);
+  const std::vector<Source> src{s};
+  TraceOptions o;
+  o.splitting = Splitting::Full;
+  const NonseqResult r = trace(system, scene, src, {}, o);
+  check_closed(r);
+  std::uint32_t front = kNoFace;
+  for (std::uint32_t f = 0; f < scene.faces().size(); ++f) {
+    const Face& face = scene.faces()[f];
+    if (face.kind == FaceKind::Body && face.system_surface == 0) front = f;
+  }
+  REQUIRE(front != kNoFace);
+  CHECK(std::abs(r.balance[0].scattered[front] - expected) < 1e-5 * expected);
 }

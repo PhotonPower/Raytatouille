@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,6 +25,34 @@
 namespace rtt::model {
 
 namespace {
+
+/// TIS of an ABg model at normal incidence, 2 pi A integral_0^1 r / (B + r^g) dr (Freniere 2012,
+/// "Total Scatter" at beta_0 = 0; ADR 0060, point 2): the largest TIS over the angles of
+/// incidence, since f falls off radially about beta_0 (decision 5 on #459). Four-point
+/// Gauss-Legendre (NIST DLMF, Eq. (3.5.21)) on 512 cells w0 sinh(x asinh(1 / w0)), concentrated
+/// about r = 0 with w0 = B^(1/g) (1 for g = 0), the same kind of grid as the core of
+/// rtt::nonseq::RadialScatter.
+/// @pre A >= 0, B > 0, g >= 0, all finite
+double abg_tis_normal(double a, double b, double g) {
+  constexpr int kCells = 512;
+  static const math::GaussLegendre gl = math::gauss_legendre(4);
+  const double w0 = std::max(g > 0.0 ? std::pow(b, 1.0 / g) : 1.0, 1e-9);
+  const double span = std::asinh(1.0 / w0);
+  double sum = 0.0;
+  double lo = 0.0;
+  for (int k = 1; k <= kCells; ++k) {
+    const double hi = k == kCells ? 1.0 : w0 * std::sinh(span * k / kCells);
+    const double h = hi - lo;
+    double cell = 0.0;
+    for (std::size_t q = 0; q < gl.x.size(); ++q) {
+      const double r = lo + 0.5 * h * (gl.x[q] + 1.0);
+      cell += gl.w[q] * r / (b + std::pow(r, g));
+    }
+    sum += 0.5 * h * cell;
+    lo = hi;
+  }
+  return 2.0 * std::numbers::pi * a * sum;
+}
 
 /// Dependent false for the static_assert over the shape alternatives (ADR 0041, point 6: every
 /// base and term type has its own branch).
@@ -592,6 +621,11 @@ class Validator {
       if (!(std::isfinite(a->a) && a->a >= 0.0)) bad("a", "A must be finite and >= 0");
       if (!(std::isfinite(a->b) && a->b > 0.0)) bad("b", "B must be finite and > 0");
       if (!(std::isfinite(a->g) && a->g >= 0.0)) bad("g", "g must be finite and >= 0");
+      // decision 5 on #459: the specular branch w (1 - TIS) must not become negative
+      if (std::isfinite(a->a) && a->a >= 0.0 && std::isfinite(a->b) && a->b > 0.0 &&
+          std::isfinite(a->g) && a->g >= 0.0 && abg_tis_normal(a->a, a->b, a->g) > 1.0) {
+        bad("a", "A, B and g give a total integrated scatter above 1 at normal incidence");
+      }
     } else {
       const auto& t = std::get<TableScatter>(m);
       const auto colon = t.name.find(':');

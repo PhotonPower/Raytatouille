@@ -292,8 +292,11 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 /// w TIS. A face between equal media with a `transmit` model makes a Transmit event instead of
 /// the pass without event (decision 3 on #459). Lambert: TIS = rho, direction cosine-weighted
 /// about the normal into the half space of the specular branch (Malley, PBRT 4ed, §A.5.3, with
-/// the polar disc of §A.5.1); the scattered ray is unpolarized: its P is a real rotation with
-/// P k_0 = k_s, so ||P_T||^2 / 2 = 1 and its weight is the power factor s (ADR 0021).
+/// the polar disc of §A.5.1). Gauss and ABg: TIS(theta_i) is the integral of f over the unit
+/// circle of the direction cosines for the beta_0 of the branch, and the direction is drawn
+/// exactly inside the circle (RadialScatter, scatter.hpp; every diffraction order about its own
+/// direction). The scattered ray is unpolarized: its P is a real rotation with P k_0 = k_s, so
+/// ||P_T||^2 / 2 = 1 and its weight is the power factor s (ADR 0021).
 ///
 /// Random numbers: Philox-4x32-10 with key = seed and counter (source 2^16 + wavelength, index
 /// low, index high, 3 + j) (ADR 0057, point 5, Nachtrag Review PR 1, c); j counts the counter
@@ -313,8 +316,8 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 ///         rejects, an irradiance detector on a face that is no Detector, a detector with 0
 ///         cells or more than kMaxDetectorCells cells or an intensity max_angle outside (0, pi],
 ///         max_depth 0, min_relative_power < 0 or not finite, report_min_share outside [0, 1],
-///         scatter_rays 0, or a face with a scattering model the tracer does not support yet
-///         (gauss and abg until #459 PR 3, table until PR 5; decision 4 on #459)
+///         scatter_rays 0, or a face with the scattering model table, which the tracer does not
+///         support yet (until #459 PR 5; decision 4 on #459)
 /// @throws whatever the progress callback throws (RunMonitor)
 [[nodiscard]] NonseqResult trace(const compile::CompiledSystem& system,
                                  const Scene& scene,

@@ -642,10 +642,14 @@ Fehler beim Kompilieren (`scatter.crystal`).
 Annahmen des Modells: Ein gestreuter Strahl ist unpolarisiert. Fresnel-Faktoren und
 Beschichtungen gelten beim spiegelnden Winkel, nicht beim Streuwinkel.
 
-Bisher wirkt nur `lambert` (TIS = ρ, Richtungen kosinusgewichtet um die Flächennormale).
-`gauss`, `abg` und `table` liest und prüft Raytatouille schon. Ein nichtsequenzieller Lauf mit
-einer solchen Fläche bricht aber mit einer Meldung ab, bis diese Modelle im Tracer umgesetzt
-sind (#459).
+`lambert` streut TIS = ρ mit Richtungen kosinusgewichtet um die Flächennormale. `gauss` und
+`abg` streuen um die spiegelnde Richtung β⃗₀; ihr TIS ist das Integral von f über den
+Einheitskreis der Richtungskosinus und wird deshalb bei streifendem Einfall kleiner (keine
+Renormierung). Die Richtungen werden genau im Kreis gezogen. Ein ABg-Modell, dessen TIS bei
+senkrechtem Einfall, 2πA∫₀¹ r/(B + r^g) dr, über 1 liegt, ist ein Fehler
+(`scatter.parameter_invalid` an `…/a`). `table` liest und prüft Raytatouille schon; ein
+nichtsequenzieller Lauf mit einer Tabelle bricht aber mit einer Meldung ab, bis Tabellen im
+Tracer umgesetzt sind (#459).
 
 Die Migration 0.15 → 0.16 ändert nur die Version. `scatter`, `scatter_rays` und `roulette` in
 einer Datei vor 0.16 sind Lesefehler. Beispiel: `tests/reference/m9/plate_scatter.rtt.json`.
