@@ -71,6 +71,11 @@ struct TraceOptions {
   /// Samples per scattered branch with Splitting::Full, each with the weight w TIS / n
   /// (ADR 0060, point 3); > 0. Monte Carlo draws one direction per chosen scattered branch.
   std::uint32_t scatter_rays = 1;
+  /// Russian roulette (ADR 0060, point 5): after the cut by max_depth and min_relative_power, a
+  /// branch with weight w < threshold survives with probability w / threshold and gets the
+  /// weight threshold; none: off. A weight relative to the start weight 1 like
+  /// min_relative_power, dimensionless, finite and > 0; at most min_relative_power it never acts.
+  std::optional<double> roulette_threshold{};  // NOLINT(readability-redundant-member-init)
 };
 
 /// Irradiance detector (ADR 0057, point 7; Nachtrag PR 4, b): nx * ny pixels over the
@@ -201,7 +206,8 @@ struct PathReport {
 };
 
 /// Power balance of one source at one wavelength (ADR 0057, point 8), W:
-/// source = sum(detected) + sum(absorbed) + volume + escaped + cut + not_modelled up to rounding.
+/// source = sum(detected) + sum(absorbed) + volume + escaped + cut + not_modelled + roulette +
+/// target up to rounding.
 struct Balance {
   double source = 0.0;  ///< sum of the powers of the start rays
   /// Absorbed by each absorbing detector face (index of Scene::faces(); 0 for other faces).
@@ -214,13 +220,20 @@ struct Balance {
   double escaped = 0.0;       ///< rays that hit no face any more (status Missed)
   double cut = 0.0;           ///< branches ended by max_depth or min_relative_power
   double not_modelled = 0.0;  ///< TIR inside a crystal, NoConvergence, impossible events
+  /// Russian roulette (ADR 0060, point 5), with sign: the power of the killed branches minus the
+  /// gain of the survivors.
+  double roulette = 0.0;
+  /// Target aid (ADR 0060, point 4; decision 6 on #459), with sign: the nominal power of the
+  /// scattered samples (w TIS / n, with Monte Carlo W) minus their power with the MIS weight.
+  double target = 0.0;
   /// Not part of the sum: power through each transparent detector, counted in both directions.
   std::vector<double> passed;
   /// Not part of the sum: power in W leaving each face as scattered rays (ADR 0060, point 7),
   /// with Monte Carlo the power of the chosen scattered branches.
   std::vector<double> scattered;
 
-  /// Sum of all sinks (detected, absorbed, volume, escaped, cut, not_modelled), W.
+  /// Sum of all sinks (detected, absorbed, volume, escaped, cut, not_modelled, roulette,
+  /// target), W.
   [[nodiscard]] double sinks() const noexcept;
 };
 
@@ -295,7 +308,18 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 /// the polar disc of §A.5.1). Gauss and ABg: TIS(theta_i) is the integral of f over the unit
 /// circle of the direction cosines for the beta_0 of the branch, and the direction is drawn
 /// exactly inside the circle (RadialScatter, scatter.hpp; every diffraction order about its own
-/// direction). The scattered ray is unpolarized: its P is a real rotation with P k_0 = k_s, so
+/// direction).
+///
+/// Target aid (ADR 0060, point 4): at a face whose scatter has a target, a scattered direction is
+/// drawn with probability q (default 0.5) uniformly from the cone towards the target sphere
+/// (PBRT 4ed, §A.5.4; an element: the sphere about the box of its faces), otherwise from the
+/// model, and gets the weight (w TIS / n) f cos theta_s / (TIS (q p_cone + (1 - q) p_model)) with
+/// p_model = f cos theta_s / TIS per solid angle (PBRT 4ed, Eq. (2.16), balance heuristic). A hit
+/// inside the target sphere draws only from the model (decision 7 on #459). The difference to
+/// the nominal weight goes to Balance::target. The cut by min_relative_power applies to the MIS
+/// weight: samples into a small cone carry about w / (q pi p_cone) each.
+///
+/// The scattered ray is unpolarized: its P is a real rotation with P k_0 = k_s, so
 /// ||P_T||^2 / 2 = 1 and its weight is the power factor s (ADR 0021).
 ///
 /// Random numbers: Philox-4x32-10 with key = seed and counter (source 2^16 + wavelength, index
@@ -303,8 +327,11 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 /// values of the start ray over all its branches, with full splitting in the depth-first order of
 /// the branches (ADR 0060, point 3). Each event that draws starts a new counter value and takes
 /// two numbers from each, in this order: the choice of the Monte Carlo branch (uniform53 of words
-/// 0 and 1, as without scattering), then the two coordinates of each scattered direction. A run
-/// without scattering therefore draws as before.
+/// 0 and 1, as without scattering), then per new branch in order: for a scattered one the choice
+/// of the target technique (only with a target outside its sphere) and the two coordinates of
+/// its direction, and the roulette (only if switched on, the branch is not cut and its weight is
+/// below the threshold).
+/// A run without scattering and roulette therefore draws as before.
 ///
 /// The start rays of all sources, in order, are split into blocks of kNonseqBlockSize; blocks
 /// run in parallel (oneTBB) and are summed in block order. `control` cancels between blocks and
@@ -316,8 +343,9 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 ///         rejects, an irradiance detector on a face that is no Detector, a detector with 0
 ///         cells or more than kMaxDetectorCells cells or an intensity max_angle outside (0, pi],
 ///         max_depth 0, min_relative_power < 0 or not finite, report_min_share outside [0, 1],
-///         scatter_rays 0, or a face with the scattering model table, which the tracer does not
-///         support yet (until #459 PR 5; decision 4 on #459)
+///         scatter_rays 0, a roulette threshold that is not finite and > 0, a scatter target
+///         element without a face with a finite box in the scene, or a face with the scattering
+///         model table, which the tracer does not support yet (until #459 PR 5; decision 4 on #459)
 /// @throws whatever the progress callback throws (RunMonitor)
 [[nodiscard]] NonseqResult trace(const compile::CompiledSystem& system,
                                  const Scene& scene,

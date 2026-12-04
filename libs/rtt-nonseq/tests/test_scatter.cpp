@@ -11,8 +11,10 @@
 #include <cstdint>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -662,4 +664,258 @@ TEST_CASE("ADR 0060, point 2: in transmission beta_0 is the refracted direction"
   }
   REQUIRE(front != kNoFace);
   CHECK(std::abs(r.balance[0].scattered[front] - expected) < 1e-5 * expected);
+}
+
+namespace {
+
+/// The Lambert mirror with a small detector D (4 mm x 4 mm) off axis at (15, 0, -10), facing the
+/// mirror; the specular beam returns along -z and misses it.
+System mirror_with_detector(const SurfaceScatter& sc) {
+  System s = scattering_mirror(sc);
+  Surface image;
+  image.id = SurfaceId("D.S");
+  image.aperture = RectangularAperture{2.0, 2.0};
+  Pose pose;
+  pose.position = {15.0, 0.0, -10.0};
+  s.root.children.push_back(Node{Element{"D", ElementKind::Detector, pose, std::nullopt, {image}}});
+  return s;
+}
+
+/// Total power on the irradiance detectors of a run with record_hits and its variance as a sum
+/// over N independent start rays: N Var(X), X the power one start ray brings.
+struct Estimate {
+  double power = 0.0;
+  double variance = 0.0;
+};
+
+Estimate detector_estimate(const NonseqResult& r, std::uint64_t n) {
+  std::map<std::uint64_t, double> per_ray;
+  for (const DetectorHit& h : r.hits) per_ray[h.index] += h.power;
+  double s1 = 0.0;
+  double s2 = 0.0;
+  for (const auto& [index, x] : per_ray) {
+    s1 += x;
+    s2 += x * x;
+  }
+  const double mean = s1 / static_cast<double>(n);
+  return {s1, static_cast<double>(n) * (s2 / static_cast<double>(n) - mean * mean)};
+}
+
+}  // namespace
+
+TEST_CASE("ADR 0060, case 6: the target aid does not change the expected value",
+          "[nonseq][scatter][acceptance]") {
+  // Lambert rho = 0.5 at the mirror; the power on the small detector D with Monte Carlo, without
+  // target, with a sphere about D and with the element D as target (q = 0.5), and with full
+  // splitting (4 samples) and the sphere: all agree within 4 sigma of their difference, and the
+  // target aid lowers the variance. Each run closes its balance with the track Balance::target
+  // (decision 6 on #459). Different seeds, so that the runs are independent.
+  const auto run = [&](const SurfaceScatter& sc, Splitting splitting, std::uint64_t n,
+                       std::uint64_t seed) {
+    const CompiledSystem system = compiled(mirror_with_detector(sc));
+    const Scene scene = Scene::build(system);
+    std::uint32_t det = kNoFace;
+    for (std::uint32_t f = 0; f < scene.faces().size(); ++f) {
+      if (scene.faces()[f].kind == FaceKind::Detector) det = f;
+    }
+    const std::vector<Detector> dets{IrradianceDetector{det, 1, 1}};
+    const std::vector<Source> src{beam(n)};
+    TraceOptions o;
+    o.splitting = splitting;
+    o.scatter_rays = 4;
+    o.seed = seed;
+    o.record_hits = true;
+    const NonseqResult r = trace(system, scene, src, dets, o);
+    check_closed(r);
+    return std::pair{detector_estimate(r, n), r.balance[0].target};
+  };
+  const SurfaceScatter plain = lambert_reflect(0.5);
+  SurfaceScatter sphere = plain;
+  sphere.target = rtt::model::ScatterTargetSphere{{15.0, 0.0, -10.0}, 2.9};
+  sphere.q = 0.5;
+  SurfaceScatter element = plain;
+  element.target = rtt::model::ScatterTargetElement{"D"};
+  const auto [a, ta] = run(plain, Splitting::MonteCarlo, 100000, 4);
+  const auto [b, tb] = run(sphere, Splitting::MonteCarlo, 30000, 41);
+  const auto [c, tc] = run(element, Splitting::MonteCarlo, 30000, 42);
+  const auto [d, td] = run(sphere, Splitting::Full, 10000, 43);
+  CHECK(a.power > 0.0);  // guard: D is reached without the aid
+  CHECK(ta == 0.0);
+  CHECK(tb != 0.0);  // the MIS weights differ from the nominal ones
+  CHECK(tc != 0.0);
+  CHECK(std::abs(a.power - b.power) < 4.0 * std::sqrt(a.variance + b.variance));
+  CHECK(std::abs(a.power - c.power) < 4.0 * std::sqrt(a.variance + c.variance));
+  CHECK(std::abs(a.power - d.power) < 4.0 * std::sqrt(a.variance + d.variance));
+  CHECK(td != 0.0);
+  // the aid sends more samples to D: a smaller variance per start ray (30000 against 100000)
+  CHECK(b.variance / 30000.0 < 0.5 * a.variance / 100000.0);
+}
+
+TEST_CASE("ADR 0060, case 6: the track target has the mean 0 over the whole hemisphere",
+          "[nonseq][scatter][acceptance]") {
+  // E[nominal - MIS weight] = 0 (PBRT 4ed, Eq. (2.16) is unbiased): the mean of Balance::target
+  // over 16 independent runs (seeds) is 0 within 4 sigma of the mean. This checks the MIS weight
+  // for every direction, not only those that reach a detector: Lambert, Gauss at 30 deg (f
+  // depends on beta - beta_0) and a sphere that cuts the surface (cone directions behind it get
+  // the weight 0), each with Monte Carlo.
+  struct Case {
+    const char* name;
+    SurfaceScatter scatter;
+    double tilt_deg;
+  };
+  SurfaceScatter lambert = lambert_reflect(0.5);
+  lambert.target = rtt::model::ScatterTargetSphere{{15.0, 0.0, -10.0}, 2.9};
+  SurfaceScatter gauss;
+  gauss.reflect = rtt::model::GaussScatter{0.5, 0.3};
+  gauss.target = lambert.target;
+  SurfaceScatter cutting = lambert_reflect(0.5);
+  cutting.target = rtt::model::ScatterTargetSphere{{5.0, 0.0, 10.0}, 3.0};
+  for (const Case& c :
+       {Case{"lambert", lambert, 0.0}, Case{"gauss", gauss, 30.0}, Case{"cutting", cutting, 0.0}}) {
+    INFO(c.name);
+    const CompiledSystem system = compiled(scattering_mirror(c.scatter));
+    const Scene scene = Scene::build(system);
+    Source s = beam(2000);
+    s.pose = tilted_about_x(c.tilt_deg);
+    const std::vector<Source> src{s};
+    constexpr int kRuns = 16;
+    double m1 = 0.0;
+    double m2 = 0.0;
+    double escaped = 0.0;
+    for (int k = 0; k < kRuns; ++k) {
+      TraceOptions o;
+      o.seed = 1000 + static_cast<std::uint64_t>(k);
+      const NonseqResult r = trace(system, scene, src, {}, o);
+      check_closed(r);
+      const double t = r.balance[0].target;
+      m1 += t;
+      m2 += t * t;
+      escaped += r.balance[0].escaped;
+    }
+    const double mean = m1 / kRuns;
+    const double sd = std::sqrt((m2 / kRuns - mean * mean) / (kRuns - 1));
+    CHECK(sd > 0.0);  // guard: the MIS weights vary
+    CHECK(std::abs(mean) < 4.0 * sd);
+    CHECK(escaped > 0.0);
+  }
+}
+
+TEST_CASE("target aid: an element target needs a face with a finite box", "[nonseq][scatter]") {
+  // A detector without aperture is an unbounded plane: its box is not finite, so it cannot be a
+  // target (std::invalid_argument at the start of the run).
+  SurfaceScatter sc = lambert_reflect(0.5);
+  sc.target = rtt::model::ScatterTargetElement{"image"};
+  System sys = scattering_mirror(sc);
+  Surface image;
+  image.id = SurfaceId("IMG");
+  sys.root.children.push_back(
+      Node{Element{"image", ElementKind::Detector, Pose::along_z(-50.0), std::nullopt, {image}}});
+  const CompiledSystem system = compiled(sys);
+  const std::vector<Source> src{beam(10)};
+  CHECK_THROWS_AS(trace(system, Scene::build(system), src, {}), std::invalid_argument);
+}
+
+TEST_CASE("target aid: a hit inside the target sphere draws only from the model",
+          "[nonseq][scatter]") {
+  // Decision 7 on #459: inside the sphere q = 0, no number for the technique, weight w TIS, so
+  // the run equals the run without target bit for bit.
+  const auto run = [](const SurfaceScatter& sc) {
+    const CompiledSystem system = compiled(scattering_mirror(sc));
+    const Scene scene = Scene::build(system);
+    const std::vector<Source> src{beam(5000)};
+    const std::vector<Detector> dets{backward(9)};
+    TraceOptions o;
+    o.seed = 7;
+    return trace(system, scene, src, dets, o);
+  };
+  SurfaceScatter inside = lambert_reflect(0.5);
+  inside.target = rtt::model::ScatterTargetSphere{{0.0, 0.0, 10.0}, 5.0};
+  const NonseqResult with = run(inside);
+  const NonseqResult without = run(lambert_reflect(0.5));
+  CHECK(rtt::io::to_result_json(with) == rtt::io::to_result_json(without));
+  CHECK(with.balance[0].target == 0.0);
+  CHECK(with.balance[0].scattered == without.balance[0].scattered);
+}
+
+TEST_CASE("ADR 0060, point 5: Russian roulette keeps the expected value and the balance",
+          "[nonseq][scatter][acceptance]") {
+  // The Lambert plate with full splitting and 4 samples: many weak branches. With the
+  // threshold 0.05 the power on the detector agrees with the run without roulette within
+  // 4 sigma; the balance closes with Balance::roulette, which is not 0.
+  constexpr std::uint64_t kN = 1500;  // small for the sanitizer build (decision 8 on #459)
+  const CompiledSystem system = compiled(lambert_plate(0.6));
+  const Scene scene = Scene::build(system);
+  const std::uint32_t det = face_of(scene, FaceKind::Detector);
+  const std::vector<Detector> dets{IrradianceDetector{det, 1, 1}};
+  const std::vector<Source> src{beam(kN)};
+  const auto run = [&](std::optional<double> threshold) {
+    TraceOptions o;
+    o.splitting = Splitting::Full;
+    o.scatter_rays = 4;
+    o.seed = 5;
+    o.record_hits = true;
+    o.roulette_threshold = threshold;
+    const NonseqResult r = trace(system, scene, src, dets, o);
+    check_closed(r);
+    return std::pair{detector_estimate(r, kN), r};
+  };
+  const auto [plain, r0] = run(std::nullopt);
+  const auto [rr, r1] = run(0.05);
+  CHECK(r0.balance[0].roulette == 0.0);
+  CHECK(r1.balance[0].roulette != 0.0);
+  CHECK(r1.events < r0.events);  // guard: the roulette ended branches
+  CHECK(std::abs(plain.power - rr.power) < 4.0 * std::sqrt(plain.variance + rr.variance));
+  // an invalid threshold is an error at the API boundary
+  TraceOptions bad;
+  bad.roulette_threshold = 0.0;
+  CHECK_THROWS_AS(trace(system, scene, src, dets, bad), std::invalid_argument);
+}
+
+TEST_CASE("ADR 0060, case 7: target aid and roulette, closed and bitwise for 1, 2 and 8 threads",
+          "[nonseq][scatter][acceptance]") {
+  SurfaceScatter sc = lambert_reflect(0.5);
+  sc.target = rtt::model::ScatterTargetElement{"D"};
+  const CompiledSystem system = compiled(mirror_with_detector(sc));
+  const Scene scene = Scene::build(system);
+  for (const Splitting splitting : {Splitting::MonteCarlo, Splitting::Full}) {
+    TraceOptions o;
+    o.splitting = splitting;
+    o.scatter_rays = 3;
+    o.seed = 8;
+    o.roulette_threshold = 0.3;
+    const std::vector<Source> src{beam(8200)};  // three blocks of 4096
+    const auto run = [&](int threads) {
+      oneapi::tbb::task_arena arena(threads);
+      return arena.execute([&] { return trace(system, scene, src, {}, o); });
+    };
+    const NonseqResult one = run(1);
+    check_closed(one);
+    CHECK(one.balance[0].target != 0.0);
+    CHECK(one.balance[0].roulette != 0.0);
+    const std::string text = rtt::io::to_result_json(one);
+    for (const int threads : {2, 8}) {
+      const NonseqResult other = run(threads);
+      CHECK(rtt::io::to_result_json(other) == text);
+      CHECK(other.balance[0].target == one.balance[0].target);
+      CHECK(other.balance[0].roulette == one.balance[0].roulette);
+      CHECK(other.balance[0].scattered == one.balance[0].scattered);
+    }
+  }
+}
+
+TEST_CASE("scatter: the section passes the roulette threshold to the run", "[nonseq][scatter]") {
+  rtt::model::Nonsequential n;
+  n.splitting = rtt::model::NonseqSplitting::Full;  // two branches of weight 0.5 per start ray
+  n.roulette_threshold = 0.9;                       // both play
+  rtt::model::NonseqSource s;
+  s.name = "beam";
+  s.kind = rtt::model::SourceKind::Collimated;
+  s.shape = rtt::model::SourceCircle{1.0};
+  s.power = 1.0;
+  s.rays = 200;
+  n.sources.push_back(s);
+  const CompiledSystem system = compiled(lambert_mirror(0.5));
+  const NonseqResult r = rtt::nonseq::trace(system, n);
+  check_closed(r);
+  CHECK(r.balance[0].roulette != 0.0);
 }

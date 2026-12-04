@@ -639,6 +639,19 @@ Apertur hat im Tracer keine Fläche und streut nicht. Erzeugte Flächen
 (Mantel, Schulter) und Detektorflächen streuen nicht; Streuung an einem Kristallelement ist ein
 Fehler beim Kompilieren (`scatter.crystal`).
 
+**Zielhilfe** (ADR 0060, Punkt 4): Mit `target` wird eine Streurichtung mit der Wahrscheinlichkeit
+`q` gleichverteilt aus dem Kegel zur Zielkugel gezogen, sonst aus dem Modell. Bei einem Element
+als Ziel ist das die Kugel um den Hüllquader seiner Flächen. Das Gewicht der Probe ist das
+MIS-Gewicht; der Erwartungswert bleibt gleich, die Streuung um ihn wird kleiner, wenn das Ziel
+klein ist. Den Unterschied zum nominalen Gewicht bucht die Bilanzspur `target`. Liegt der
+Trefferpunkt in der Zielkugel, wird nur aus dem Modell gezogen.
+
+**Russisches Roulette** (ADR 0060, Punkt 5): Ein Zweig mit einem Gewicht unter `threshold`
+überlebt mit der Wahrscheinlichkeit Gewicht/`threshold` und bekommt das Gewicht `threshold`.
+Das gilt für alle Zweige, nicht nur für gestreute. Die getötete Leistung und den Gewinn der
+Überlebenden bucht die Bilanzspur `roulette` mit Vorzeichen; die Bilanz bleibt Lauf für Lauf
+geschlossen.
+
 Annahmen des Modells: Ein gestreuter Strahl ist unpolarisiert. Fresnel-Faktoren und
 Beschichtungen gelten beim spiegelnden Winkel, nicht beim Streuwinkel.
 

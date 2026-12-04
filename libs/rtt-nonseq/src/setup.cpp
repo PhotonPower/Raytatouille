@@ -127,6 +127,7 @@ NonseqInput make_input(const compile::CompiledSystem& system,
   in.options.min_relative_power = section.min_relative_power;
   in.options.report_min_share = section.report_min_share;
   in.options.scatter_rays = section.scatter_rays;
+  in.options.roulette_threshold = section.roulette_threshold;
   in.sources.reserve(section.sources.size());
   for (const model::NonseqSource& s : section.sources) in.sources.push_back(source(system, s));
   in.detectors.reserve(section.detectors.size());

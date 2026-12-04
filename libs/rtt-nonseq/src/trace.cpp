@@ -32,7 +32,7 @@
 namespace rtt::nonseq {
 
 double Balance::sinks() const noexcept {
-  double s = volume + escaped + cut + not_modelled;
+  double s = volume + escaped + cut + not_modelled + roulette + target;
   for (const double d : detected) s += d;
   for (const double a : absorbed) s += a;
   return s;
@@ -177,6 +177,14 @@ std::array<double, 3> scatter_direction(const RadialScatter* radial,
   return {rho * std::cos(phi), rho * std::sin(phi), std::sqrt(1.0 - u1)};
 }
 
+/// The target aid of a face (ADR 0060, point 4): a sphere in global coordinates and the fraction
+/// q of the directions drawn from the cone towards it.
+struct TargetAid {
+  math::Vec3 centre = math::Vec3::Zero();  ///< mm, global
+  double radius = 0.0;                     ///< mm, > 0
+  double q = 0.5;                          ///< in (0, 1)
+};
+
 /// Read-only data of a run, shared by all blocks.
 struct Run {
   const compile::CompiledSystem& system;
@@ -196,6 +204,8 @@ struct Run {
   std::span<const Detector> detectors;
   /// Half widths (x, y) of the rectangle of each irradiance detector, mm (0 for others).
   std::vector<std::array<double, 2>> half_width;
+  /// Per face with a scatter target (ADR 0060, point 4): the target sphere and q; none otherwise.
+  std::vector<std::optional<TargetAid>> target;
 };
 
 /// One count of a detector cell; cell = (wavelength * rows + row) * cols + col.
@@ -438,6 +448,10 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
   std::vector<Branch> children;
   std::vector<ScatterFrame> frames;
   std::vector<std::optional<RadialScatter>> radial;
+  std::vector<const model::ScatterModel*> models;
+  std::vector<double> tis_of;
+  std::vector<double> killed;  ///< per child: the power the roulette killed, else 0
+  std::vector<bool> dead;      ///< per child: killed by the roulette
   Branch first;
   first.ray.pos = start.position;
   first.ray.dir = start.direction.normalized();
@@ -605,9 +619,12 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
       options.clear();
       frames.resize(results.size());
       radial.assign(results.size(), std::nullopt);
+      models.assign(results.size(), nullptr);
+      tis_of.assign(results.size(), 0.0);
       for (std::size_t i = 0; i < results.size(); ++i) {
         const double w = results[i].weight;
         const model::ScatterModel* m = scatter_model(s, cands[i].kind);
+        models[i] = m;
         double tis = 0.0;
         if (m != nullptr && w > 0.0) {
           frames[i] = scatter_frame(results[i], hit, s);
@@ -620,6 +637,7 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
             tis = std::min(radial[i].emplace(*m, b0).tis(), 1.0);
           }
         }
+        tis_of[i] = tis;
         if (tis > 0.0) {
           options.push_back({i, false, w * (1.0 - tis)});
           options.push_back({i, true, w * tis});
@@ -641,6 +659,88 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
       const auto step = [&](const Option& opt) {
         return PathStep{hit.face, cands[opt.cand].kind, cands[opt.cand].order, opt.scattered};
       };
+      // A scattered sample of option `opt` with the nominal weight w TIS / n (Monte Carlo: W).
+      // With a target outside its sphere (ADR 0060, point 4) the technique is drawn first and the
+      // MIS weight replaces the nominal one; the difference goes to Balance::target (decision 6
+      // on #459). A weight of 0 (a cone direction behind the surface) ends the sample.
+      const auto scatter_sample = [&](const Option& opt, double nominal) {
+        const std::size_t c = opt.cand;
+        const ScatterFrame& f = frames[c];
+        const std::optional<RadialScatter>& rad = radial[c];
+        const std::optional<TargetAid>& aid = run.target[hit.face];
+        double q = 0.0;
+        math::Vec3 axis = math::Vec3::UnitZ();
+        double one_minus_cos = 0.0;  // 1 - cos theta_max of the cone
+        if (aid.has_value()) {
+          const TargetAid& ta = *aid;
+          const math::Vec3 to = ta.centre - hit.point;
+          const double dist = to.norm();
+          if (dist > ta.radius) {  // inside the sphere: only the model (decision 7 on #459)
+            q = ta.q;
+            axis = to / dist;
+            const double sn = ta.radius / dist;
+            one_minus_cos = sn * sn / (1.0 + std::sqrt(1.0 - sn * sn));
+          }
+        }
+        std::array<double, 3> d{};
+        if (q > 0.0 && next() < q) {
+          // uniform in the cone (PBRT 4ed, §A.5.4): cos theta = 1 - u1 (1 - cos theta_max)
+          const double u1 = next();
+          const double u2 = next();
+          const double omc = u1 * one_minus_cos;
+          const double sin_t = std::sqrt(std::max(0.0, omc * (2.0 - omc)));
+          const double phi = 2.0 * std::numbers::pi * u2;
+          const math::Vec3 e1 = perpendicular(axis);
+          const math::Vec3 e2 = axis.cross(e1);
+          const math::Vec3 w =
+              sin_t * std::cos(phi) * e1 + sin_t * std::sin(phi) * e2 + (1.0 - omc) * axis;
+          d = {w.dot(f.t1), w.dot(f.t2), w.dot(f.n)};
+        } else {
+          const double u1 = next();
+          const double u2 = next();
+          d = scatter_direction(rad.has_value() ? &*rad : nullptr, f, u1, u2);
+        }
+        double weight = nominal;
+        if (q > 0.0) {
+          // w f cos theta_s / (q p_cone + (1 - q) p_model), p_model = f cos theta_s / TIS per
+          // solid angle (ADR 0060, point 4; PBRT 4ed, Eq. (2.16), balance heuristic).
+          const double cos_s = d[2];
+          const double fv =
+              cos_s > 0.0
+                  ? scatter_bsdf(*models[c], std::hypot(d[0] - f.beta0[0], d[1] - f.beta0[1]))
+                  : 0.0;
+          const double tis = tis_of[c];
+          const double p_model = fv * cos_s / tis;
+          const math::Vec3 w = d[0] * f.t1 + d[1] * f.t2 + d[2] * f.n;
+          const double p_cone =
+              1.0 - w.dot(axis) / w.norm() <= one_minus_cos * (1.0 + 1e-12) + 1e-15
+                  ? 1.0 / (2.0 * std::numbers::pi * one_minus_cos)
+                  : 0.0;
+          const double den = q * p_cone + (1.0 - q) * p_model;
+          weight = cos_s > 0.0 && den > 0.0 ? nominal / tis * fv * cos_s / den : 0.0;
+          b.target += p0 * (nominal - weight);
+        }
+        if (!(weight > 0.0)) {  // weight 0: no ray
+          RayState none;
+          none.weight = 0.0;
+          return none;
+        }
+        b.scattered[hit.face] += p0 * weight;
+        return scattered_ray(results[c], f, k0, weight, d[0], d[1], d[2]);
+      };
+      // Russian roulette (ADR 0060, point 5; PBRT 4ed, §2.2.4) after the cut: false if killed.
+      const std::optional<double>& threshold = o.roulette_threshold;
+      const auto roulette = [&](double& weight) {
+        if (!threshold.has_value() || !(weight < *threshold)) return true;
+        const double t = *threshold;
+        if (next() < weight / t) {
+          b.roulette -= p0 * (t - weight);
+          weight = t;
+          return true;
+        }
+        b.roulette += p0 * weight;
+        return false;
+      };
       begin_event();
       if (o.splitting == Splitting::MonteCarlo) {
         // Branch i with p_i = w_i / W; the ray keeps P_i and gets the weight W (Nachtrag Review
@@ -656,13 +756,7 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
         }
         const Option& opt = options[pick];
         if (opt.scattered) {
-          const double u1 = next();
-          const double u2 = next();
-          const std::optional<RadialScatter>& rad = radial[opt.cand];
-          const auto d =
-              scatter_direction(rad.has_value() ? &*rad : nullptr, frames[opt.cand], u1, u2);
-          br.ray = scattered_ray(results[opt.cand], frames[opt.cand], k0, total, d[0], d[1], d[2]);
-          b.scattered[hit.face] += p0 * total;
+          br.ray = scatter_sample(opt, total);
         } else {
           br.ray = results[opt.cand];
           br.ray.weight = total;
@@ -671,9 +765,17 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
         br.last_face = hit.face;
         br.depth = depth;
         if (report) br.steps.push_back(step(opt));
-        if (cut(total)) {
-          b.cut += p0 * total;
-          finish(PathEnd::Cut, kNoFace, p0 * total);
+        const double w_out = br.ray.weight;
+        if (!(w_out > 0.0))
+          break;  // a target sample behind the surface: Balance::target holds
+                  // it; no path, as with full splitting
+        if (cut(w_out)) {
+          b.cut += p0 * w_out;
+          finish(PathEnd::Cut, kNoFace, p0 * w_out);
+          break;
+        }
+        if (!roulette(br.ray.weight)) {  // killed: Balance::roulette holds it, the report Cut
+          finish(PathEnd::Cut, kNoFace, p0 * w_out);
           break;
         }
         continue;
@@ -682,24 +784,25 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
       // scatter_rays samples of weight w TIS / n (ADR 0060, point 3), drawn in this order; then
       // pushed in reverse so that the first runs first.
       children.clear();
+      killed.clear();
+      dead.clear();
       for (const Option& opt : options) {
         if (!(opt.weight > 0.0)) continue;
         const std::uint32_t samples = opt.scattered ? o.scatter_rays : 1;
         for (std::uint32_t k = 0; k < samples; ++k) {
           Branch nb;
           if (opt.scattered) {
-            const double u1 = next();
-            const double u2 = next();
-            const std::optional<RadialScatter>& rad = radial[opt.cand];
-            const auto d =
-                scatter_direction(rad.has_value() ? &*rad : nullptr, frames[opt.cand], u1, u2);
-            nb.ray = scattered_ray(results[opt.cand], frames[opt.cand], k0, opt.weight / samples,
-                                   d[0], d[1], d[2]);
-            b.scattered[hit.face] += p0 * nb.ray.weight;
+            nb.ray = scatter_sample(opt, opt.weight / samples);
+            if (!(nb.ray.weight > 0.0)) continue;  // Balance::target holds it
           } else {
             nb.ray = results[opt.cand];
             nb.ray.weight = opt.weight;
           }
+          // the roulette in the forward order of the draws; the cut comes first
+          const double w_before = nb.ray.weight;
+          const bool survives = cut(w_before) || roulette(nb.ray.weight);
+          killed.push_back(survives ? 0.0 : p0 * w_before);
+          dead.push_back(!survives);
           nb.mode = next_mode(cands[opt.cand].kind);
           nb.last_face = hit.face;
           nb.depth = depth;
@@ -717,6 +820,10 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
           b.cut += p0 * nb.ray.weight;
           if (report)
             sink.partial.paths[source].add(PathEnd::Cut, kNoFace, nb.steps, p0 * nb.ray.weight, 1);
+          continue;
+        }
+        if (dead[i]) {  // Balance::roulette holds it, the report a Cut
+          if (report) sink.partial.paths[source].add(PathEnd::Cut, kNoFace, nb.steps, killed[i], 1);
           continue;
         }
         stack.push_back(std::move(nb));
@@ -746,6 +853,10 @@ void check_options(const TraceOptions& options) {
   }
   if (options.scatter_rays == 0)
     throw std::invalid_argument("nonseq::trace: scatter_rays must be > 0");
+  if (const std::optional<double>& t = options.roulette_threshold;
+      t.has_value() && !(std::isfinite(*t) && *t > 0.0)) {
+    throw std::invalid_argument("nonseq::trace: the roulette threshold must be finite and > 0");
+  }
 }
 
 /// Boundaries of n pixels over [-half, half]: half (2 k - n) / n for k = 0 ... n; the quotient is
@@ -917,7 +1028,7 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   }
   const std::uint64_t total = offsets.back();
 
-  Run run{system, scene, options, wls, {}, {}, {}, {}, detectors, {}};
+  Run run{system, scene, options, wls, {}, {}, {}, {}, detectors, {}, {}};
   run.reversed.resize(system.coatings().size());
   for (std::size_t c = 0; c < system.coatings().size(); ++c) {
     for (const auto& layers : system.coatings()[c].layers) {
@@ -925,8 +1036,38 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
     }
   }
   run.fresnel_twin.resize(faces);
+  run.target.resize(faces);
   for (std::size_t f = 0; f < faces; ++f) {
     const CompiledSurface& s = scene.surfaces()[scene.faces()[f].surface];
+    if (s.scatter && s.scatter->target) {
+      // The target sphere (ADR 0060, point 4): as given, or about the box of the faces of the
+      // element (centre and half diagonal of the union of their global boxes).
+      const model::SurfaceScatter& sc = *s.scatter;
+      const model::ScatterTarget& tg = *sc.target;
+      TargetAid aid;
+      aid.q = sc.q.value_or(0.5);
+      if (const auto* sphere = std::get_if<model::ScatterTargetSphere>(&tg)) {
+        aid.centre = math::Vec3(sphere->centre[0], sphere->centre[1], sphere->centre[2]);
+        aid.radius = sphere->radius;
+      } else {
+        const std::string& name = std::get<model::ScatterTargetElement>(tg).element;
+        Aabb box;
+        for (std::size_t g = 0; g < faces; ++g) {
+          const Face& other = scene.faces()[g];
+          if (system.elements()[other.element].name == name && scene.bounds()[g].finite()) {
+            box.lo = box.lo.cwiseMin(scene.bounds()[g].lo);
+            box.hi = box.hi.cwiseMax(scene.bounds()[g].hi);
+          }
+        }
+        if (!box.finite()) {
+          throw std::invalid_argument("nonseq::trace: surface '" + s.id.str() + "': target '" +
+                                      name + "' has no face with a finite box in the scene");
+        }
+        aid.centre = 0.5 * (box.lo + box.hi);
+        aid.radius = 0.5 * (box.hi - box.lo).norm();
+      }
+      run.target[f] = aid;
+    }
     if (s.scatter) {
       // Tables act with #459 PR 5 (decision 4 on #459).
       for (const auto* m : {&s.scatter->reflect, &s.scatter->transmit}) {
@@ -1022,6 +1163,8 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
         r.escaped += q.escaped;
         r.cut += q.cut;
         r.not_modelled += q.not_modelled;
+        r.roulette += q.roulette;
+        r.target += q.target;
         for (std::size_t f = 0; f < faces; ++f) {
           r.detected[f] += q.detected[f];
           r.absorbed[f] += q.absorbed[f];
