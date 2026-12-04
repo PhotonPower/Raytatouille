@@ -12,8 +12,11 @@
 /// "Hergeleitet"): dPhi_s / Phi_i = f d alpha d beta.
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
+#include "rtt/compile/compiled_system.hpp"
 #include "rtt/model/surface.hpp"
 
 namespace rtt::nonseq {
@@ -64,6 +67,55 @@ class RadialScatter {
   std::vector<double> edges_;    ///< cell boundaries in r, ascending
   std::vector<double> density_;  ///< f(r) r Delta phi(r) at the boundaries
   std::vector<double> cdf_;      ///< cumulative masses at the upper boundaries
+};
+
+/// Sampling of a compiled BSDF table at one system wavelength (ADR 0060, point 6; #459 PR 5):
+/// per incidence of the table a piecewise constant 2D distribution of the masses value * area of
+/// its cells (PBRT 4ed, §A.5.5, marginal over the rows, conditional over the columns), and the
+/// linear mix of the neighbouring incidences.
+class BsdfSampler {
+ public:
+  /// Neighbours of an incidence and their linear weights t_j (sum 1): theta clamped to the
+  /// table's range (decision 10 on #459), phi periodic over 360 deg; 1, 2 or 4 entries.
+  struct Mix {
+    std::array<std::size_t, 4> incidence{};  ///< index phi * n_theta + theta
+    std::array<double, 4> weight{};
+    std::size_t count = 0;
+  };
+
+  /// @param table compiled table; @param wavelength index into its values (system wavelength)
+  BsdfSampler(const compile::CompiledBsdf& table, std::size_t wavelength);
+
+  /// The mix for the angle of incidence theta (rad, from the normal) and the azimuth phi (rad)
+  /// of the specular direction in the frame of the surface (used only for an anisotropic table).
+  [[nodiscard]] Mix mix(double theta, double phi) const noexcept;
+
+  /// TIS of one incidence (sum of value * area).
+  [[nodiscard]] double tis(std::size_t incidence) const noexcept;
+
+  /// BSDF value in 1/sr of one incidence at the table coordinates (a, b): the value of the cell,
+  /// 0 outside the circle of validity.
+  [[nodiscard]] double value(std::size_t incidence, double a, double b) const noexcept;
+
+  /// A point (a, b) in table coordinates for (u1, u2) in [0, 1)^2 by PBRT §A.5.5: the row by the
+  /// marginal (u1), the column by the conditional (u2), the position in the cell from the
+  /// remainders; a rim cell picks one of its inside sub-cells. A point that rounding or the
+  /// corner of a rim sub-cell puts on or beyond the unit circle is pulled radially to 1 - 1e-12,
+  /// so that every sample is a real direction. Requires tis(incidence) > 0.
+  [[nodiscard]] std::array<double, 2> sample(std::size_t incidence,
+                                             double u1,
+                                             double u2) const noexcept;
+
+  [[nodiscard]] bool isotropic() const noexcept { return table_->phi_i.empty(); }
+
+ private:
+  const compile::CompiledBsdf* table_;
+  std::size_t wavelength_;
+  std::vector<double> row_cdf_;     ///< [incidence][row]: cumulative row masses
+  std::vector<double> column_cdf_;  ///< [incidence][row][column]: cumulative within the row
+  /// Per cell (row-major): the inside sub-cells of a rim cell (row-major index), empty otherwise;
+  /// computed once, so that sample() does not allocate.
+  std::vector<std::vector<std::uint32_t>> inside_;
 };
 
 }  // namespace rtt::nonseq

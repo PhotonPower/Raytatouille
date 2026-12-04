@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -177,6 +178,17 @@ std::array<double, 3> scatter_direction(const RadialScatter* radial,
   return {rho * std::cos(phi), rho * std::sin(phi), std::sqrt(1.0 - u1)};
 }
 
+/// A table model at one event (ADR 0060, point 6): the sampler at the wavelength, the mix of the
+/// neighbouring incidences, its TIS and the azimuth psi of beta_0 that turns an isotropic table
+/// (its +alpha axis in the plane of incidence, decision 9 on #459).
+struct TableEvent {
+  const BsdfSampler* sampler = nullptr;
+  BsdfSampler::Mix mix;
+  double tis = 0.0;
+  double cos_psi = 1.0;
+  double sin_psi = 0.0;
+};
+
 /// The target aid of a face (ADR 0060, point 4): a sphere in global coordinates and the fraction
 /// q of the directions drawn from the cone towards it.
 struct TargetAid {
@@ -206,6 +218,10 @@ struct Run {
   std::vector<std::array<double, 2>> half_width;
   /// Per face with a scatter target (ADR 0060, point 4): the target sphere and q; none otherwise.
   std::vector<std::optional<TargetAid>> target;
+  /// Samplers of the BSDF tables per system wavelength (ADR 0060, point 6).
+  std::map<const compile::CompiledBsdf*, std::vector<BsdfSampler>> samplers;
+  /// Per face: the samplers of its reflect and transmit tables (into `samplers`), or null.
+  std::vector<std::array<const std::vector<BsdfSampler>*, 2>> face_samplers;
 };
 
 /// One count of a detector cell; cell = (wavelength * rows + row) * cols + col.
@@ -448,6 +464,7 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
   std::vector<Branch> children;
   std::vector<ScatterFrame> frames;
   std::vector<std::optional<RadialScatter>> radial;
+  std::vector<std::optional<TableEvent>> tables;
   std::vector<const model::ScatterModel*> models;
   std::vector<double> tis_of;
   std::vector<double> killed;  ///< per child: the power the roulette killed, else 0
@@ -619,6 +636,7 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
       options.clear();
       frames.resize(results.size());
       radial.assign(results.size(), std::nullopt);
+      tables.assign(results.size(), std::nullopt);
       models.assign(results.size(), nullptr);
       tis_of.assign(results.size(), 0.0);
       for (std::size_t i = 0; i < results.size(); ++i) {
@@ -630,6 +648,27 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
           frames[i] = scatter_frame(results[i], hit, s);
           if (const auto* lambert = std::get_if<model::LambertScatter>(m)) {
             tis = lambert->rho;
+          } else if (std::holds_alternative<model::TableScatter>(*m)) {
+            // the table of this side at the wavelength; theta_i from the incident direction,
+            // the azimuth of beta_0 in the frame (anisotropic) or for the turn (isotropic)
+            const std::vector<BsdfSampler>* per_wavelength =
+                run.face_samplers[hit.face][cands[i].kind == EventKind::Reflect ? 0 : 1];
+            const BsdfSampler& sampler = (*per_wavelength)[wl];
+            const std::array<double, 2>& b0 = frames[i].beta0;
+            const double theta = std::acos(std::min(1.0, std::abs(br.ray.dir.dot(hit.normal))));
+            const double norm = std::hypot(b0[0], b0[1]);
+            TableEvent te;
+            te.sampler = &sampler;
+            te.mix = sampler.mix(theta, std::atan2(b0[1], b0[0]));
+            if (sampler.isotropic() && norm > 0.0) {
+              te.cos_psi = b0[0] / norm;
+              te.sin_psi = b0[1] / norm;
+            }
+            for (std::size_t k = 0; k < te.mix.count; ++k) {
+              te.tis += te.mix.weight[k] * sampler.tis(te.mix.incidence[k]);
+            }
+            tis = std::min(te.tis, 1.0);
+            tables[i] = te;
           } else {
             const double b0 = std::hypot(frames[i].beta0[0], frames[i].beta0[1]);
             // at most 1: the grid may exceed a TIS of exactly 1 by rounding (validate keeps the
@@ -695,6 +734,26 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
           const math::Vec3 w =
               sin_t * std::cos(phi) * e1 + sin_t * std::sin(phi) * e2 + (1.0 - omc) * axis;
           d = {w.dot(f.t1), w.dot(f.t2), w.dot(f.n)};
+        } else if (const std::optional<TableEvent>& te = tables[c]; te.has_value()) {
+          // the neighbour j with t_j TIS_j / sum t_k TIS_k (ADR 0060, point 6, "stochastisch
+          // mischen"), then a point of its distribution, turned for an isotropic table
+          const TableEvent& t = *te;
+          const double pick = next() * t.tis;
+          std::size_t neighbour = 0;
+          double cum = 0.0;
+          for (std::size_t k = 0; k < t.mix.count; ++k) {
+            const double mass = t.mix.weight[k] * t.sampler->tis(t.mix.incidence[k]);
+            if (!(mass > 0.0)) continue;
+            cum += mass;
+            neighbour = k;
+            if (pick < cum) break;
+          }
+          const double u1 = next();
+          const double u2 = next();
+          const std::array<double, 2> p = t.sampler->sample(t.mix.incidence[neighbour], u1, u2);
+          const double a = p[0] * t.cos_psi - p[1] * t.sin_psi;
+          const double bb = p[0] * t.sin_psi + p[1] * t.cos_psi;
+          d = {a, bb, std::sqrt(std::max(0.0, 1.0 - a * a - bb * bb))};
         } else {
           const double u1 = next();
           const double u2 = next();
@@ -705,10 +764,20 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
           // w f cos theta_s / (q p_cone + (1 - q) p_model), p_model = f cos theta_s / TIS per
           // solid angle (ADR 0060, point 4; PBRT 4ed, Eq. (2.16), balance heuristic).
           const double cos_s = d[2];
-          const double fv =
-              cos_s > 0.0
-                  ? scatter_bsdf(*models[c], std::hypot(d[0] - f.beta0[0], d[1] - f.beta0[1]))
-                  : 0.0;
+          double fv = 0.0;
+          if (cos_s > 0.0) {
+            if (const std::optional<TableEvent>& te = tables[c]; te.has_value()) {
+              // f of the mix: sum t_j f_j at the table coordinates (turned back)
+              const TableEvent& t = *te;
+              const double a = d[0] * t.cos_psi + d[1] * t.sin_psi;
+              const double bb = -d[0] * t.sin_psi + d[1] * t.cos_psi;
+              for (std::size_t k = 0; k < t.mix.count; ++k) {
+                fv += t.mix.weight[k] * t.sampler->value(t.mix.incidence[k], a, bb);
+              }
+            } else {
+              fv = scatter_bsdf(*models[c], std::hypot(d[0] - f.beta0[0], d[1] - f.beta0[1]));
+            }
+          }
           const double tis = tis_of[c];
           const double p_model = fv * cos_s / tis;
           const math::Vec3 w = d[0] * f.t1 + d[1] * f.t2 + d[2] * f.n;
@@ -1028,7 +1097,7 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   }
   const std::uint64_t total = offsets.back();
 
-  Run run{system, scene, options, wls, {}, {}, {}, {}, detectors, {}, {}};
+  Run run{system, scene, options, wls, {}, {}, {}, {}, detectors, {}, {}, {}, {}};
   run.reversed.resize(system.coatings().size());
   for (std::size_t c = 0; c < system.coatings().size(); ++c) {
     for (const auto& layers : system.coatings()[c].layers) {
@@ -1037,6 +1106,7 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   }
   run.fresnel_twin.resize(faces);
   run.target.resize(faces);
+  run.face_samplers.assign(faces, {nullptr, nullptr});
   for (std::size_t f = 0; f < faces; ++f) {
     const CompiledSurface& s = scene.surfaces()[scene.faces()[f].surface];
     if (s.scatter && s.scatter->target) {
@@ -1068,15 +1138,27 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
       }
       run.target[f] = aid;
     }
+    // Samplers of the tables per system wavelength (ADR 0060, point 6).
+    for (const compile::CompiledBsdf* table : {s.reflect_table.get(), s.transmit_table.get()}) {
+      if (table == nullptr || run.samplers.contains(table)) continue;
+      std::vector<BsdfSampler> per_wavelength;
+      for (std::size_t w = 0; w < wls; ++w) per_wavelength.emplace_back(*table, w);
+      run.samplers.emplace(table, std::move(per_wavelength));
+    }
     if (s.scatter) {
-      // Tables act with #459 PR 5 (decision 4 on #459).
-      for (const auto* m : {&s.scatter->reflect, &s.scatter->transmit}) {
-        if (m->has_value() && std::holds_alternative<model::TableScatter>(m->value())) {
-          throw std::invalid_argument("nonseq::trace: surface '" + s.id.str() +
-                                      "': the scattering model table is not supported yet");
-        }
+      // a table model needs its compiled table (compile resolves it, scatter.table_unknown)
+      const model::SurfaceScatter& sc = *s.scatter;
+      const auto is_table = [](const std::optional<model::ScatterModel>& m) {
+        return m.has_value() && std::holds_alternative<model::TableScatter>(m.value());
+      };
+      if ((is_table(sc.reflect) && !s.reflect_table) ||
+          (is_table(sc.transmit) && !s.transmit_table)) {
+        throw std::invalid_argument("nonseq::trace: surface '" + s.id.str() +
+                                    "': a table model without its compiled table");
       }
     }
+    run.face_samplers[f] = {s.reflect_table ? &run.samplers.at(s.reflect_table.get()) : nullptr,
+                            s.transmit_table ? &run.samplers.at(s.transmit_table.get()) : nullptr};
     if (std::holds_alternative<model::IdealAntiReflection>(s.interaction) ||
         std::holds_alternative<model::IdealBeamSplitter>(s.interaction)) {
       CompiledSurface twin = s;

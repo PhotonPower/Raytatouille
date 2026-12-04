@@ -479,6 +479,8 @@ class SceneBuilder {
     s.ideal_lens.reset();
     s.ideal_conductor = false;
     s.scatter.reset();  // generated faces do not scatter (ADR 0060, point 1)
+    s.reflect_table.reset();
+    s.transmit_table.reset();
     s.location = element_location(sys(sj));
     const bool absorbs = std::find(options_.absorbing_rims.begin(), options_.absorbing_rims.end(),
                                    e) != options_.absorbing_rims.end();

@@ -162,8 +162,13 @@ class Compiler {
   Compiler(const model::System& system,
            const material::MaterialLibrary& materials,
            const coating::CoatingLibrary& coatings,
+           const coating::BsdfLibrary& bsdfs,
            const Perturbation& perturbation)
-      : system_(system), materials_(materials), coatings_(coatings), perturbation_(perturbation) {
+      : system_(system),
+        materials_(materials),
+        coatings_(coatings),
+        bsdfs_(bsdfs),
+        perturbation_(perturbation) {
     for (const auto& w : system.wavelengths) wavelengths_um_.push_back(w.um);
   }
 
@@ -1069,6 +1074,16 @@ class Compiler {
       c.interaction = s.interaction;
       c.diffraction_efficiency = s.diffraction_efficiency;
       c.scatter = s.scatter;
+      if (s.scatter) {
+        const std::string scatter_location = surface_location + "/scatter";
+        const model::SurfaceScatter& sc = *s.scatter;
+        if (const std::optional<model::ScatterModel>& m = sc.reflect; m.has_value()) {
+          c.reflect_table = resolve_table(m.value(), scatter_location + "/reflect/name");
+        }
+        if (const std::optional<model::ScatterModel>& m = sc.transmit; m.has_value()) {
+          c.transmit_table = resolve_table(m.value(), scatter_location + "/transmit/name");
+        }
+      }
       // A model acts from both sides, and the crystal modes have no scattering model (ADR 0060,
       // point 2, decision on #459).
       if (element.crystal && s.scatter) {
@@ -1586,10 +1601,140 @@ class Compiler {
     }
   }
 
+  /// The compiled table of a `table` model (ADR 0060, point 6), null for other models or on an
+  /// error (reported at `location`).
+  std::shared_ptr<const CompiledBsdf> resolve_table(const model::ScatterModel& model,
+                                                    const std::string& location) {
+    const auto* ref = std::get_if<model::TableScatter>(&model);
+    if (ref == nullptr) return nullptr;
+    if (const auto it = tables_.find(ref->name); it != tables_.end()) return it->second;
+    const std::shared_ptr<const coating::BsdfTable> table = bsdfs_.find(ref->name);
+    if (!table) {
+      report("scatter.table_unknown", location,
+             "no BSDF table '" + ref->name + "' (load its catalog)");
+      return nullptr;
+    }
+    std::shared_ptr<const CompiledBsdf> compiled = compile_table(*table, ref->name, location);
+    tables_.emplace(ref->name, compiled);
+    return compiled;
+  }
+
+  /// A table interpolated to the system wavelengths, with cell areas and TIS (ADR 0060,
+  /// point 6; Nachtrag PR 5). Reports wavelengths outside the table, TIS above 1 and an
+  /// incomplete range of angles of incidence.
+  std::shared_ptr<const CompiledBsdf> compile_table(const coating::BsdfTable& t,
+                                                    const std::string& reference,
+                                                    const std::string& location) {
+    constexpr double kDeg = std::numbers::pi / 180.0;
+    auto cb = std::make_shared<CompiledBsdf>();
+    cb->reference = reference;
+    for (const double d : t.theta_i_deg) cb->theta_i.push_back(d * kDeg);
+    for (const double d : t.phi_i_deg) cb->phi_i.push_back(d * kDeg);
+    cb->cells = t.cells;
+    cb->radius = t.theta_s_max_deg == 90.0 ? 1.0 : std::sin(t.theta_s_max_deg * kDeg);
+    // Cell areas inside the circle: whole, none, or the inside sub-cells at the rim.
+    const std::uint32_t n = t.cells;
+    const double h = 2.0 / n;
+    const double r2 = cb->radius * cb->radius;
+    cb->area.assign(std::size_t{n} * n, 0.0);
+    for (std::uint32_t r = 0; r < n; ++r) {
+      for (std::uint32_t c = 0; c < n; ++c) {
+        const double a0 = -1.0 + c * h;
+        const double b0 = -1.0 + r * h;
+        const double far_a = std::max(std::abs(a0), std::abs(a0 + h));
+        const double far_b = std::max(std::abs(b0), std::abs(b0 + h));
+        const double near_a =
+            a0 <= 0.0 && a0 + h >= 0.0 ? 0.0 : std::min(std::abs(a0), std::abs(a0 + h));
+        const double near_b =
+            b0 <= 0.0 && b0 + h >= 0.0 ? 0.0 : std::min(std::abs(b0), std::abs(b0 + h));
+        double area = 0.0;
+        if (far_a * far_a + far_b * far_b <= r2) {
+          area = h * h;
+        } else if (near_a * near_a + near_b * near_b < r2) {
+          std::uint32_t inside = 0;
+          for (std::uint32_t sr = 0; sr < kBsdfRimSubcells; ++sr) {
+            for (std::uint32_t sc = 0; sc < kBsdfRimSubcells; ++sc) {
+              if (bsdf_subcell_inside(n, r, c, sr, sc, cb->radius)) ++inside;
+            }
+          }
+          area = h * h * inside / (kBsdfRimSubcells * kBsdfRimSubcells);
+        }
+        cb->area[std::size_t{r} * n + c] = area;
+      }
+    }
+    const std::size_t incidences = t.phi_count() * t.theta_i_deg.size();
+    const std::size_t nw = t.wavelengths_um.size();
+    const std::size_t cells = std::size_t{n} * n;
+    bool range_ok = true;
+    for (std::size_t w = 0; w < wavelengths_um_.size(); ++w) {
+      const double wl = wavelengths_um_[w];
+      // linear in wavelength between the bracketing table wavelengths (ADR 0060, point 6)
+      std::size_t lo = 0;
+      double f = 0.0;
+      const double first = t.wavelengths_um.front();
+      const double last = t.wavelengths_um.back();
+      if (wl < first * (1.0 - 1e-12) || wl > last * (1.0 + 1e-12)) {
+        report("scatter.table_wavelength", location,
+               "the system wavelength " + std::to_string(wl) + " um lies outside the table '" +
+                   reference + "' (" + std::to_string(first) + " ... " + std::to_string(last) +
+                   " um)");
+        range_ok = false;
+        continue;
+      }
+      if (nw > 1) {
+        lo = static_cast<std::size_t>(
+            std::upper_bound(t.wavelengths_um.begin(), t.wavelengths_um.end(), wl) -
+            t.wavelengths_um.begin());
+        lo = std::min(lo == 0 ? 0 : lo - 1, nw - 2);
+        f = std::clamp(
+            (wl - t.wavelengths_um[lo]) / (t.wavelengths_um[lo + 1] - t.wavelengths_um[lo]), 0.0,
+            1.0);
+      }
+      std::vector<double> values(incidences * cells);
+      std::vector<double> tis(incidences, 0.0);
+      for (std::size_t k = 0; k < incidences; ++k) {
+        const std::size_t base0 = (k * nw + lo) * cells;
+        const std::size_t base1 = nw > 1 ? (k * nw + lo + 1) * cells : base0;
+        for (std::size_t q = 0; q < cells; ++q) {
+          const double v = (1.0 - f) * t.bsdf[base0 + q] + f * t.bsdf[base1 + q];
+          values[k * cells + q] = v;
+          tis[k] += v * cb->area[q];
+        }
+        double specular = 0.0;
+        if (!t.specular.empty()) {
+          specular =
+              (1.0 - f) * t.specular[k * nw + lo] + f * t.specular[k * nw + (nw > 1 ? lo + 1 : lo)];
+        }
+        if (tis[k] > 1.0 + 1e-9 || specular + tis[k] > 1.0 + 1e-9) {
+          report("scatter.table_tis", location,
+                 "the table '" + reference + "' gives TIS " + std::to_string(tis[k]) +
+                     " and a measured specular fraction " + std::to_string(specular) +
+                     " at incidence " + std::to_string(k) + ": their sum must not exceed 1");
+          range_ok = false;
+          break;
+        }
+      }
+      cb->values.push_back(std::move(values));
+      cb->tis.push_back(std::move(tis));
+      if (!range_ok) break;
+    }
+    // decision 10 on #459: the nearest angle holds outside the table, warn if it is incomplete
+    if (t.theta_i_deg.front() > 0.0 || t.theta_i_deg.back() < 85.0) {
+      report("scatter.table_range", location,
+             "the table '" + reference + "' covers " + std::to_string(t.theta_i_deg.front()) +
+                 " ... " + std::to_string(t.theta_i_deg.back()) +
+                 " deg of incidence; outside, the nearest angle holds");
+    }
+    return cb;
+  }
+
   const model::System& system_;
   const material::MaterialLibrary& materials_;
   const coating::CoatingLibrary& coatings_;
+  const coating::BsdfLibrary& bsdfs_;
   const Perturbation& perturbation_;
+  /// Resolved BSDF tables by reference (ADR 0060, point 6), shared between surfaces.
+  std::map<std::string, std::shared_ptr<const CompiledBsdf>, std::less<>> tables_;
   /// Nominal global transform of every surface added so far (ADR 0036, point 1b): placements
   /// refer to these, never to the perturbed CompiledSurface::to_global.
   std::vector<math::Isometry3> nominal_surfaces_;
@@ -1713,6 +1858,16 @@ CompiledSystem compile(const model::System& input,
                        const coating::CoatingLibrary& coatings,
                        std::size_t configuration,
                        const Perturbation& perturbation) {
+  const coating::BsdfLibrary none;
+  return compile(input, materials, coatings, none, configuration, perturbation);
+}
+
+CompiledSystem compile(const model::System& input,
+                       const material::MaterialLibrary& materials,
+                       const coating::CoatingLibrary& coatings,
+                       const coating::BsdfLibrary& bsdfs,
+                       std::size_t configuration,
+                       const Perturbation& perturbation) {
   std::vector<model::Diagnostic> diagnostics = model::validate(input);
   if (model::has_errors(diagnostics)) {
     std::erase_if(diagnostics,
@@ -1767,7 +1922,7 @@ CompiledSystem compile(const model::System& input,
     }
   }
 
-  Compiler compiler(system, materials, coatings, perturbation);
+  Compiler compiler(system, materials, coatings, bsdfs, perturbation);
   compiler.run();
   if (!compiler.errors_.empty()) throw CompileError(std::move(compiler.errors_));
 

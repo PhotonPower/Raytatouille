@@ -334,15 +334,20 @@ TEST_CASE(
     "[nonseq][acceptance][m9]") {
   // Point 11, case 7, and point 5: blocks of 4096 start rays summed in block order. The result
   // is compared as its JSON text (rtt::io::to_result_json), which holds every field, the
-  // balance and the report. Every source runs with 12000 start rays (12100 on a grid, n = 110),
+  // balance and the report. Every source runs with 8200 start rays (8281 on a grid, n = 91),
   // i.e. three blocks of 4096, so that the order of the block sums matters in every system.
+  // min_relative_power is at least 1e-12: plate_full has 0, and its branches would run to
+  // max_depth 64 although R^k falls below 1e-12 after about 8 reflections; the case checks no
+  // expected value, and the sanitizer build of the CI needed minutes for it (#459, decision of
+  // 2026-12-04).
   for (const char* name : {"plate_full", "plate_monte_carlo", "lambert_detector", "point_singlet",
                            "light_guide", "point_intensity"}) {
     INFO(name);
     const System sys = load(name);
     REQUIRE(sys.nonsequential.has_value());
     Nonsequential n = section(sys);
-    for (rtt::model::NonseqSource& s : n.sources) s.rays = 12000;
+    for (rtt::model::NonseqSource& s : n.sources) s.rays = 8200;
+    n.min_relative_power = std::max(n.min_relative_power, 1e-12);
     const CompiledSystem system = compiled(sys);
     const auto run = [&](int threads) {
       oneapi::tbb::task_arena arena(threads);

@@ -466,8 +466,7 @@ TEST_CASE("scatter: a face between equal media scatters with a transmit model",
   CHECK(sum(open.balance[0].absorbed) == 0.0);
 }
 
-TEST_CASE("scatter: generated faces do not scatter, tables are rejected for now",
-          "[nonseq][scatter]") {
+TEST_CASE("scatter: generated faces do not scatter, every model runs", "[nonseq][scatter]") {
   // Mantles copy the first surface of their segment without its scattering (ADR 0060, point 1).
   const CompiledSystem system = compiled(lambert_plate(0.5));
   const Scene scene = Scene::build(system);
@@ -481,8 +480,8 @@ TEST_CASE("scatter: generated faces do not scatter, tables are rejected for now"
     if (f.kind == FaceKind::Body && s.id.str() == "P.S1") CHECK(s.scatter.has_value());
   }
   CHECK(mantle);
-  // Tables (PR 5) do not act yet: an error, not a silent run (decision 4 on #459); Gauss and ABg
-  // act since PR 3. scatter_rays 0 is an error.
+  // Gauss and ABg act since PR 3, tables since PR 5 (decision 4 on #459): a table that is not
+  // loaded is a compile error (scatter.table_unknown). scatter_rays 0 is an error.
   const std::vector<Source> src{beam(10)};
   for (const rtt::model::ScatterModel& m :
        {rtt::model::ScatterModel{rtt::model::GaussScatter{0.1, 0.1}},
@@ -492,10 +491,10 @@ TEST_CASE("scatter: generated faces do not scatter, tables are rejected for now"
     SurfaceScatter sc;
     sc.transmit = m;
     std::get<Element>(sys.root.children[0].value).surfaces[0].scatter = sc;
-    const CompiledSystem other = compiled(sys);
     if (std::holds_alternative<rtt::model::TableScatter>(m)) {
-      CHECK_THROWS_AS(trace(other, Scene::build(other), src, {}), std::invalid_argument);
+      CHECK_THROWS_AS(compiled(sys), rtt::compile::CompileError);
     } else {
+      const CompiledSystem other = compiled(sys);
       CHECK_NOTHROW(trace(other, Scene::build(other), src, {}));
     }
   }

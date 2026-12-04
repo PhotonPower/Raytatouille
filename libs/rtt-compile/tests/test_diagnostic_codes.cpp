@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "rtt/coating/bsdf.hpp"
 #include "rtt/coating/catalog.hpp"
 #include "rtt/compile/compiled_system.hpp"
 #include "rtt/compile/perturbation.hpp"
@@ -99,6 +100,31 @@ const CoatingLibrary& coatings() {
          CoatingDesign{"QW_OUT", "", 0.9, {LayerSpec{"TEST:WIDE", QuarterWaves{1.0, 0.9}}}},
          CoatingDesign{"QW_NEG", "", 0.55, {LayerSpec{"TEST:NEG", QuarterWaves{1.0, 0.55}}}}}});
     return c;
+  }();
+  return *library;
+}
+
+/// BSDF tables (ADR 0060, point 6) for the singlet at 0.5876 um, 2 x 2 cells of value v:
+/// T:NARROW (0.4 ... 0.5 um), T:HIGH (v = 1: TIS = pi, above 1),
+/// T:SHORT (0 ... 60 deg).
+const rtt::coating::BsdfLibrary& bsdfs() {
+  static const auto library = [] {
+    const auto table = [](const char* name, std::vector<double> theta, std::vector<double> wl,
+                          double v) {
+      rtt::coating::BsdfTable t;
+      t.name = name;
+      t.theta_i_deg = std::move(theta);
+      t.wavelengths_um = std::move(wl);
+      t.cells = 2;
+      t.bsdf.assign(t.theta_i_deg.size() * t.wavelengths_um.size() * 4, v);
+      return t;
+    };
+    auto b = std::make_unique<rtt::coating::BsdfLibrary>();
+    b->add(rtt::coating::BsdfCatalog{
+        "T",
+        {table("NARROW", {0.0, 85.0}, {0.4, 0.5}, 0.01), table("HIGH", {0.0, 85.0}, {0.5876}, 1.0),
+         table("SHORT", {0.0, 60.0}, {0.5876}, 0.01)}});
+    return b;
   }();
   return *library;
 }
@@ -204,7 +230,7 @@ std::vector<Diagnostic> diagnose(const System& s,
   std::vector<Diagnostic> d = rtt::model::validate(s);
   if (rtt::model::has_errors(d)) return d;
   try {
-    return rtt::compile::compile(s, materials(), coatings(), configuration, perturbation)
+    return rtt::compile::compile(s, materials(), coatings(), bsdfs(), configuration, perturbation)
         .diagnostics();
   } catch (const CompileError& e) {
     d.insert(d.end(), e.diagnostics().begin(), e.diagnostics().end());
@@ -572,6 +598,31 @@ std::vector<Case> cases() {
          element(s, 1).optic_axis = std::array<double, 3>{0.0, 1.0, 1.0};
          rtt::model::SurfaceScatter sc;
          sc.reflect = rtt::model::LambertScatter{0.1};
+         element(s, 1).surfaces[0].scatter = sc;
+       }},
+      // BSDF tables (ADR 0060, point 6; #459 PR 5)
+      {"scatter.table_unknown", "/root/children/1/surfaces/0/scatter/reflect/name",
+       [](System& s) {
+         rtt::model::SurfaceScatter sc;
+         sc.reflect = rtt::model::TableScatter{"T:NONE"};
+         element(s, 1).surfaces[0].scatter = sc;
+       }},
+      {"scatter.table_wavelength", "/root/children/1/surfaces/0/scatter/reflect/name",
+       [](System& s) {
+         rtt::model::SurfaceScatter sc;
+         sc.reflect = rtt::model::TableScatter{"T:NARROW"};
+         element(s, 1).surfaces[0].scatter = sc;
+       }},
+      {"scatter.table_tis", "/root/children/1/surfaces/0/scatter/transmit/name",
+       [](System& s) {
+         rtt::model::SurfaceScatter sc;
+         sc.transmit = rtt::model::TableScatter{"T:HIGH"};
+         element(s, 1).surfaces[0].scatter = sc;
+       }},
+      {"scatter.table_range", "/root/children/1/surfaces/0/scatter/reflect/name",
+       [](System& s) {
+         rtt::model::SurfaceScatter sc;
+         sc.reflect = rtt::model::TableScatter{"T:SHORT"};
          element(s, 1).surfaces[0].scatter = sc;
        }},
       {"paths.crystal_mode_required", "/paths/0/events/1",

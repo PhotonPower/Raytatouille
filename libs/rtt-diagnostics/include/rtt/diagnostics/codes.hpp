@@ -412,6 +412,13 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
     {"scatter.side_without_branch", Severity::Warning, "validate",
      "scattering on a side without a specular branch (absorber, mirror, ideal element with only "
      "transmission, detector): no effect"},
+    {"scatter.table_range", Severity::Warning, "compile",
+     "a BSDF table does not cover 0 to 85 deg of incidence; outside, the nearest angle holds"},
+    {"scatter.table_tis", Severity::Error, "compile",
+     "a BSDF table gives TIS, or measured specular fraction + TIS, above 1"},
+    {"scatter.table_unknown", Severity::Error, "compile", "a BSDF table reference is not loaded"},
+    {"scatter.table_wavelength", Severity::Error, "compile",
+     "a system wavelength lies outside the wavelengths of a BSDF table"},
     {"scatter.target_invalid", Severity::Error, "validate",
      "scattering target aid: unknown element, bad sphere, q outside (0, 1) or without a target"},
     {"shape.asphere_without_coefficients", Severity::Warning, "validate",

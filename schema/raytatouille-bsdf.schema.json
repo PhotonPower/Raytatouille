@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/PhotonPower/Raytatouille/schema/raytatouille-bsdf.schema.json",
+  "title": "Raytatouille BSDF catalogue (ADR 0060, point 6), format version 0.1",
+  "description": "Tabulated BSDFs referenced from the scattering model {\"type\": \"table\", \"name\": \"CATALOG:NAME\"}. Angles in degree, wavelengths in um, the BSDF in 1/sr over an equidistant grid of n x n cells in the direction cosines (alpha, beta) of the scattered direction over [-1, 1]^2; without phi_i_deg the +alpha axis lies in the plane of incidence. Arrays as in the result format: {dtype, shape, values} in C order, shape [n_phi,] n_theta, n_wavelengths, n, n. Parsing in rtt-coating (BsdfLibrary::add_catalog) is the reference; this schema must accept exactly what it accepts structurally. Checked only by the parser: ascending axes, the shapes against the axes, the value counts, unique table names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "catalog", "bsdfs"],
+  "properties": {
+    "format": {"const": "raytatouille-bsdf"},
+    "schema_version": {"const": "0.1.0"},
+    "catalog": {"$ref": "#/$defs/name"},
+    "bsdfs": {"type": "array", "items": {"$ref": "#/$defs/table"}}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[^:]+$"},
+    "array": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dtype", "shape", "values"],
+      "properties": {
+        "dtype": {"const": "float64"},
+        "shape": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "values": {"type": "array", "items": {"type": "number", "minimum": 0}}
+      }
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "theta_i_deg", "wavelengths_um", "cells", "bsdf"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "description": {"type": "string"},
+        "theta_i_deg": {"type": "array", "minItems": 1,
+                        "items": {"type": "number", "minimum": 0, "exclusiveMaximum": 90}},
+        "phi_i_deg": {"type": "array", "minItems": 1,
+                      "items": {"type": "number", "minimum": 0, "exclusiveMaximum": 360}},
+        "wavelengths_um": {"type": "array", "minItems": 1,
+                           "items": {"type": "number", "exclusiveMinimum": 0}},
+        "cells": {"type": "integer", "minimum": 1, "maximum": 1024},
+        "theta_s_max_deg": {"type": "number", "exclusiveMinimum": 0, "maximum": 90},
+        "bsdf": {"$ref": "#/$defs/array"},
+        "standard_error": {"$ref": "#/$defs/array"},
+        "specular": {
+          "allOf": [
+            {"$ref": "#/$defs/array"},
+            {"properties": {"values": {"items": {"maximum": 1}}}}
+          ]
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "solver": {"type": "string"},
+            "version": {"type": "string"},
+            "realizations": {"type": "integer", "minimum": 0},
+            "sigma_um": {"type": "number", "minimum": 0},
+            "correlation_length_um": {"type": "number", "minimum": 0},
+            "material": {"type": "string"}
+          }
+        }
+      }
+    }
+  }
+}
