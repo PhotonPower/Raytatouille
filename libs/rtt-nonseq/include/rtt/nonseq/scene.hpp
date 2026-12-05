@@ -3,7 +3,7 @@
 /// @file scene.hpp
 /// Scene of the non-sequential tracer (ADR 0057, points 2 and 3): the active elements of a
 /// compiled system as faces with a medium on each side, closed bodies with generated mantles,
-/// and a BVH for the nearest hit.
+/// triangle mesh bodies (ADR 0061, point 5), and a BVH for the nearest hit.
 ///
 /// Conventions (docs/architecture.md, Konventionen): lengths in mm, global coordinates
 /// right-handed with the optical axis +z. Every face has an orientation: its normal points to
@@ -17,13 +17,17 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "rtt/compile/compiled_system.hpp"
+#include "rtt/math/isometry.hpp"
 #include "rtt/math/types.hpp"
+#include "rtt/model/surface.hpp"
 #include "rtt/model/validate.hpp"
 #include "rtt/nonseq/aabb.hpp"
 #include "rtt/nonseq/bvh.hpp"
+#include "rtt/nonseq/mesh.hpp"
 #include "rtt/trace/apply_event.hpp"
 
 namespace rtt::nonseq {
@@ -40,6 +44,7 @@ enum class FaceKind : std::uint8_t {
   Mirror,    ///< surface of a Mirror; the front side reflects, the back side absorbs
   Stop,      ///< surface of a Stop; open inside the aperture, an absorbing screen around it
   Detector,  ///< surface of a Detector
+  Mesh,      ///< a triangle mesh body (ADR 0061, point 5): one face for all its triangles
 };
 
 /// Cross-section of a generated wall in the frame of its segment's first surface (local x, y).
@@ -81,9 +86,11 @@ struct Face {
   /// and obscurations.
   std::uint32_t screen = 0;
   /// Index into CompiledSystem::surfaces(): the surface itself; for a generated face the first
-  /// surface j of its segment.
+  /// surface j of its segment; kNoFace for a Mesh face (ADR 0061, point 7).
   std::uint32_t system_surface = 0;
-  std::uint32_t element = 0;  ///< index into CompiledSystem::elements()
+  std::uint32_t element = 0;  ///< index into CompiledSystem::elements(); kNoFace for a Mesh face
+  /// Mesh face: index into SceneOptions::meshes and Scene::meshes(); kNoFace otherwise.
+  std::uint32_t mesh = kNoFace;
   std::uint32_t segment = 0;  ///< generated face: the segment j; otherwise 0
   /// Generated face: the scene surfaces of the segment's two surfaces j and j + 1.
   std::uint32_t lower = 0;
@@ -126,12 +133,31 @@ struct SceneHit {
   bool from_positive = false;
   std::uint32_t medium_before = 0;  ///< medium of the side the ray arrives from
   std::uint32_t medium_beyond = 0;  ///< medium of the other side
+  std::uint32_t triangle = 0;       ///< Mesh face: index into TriangleMesh::triangles; else 0
 };
 
 /// Screen of one Stop element (ADR 0057, point 9: nonsequential.stops[].screen_scale).
 struct StopScreen {
   std::uint32_t element = 0;  ///< index into CompiledSystem::elements(), a Stop
   double screen_scale = 2.0;  ///< finite and > 1
+};
+
+/// A triangle mesh body of the scene (ADR 0061, points 4 to 6): a closed mesh, outward oriented,
+/// with its material inside and the environment outside. The faces of the body are its
+/// triangles with their own plane normals; the positive side of a triangle (its normal
+/// (b - a) x (c - a), counter-clockwise seen from outside) is the environment.
+struct SceneMesh {
+  std::string name;   ///< name of the mesh (nonsequential.meshes[].name)
+  TriangleMesh mesh;  ///< vertices in mm in the frame of the mesh
+  /// Frame of the mesh -> global coordinates (pose and relative_to resolved), a rigid motion.
+  math::Isometry3 to_global;
+  /// Medium inside, index into CompiledSystem::media(); not a uniaxial crystal (ADR 0061, point
+  /// 2). Without effect for Absorber and IdealMirror.
+  std::uint32_t medium = 0;
+  /// Fresnel, Absorber, IdealMirror or CoatingRef (ADR 0061, point 2).
+  model::Interaction interaction = model::Fresnel{};
+  /// CoatingRef only: the resolved coating; its substrate_medium is `medium` (ADR 0061, point 4).
+  std::optional<compile::SurfaceCoating> coating;
 };
 
 /// Options of the scene from the section `nonsequential` (ADR 0057, point 9; scene_options()
@@ -146,6 +172,10 @@ struct SceneOptions {
   std::vector<std::uint32_t> absorbing_rims;
   /// Detector elements switched to transparent.
   std::vector<std::uint32_t> transparent_detectors;
+  /// Triangle mesh bodies (ADR 0061, point 5), one Mesh face each, after the faces of the
+  /// elements. Meshes touch and nest neither one another nor element bodies (point 6, not
+  /// checked).
+  std::vector<SceneMesh> meshes;
 };
 
 /// Thrown by Scene::build() for a system the scene cannot model; diagnostics() holds the errors
@@ -185,8 +215,12 @@ class Scene {
   ///         and nonseq.plate_not_convex
   /// @throws std::invalid_argument for a screen_scale (also of stop_screens) <= 1 or not finite,
   ///         an element index in the options that is out of range or of the wrong kind, a stop
-  ///         listed twice in stop_screens, and from Bvh (a tree deeper than
-  ///         its traversal stack, more than 65535 faces with one box centre)
+  ///         listed twice in stop_screens, a mesh with a medium out of range or a uniaxial
+  ///         crystal, an interaction other than Fresnel, Absorber, IdealMirror and CoatingRef, a
+  ///         CoatingRef without its coating (index out of range or another substrate than the
+  ///         medium) or a coating without CoatingRef, a frame that is not finite, from MeshBvh
+  ///         (no triangle, too many, an index out of range, a vertex not finite), and from Bvh
+  ///         (a tree deeper than its traversal stack, more than 65535 faces with one box centre)
   [[nodiscard]] static Scene build(const compile::CompiledSystem& system,
                                    const SceneOptions& options = {});
 
@@ -201,15 +235,19 @@ class Scene {
   [[nodiscard]] const Bvh& bvh() const noexcept { return bvh_; }
   /// Faces outside the BVH (no finite box), tested for every ray.
   [[nodiscard]] const std::vector<std::uint32_t>& unbounded() const noexcept { return unbounded_; }
+  /// The meshes of the Mesh faces with their BVH, in the order of SceneOptions::meshes; the
+  /// triangles in the frame of the mesh (Scene::surfaces()[face.surface]).
+  [[nodiscard]] const std::vector<MeshBvh>& meshes() const noexcept { return meshes_; }
   /// The environment medium, index into CompiledSystem::media().
   [[nodiscard]] std::uint32_t environment_medium() const noexcept { return environment_; }
 
   /// Nearest hit of `ray` (global pos and dir, |dir| = 1) over all faces (ADR 0057, point 3).
   /// Per face the nearest crossing with t > t_min, t_min = geom::kDefaultTMin for `last_face`
-  /// (self-hit, Nachtrag PR 1, e) and 0 otherwise; a crossing where the face is not there (outside
-  /// the aperture, outside the bounds of a mantle, the opening of a stop without a transmit
-  /// scattering model) is passed and the
-  /// search on that face goes on from it. Never throws.
+  /// (self-hit, Nachtrag PR 1, e; for a Mesh face for all its triangles, ADR 0061, point 5) and
+  /// 0 otherwise; on a Mesh face the tie rule of MeshBvh::closest(); a crossing where the face is
+  /// not there (outside the aperture, outside the bounds of a mantle, the opening of a stop without
+  /// a transmit scattering model) is passed and the search on that face goes on from it. Never
+  /// throws.
   [[nodiscard]] SceneHit closest_hit(const trace::RayState& ray,
                                      std::uint32_t last_face = kNoFace) const noexcept;
 
@@ -237,6 +275,7 @@ class Scene {
   Bvh bvh_;
   std::vector<std::uint32_t> unbounded_;
   std::vector<std::uint32_t> bounded_;  ///< face of each BVH primitive
+  std::vector<MeshBvh> meshes_;
   std::uint32_t environment_ = 0;
 };
 
