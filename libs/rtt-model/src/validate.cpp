@@ -2318,8 +2318,7 @@ class Validator {
   void check_mesh(const NonseqMesh& m, const std::string& at) {
     if (m.crystal) {
       // one optic axis per mesh would be new format (ADR 0061, point 2; decision on #460)
-      report("nonsequential.mesh_crystal", at + "/material",
-             "a mesh cannot be a uniaxial crystal");
+      report("nonsequential.mesh_crystal", at + "/material", "a mesh cannot be a uniaxial crystal");
     }
     check_nonseq_pose(m.pose, m.relative_to, at);
     const Interaction& i = m.interaction;

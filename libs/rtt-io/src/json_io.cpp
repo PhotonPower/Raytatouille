@@ -1841,9 +1841,9 @@ NonseqMesh read_mesh(const Json& j, const Ctx& c) {
     if (mat->is_object()) {
       const Ctx mc = c.at("material");
       expect_object(*mat, mc, {"ordinary", "extraordinary"});
-      m.crystal = CrystalMaterial{read_string(require(*mat, "ordinary", mc), mc.at("ordinary")),
-                                  read_string(require(*mat, "extraordinary", mc),
-                                              mc.at("extraordinary"))};
+      m.crystal =
+          CrystalMaterial{read_string(require(*mat, "ordinary", mc), mc.at("ordinary")),
+                          read_string(require(*mat, "extraordinary", mc), mc.at("extraordinary"))};
     } else {
       m.material = read_string(*mat, c.at("material"));
     }
