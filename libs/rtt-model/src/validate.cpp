@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "expression.hpp"
+#include "mesh_check.hpp"
 #include "rtt/math/quadrature.hpp"
 #include "rtt/model/parameters.hpp"
 #include "rtt/model/tolerance_classes.hpp"
@@ -598,7 +599,7 @@ class Validator {
       check_efficiency(s, *efficiency, loc + "/diffraction_efficiency");
     }
     check_interaction(s.interaction, loc + "/interaction");
-    if (s.scatter) check_scatter(s, *s.scatter, loc + "/scatter");
+    if (s.scatter) check_scatter(s.interaction, *s.scatter, loc + "/scatter");
   }
 
   // ========================================================== scattering =====
@@ -635,24 +636,26 @@ class Validator {
     }
   }
 
-  void check_scatter(const Surface& s, const SurfaceScatter& sc, const std::string& loc) {
+  void check_scatter(const Interaction& interaction,
+                     const SurfaceScatter& sc,
+                     const std::string& loc) {
     if (sc.reflect) check_scatter_model(*sc.reflect, loc + "/reflect");
     if (sc.transmit) {
       check_scatter_model(*sc.transmit, loc + "/transmit");
       // no refracted branch behind an absorber or an ideal mirror (ADR 0060, point 9)
-      if (std::holds_alternative<Absorber>(s.interaction) ||
-          std::holds_alternative<IdealMirror>(s.interaction)) {
+      if (std::holds_alternative<Absorber>(interaction) ||
+          std::holds_alternative<IdealMirror>(interaction)) {
         report("scatter.side_without_branch", loc + "/transmit",
                "the interaction of this surface has no transmitted branch");
       }
     }
     // only a transmitted branch: absorber, ideal polarizer, retarder and lenses (decision 2 on
     // #459, 2026-12-03)
-    if (sc.reflect && (std::holds_alternative<Absorber>(s.interaction) ||
-                       std::holds_alternative<IdealPolarizer>(s.interaction) ||
-                       std::holds_alternative<IdealRetarder>(s.interaction) ||
-                       std::holds_alternative<IdealLens>(s.interaction) ||
-                       std::holds_alternative<IdealCylinderLens>(s.interaction))) {
+    if (sc.reflect && (std::holds_alternative<Absorber>(interaction) ||
+                       std::holds_alternative<IdealPolarizer>(interaction) ||
+                       std::holds_alternative<IdealRetarder>(interaction) ||
+                       std::holds_alternative<IdealLens>(interaction) ||
+                       std::holds_alternative<IdealCylinderLens>(interaction))) {
       report("scatter.side_without_branch", loc + "/reflect",
              "the interaction of this surface has no reflected branch");
     }
@@ -2303,6 +2306,41 @@ class Validator {
                "screen_scale must be finite and > 1");
       }
     }
+    names.clear();
+    for (std::size_t i = 0; i < n.meshes.size(); ++i) {
+      const std::string at = idx(loc + "/meshes", i);
+      check_nonseq_name(n.meshes[i].name, at, names);
+      check_mesh(n.meshes[i], at);
+    }
+  }
+
+  /// A triangle mesh body (ADR 0061, points 2 and 3).
+  void check_mesh(const NonseqMesh& m, const std::string& at) {
+    if (m.crystal) {
+      // one optic axis per mesh would be new format (ADR 0061, point 2; decision on #460)
+      report("nonsequential.mesh_crystal", at + "/material", "a mesh cannot be a uniaxial crystal");
+    }
+    check_nonseq_pose(m.pose, m.relative_to, at);
+    const Interaction& i = m.interaction;
+    const bool coated = std::holds_alternative<CoatingRef>(i);
+    if (!coated && !std::holds_alternative<Fresnel>(i) && !std::holds_alternative<Absorber>(i) &&
+        !std::holds_alternative<IdealMirror>(i)) {
+      report("nonsequential.mesh_interaction", at + "/interaction",
+             "a mesh interaction is fresnel, absorber, ideal_mirror or coating");
+    } else {
+      check_interaction(i, at + "/interaction");
+    }
+    if ((coated || std::holds_alternative<Fresnel>(i)) && !m.material && !m.crystal) {
+      report("nonsequential.mesh_material", at + "/material",
+             "a mesh with fresnel or coating needs a material");
+    }
+    if (m.material && m.material->empty()) {
+      report("nonsequential.mesh_material", at + "/material", "material must not be empty");
+    }
+    if (m.scatter) check_scatter(i, *m.scatter, at + "/scatter");
+    detail::check_mesh(m.nodes, m.triangles,
+                       [&](diagnostics::DiagnosticCode code, const std::string& where,
+                           const std::string& message) { report(code, at + where, message); });
   }
 
   /// Largest seed the file keeps exactly (a JSON number is a double, ADR 0035, point 8).
@@ -2332,7 +2370,7 @@ class Validator {
     const std::string ploc = at + "/pose";
     if (pose.reference != PoseReference::Absolute) {
       report("nonsequential.pose_param", ploc + "/reference",
-             "the pose of a source or detector has no reference; use relative_to");
+             "the pose of a source, detector or mesh has no reference; use relative_to");
     }
     const auto check3 = [&](const std::array<Param, 3>& v, const std::string& key) {
       for (std::size_t k = 0; k < 3; ++k) {
@@ -2342,7 +2380,7 @@ class Validator {
         const std::string vloc = idx(base, k);
         if (!v[k].is_plain()) {
           report("nonsequential.pose_param", vloc,
-                 "the pose of a source or detector holds plain numbers only");
+                 "the pose of a source, detector or mesh holds plain numbers only");
         } else {
           check_value(v[k].value, vloc);
         }

@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/PhotonPower/Raytatouille/schema/raytatouille.schema.json",
-  "title": "Raytatouille system file (.rtt.json), schema 0.16",
-  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.15); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
+  "title": "Raytatouille system file (.rtt.json), schema 0.17",
+  "description": "Units: lengths mm, wavelengths um, angles in degree where the key ends in _deg. Parsing in rtt-io is the reference; this schema must accept exactly what rtt-io accepts structurally for the current schema version. rtt-io migrates older files (0.1 to 0.16); run rtt format before checking them against this schema. Semantic rules (names of parameter rows, one value per configuration, bounds, the targets and limits of tolerances) are checked by validate, not here.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "units", "wavelengths", "aperture", "fields", "root", "paths"],
   "properties": {
-    "schema_version": {"type": "string", "pattern": "^0\\.16\\.[0-9]+$"},
+    "schema_version": {"type": "string", "pattern": "^0\\.17\\.[0-9]+$"},
     "name": {"type": "string"},
     "units": {
       "type": "object",
@@ -184,7 +184,8 @@
             "required": ["element"],
             "properties": {"element": {"type": "string"}, "screen_scale": {"type": "number"}}
           }
-        }
+        },
+        "meshes": {"type": "array", "items": {"$ref": "#/$defs/nonseq_mesh"}}
       }
     }
   },
@@ -211,6 +212,33 @@
           }
         }
       ]
+    },
+    "nonseq_mesh": {
+      "description": "A closed triangle mesh body (schema 0.17, ADR 0061, point 2): nodes x0, y0, z0, x1, ... in mm and triangles i0, j0, k0, ... as 0-based vertex indices, counter-clockwise seen from outside; the material inside, the environment outside. Pose and relative_to as for a source; interaction and scatter as at a surface (decisions on #460). Only the non-sequential tracer sees it. List lengths, indices, closedness, orientation, nesting, at most 2^21 triangles, the material and the allowed interactions (fresnel, absorber, ideal_mirror, coating) are checked by validate (nonsequential.mesh_*).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "nodes", "triangles"],
+      "properties": {
+        "name": {"type": "string"},
+        "pose": {"$ref": "#/$defs/pose"},
+        "relative_to": {"type": "string"},
+        "material": {
+          "description": "A catalog reference CATALOG:NAME; the crystal object of an element is read and rejected by validate (nonsequential.mesh_crystal).",
+          "oneOf": [
+            {"type": "string"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ordinary", "extraordinary"],
+              "properties": {"ordinary": {"type": "string"}, "extraordinary": {"type": "string"}}
+            }
+          ]
+        },
+        "interaction": {"$ref": "#/$defs/interaction"},
+        "scatter": {"$ref": "#/$defs/surface_scatter"},
+        "nodes": {"type": "array", "items": {"type": "number"}},
+        "triangles": {"type": "array", "items": {"$ref": "#/$defs/uint32"}}
+      }
     },
     "nonseq_source": {
       "description": "A source (ADR 0057, point 6): kind point (cone of max_angle_deg, default 180), collimated (along local +z over shape) or lambert (over shape, cosine-weighted up to max_angle_deg, default 90). The pose holds plain numbers only (decision 14 on #450) and is relative to the global frame of the node at the JSON pointer relative_to, or global. power in W, rays per wavelength, wavelengths as indices (empty or missing: all).",
@@ -680,34 +708,35 @@
           }
         },
         "interaction": {"$ref": "#/$defs/interaction"},
-        "scatter": {
-          "description": "Surface scattering in the non-sequential tracer (schema 0.16, ADR 0060): models for the reflected and the transmitted half space, an optional target aid and its fraction q. Ignored by sequential paths. Ranges (rho, tis in [0, 1], sigma > 0, A >= 0, B > 0, g >= 0, q in (0, 1), radius > 0), the target element and CATALOG:NAME of a table are checked by validate (scatter.*).",
+        "scatter": {"$ref": "#/$defs/surface_scatter"}
+      }
+    },
+    "surface_scatter": {
+      "description": "Surface scattering in the non-sequential tracer (schema 0.16, ADR 0060): models for the reflected and the transmitted half space, an optional target aid and its fraction q. Ignored by sequential paths. Ranges (rho, tis in [0, 1], sigma > 0, A >= 0, B > 0, g >= 0, q in (0, 1), radius > 0), the target element and CATALOG:NAME of a table are checked by validate (scatter.*).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reflect": {"$ref": "#/$defs/scatter_model"},
+        "transmit": {"$ref": "#/$defs/scatter_model"},
+        "target": {
           "type": "object",
           "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1,
           "properties": {
-            "reflect": {"$ref": "#/$defs/scatter_model"},
-            "transmit": {"$ref": "#/$defs/scatter_model"},
-            "target": {
+            "element": {"type": "string"},
+            "sphere": {
               "type": "object",
               "additionalProperties": false,
-              "minProperties": 1,
-              "maxProperties": 1,
+              "required": ["centre", "radius"],
               "properties": {
-                "element": {"type": "string"},
-                "sphere": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["centre", "radius"],
-                  "properties": {
-                    "centre": {"$ref": "#/$defs/vec3"},
-                    "radius": {"type": "number"}
-                  }
-                }
+                "centre": {"$ref": "#/$defs/vec3"},
+                "radius": {"type": "number"}
               }
-            },
-            "q": {"type": "number"}
+            }
           }
-        }
+        },
+        "q": {"type": "number"}
       }
     },
     "scatter_model": {

@@ -14,6 +14,9 @@
 
 namespace rtt::nonseq {
 
+// the limit of the file and of the scene are one (ADR 0061, point 2)
+static_assert(model::kMaxNonseqMeshTriangles == kMaxMeshTriangles);
+
 namespace {
 
 /// Index of the element `name` in `system`.
@@ -112,6 +115,21 @@ SceneOptions scene_options(const compile::CompiledSystem& system,
     bool listed = false;
     for (const std::uint32_t x : o.transparent_detectors) listed = listed || x == e;
     if (!listed) o.transparent_detectors.push_back(e);
+  }
+  // the compiled meshes of the section (ADR 0061, points 4 and 5)
+  for (const compile::CompiledMesh& cm : system.meshes()) {
+    SceneMesh m;
+    m.name = cm.name;
+    m.mesh.nodes = cm.nodes;
+    m.mesh.triangles = cm.triangles;
+    m.to_global = cm.to_global;
+    m.medium = cm.medium;
+    m.interaction = cm.interaction;
+    m.coating = cm.coating;
+    m.scatter = cm.scatter;
+    m.reflect_table = cm.reflect_table;
+    m.transmit_table = cm.transmit_table;
+    o.meshes.push_back(std::move(m));
   }
   return o;
 }

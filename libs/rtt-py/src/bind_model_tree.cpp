@@ -4,6 +4,7 @@
 // freed.
 
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
@@ -12,8 +13,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -35,6 +38,15 @@ using namespace nb::literals;
 
 namespace rtt::py {
 namespace {
+
+/// Read-only (n, 3) NumPy copy of a flat list of n triples (a copy owned by the array).
+template <typename T>
+nb::ndarray<nb::numpy, const T, nb::ndim<2>, nb::c_contig> triples(const std::vector<T>& flat) {
+  auto data = std::make_unique<std::vector<T>>(flat);
+  const T* values = data->data();
+  const std::size_t shape[2] = {flat.size() / 3, 3};
+  return {values, 2, shape, owning_capsule(std::move(data))};
+}
 
 /// A read-only class: value equality, not hashable (it holds lists), no constructor.
 template <typename T>
@@ -479,6 +491,32 @@ void bind_nonsequential(nb::module_& m) {
       .def_ro("screen_scale", &model::NonseqStop::screen_scale,
               "Outer size of the absorbing screen / aperture size.");
 
+  read_only_class<model::NonseqMesh>(
+      m, "NonseqMesh",
+      "Closed triangle mesh body of the non-sequential tracer (schema 0.17, ADR 0061; read-only "
+      "copy): its material inside, the environment outside; only the non-sequential tracer sees "
+      "it.")
+      .def_ro("name", &model::NonseqMesh::name, "Name, unique among the meshes.")
+      .def_ro("pose", &model::NonseqMesh::pose,
+              "Mesh coordinates -> frame of relative_to (plain numbers, mm and degree).")
+      .def_ro("relative_to", &model::NonseqMesh::relative_to,
+              "JSON pointer of the node whose global frame the pose is relative to; None: global.")
+      .def_ro("material", &model::NonseqMesh::material,
+              "Material reference inside the mesh; None for an absorber or ideal mirror.")
+      .def_ro("crystal", &model::NonseqMesh::crystal,
+              "CrystalMaterial if the file names a crystal (rejected by validate), else None.")
+      .def_ro("interaction", &model::NonseqMesh::interaction,
+              "Fresnel, Absorber, IdealMirror or CoatingRef (the coating on the material).")
+      .def_ro("scatter", &model::NonseqMesh::scatter, "SurfaceScatter as at a surface, or None.")
+      .def_prop_ro(
+          "nodes", [](const model::NonseqMesh& x) { return triples(x.nodes); },
+          nb::rv_policy::reference,
+          "Vertices as a read-only float64 array (N, 3) in mm, mesh coordinates (a copy).")
+      .def_prop_ro(
+          "triangles", [](const model::NonseqMesh& x) { return triples(x.triangles); },
+          nb::rv_policy::reference,
+          "Triangles as a read-only uint32 array (M, 3) of 0-based vertex indices, "
+          "counter-clockwise seen from outside (a copy).");
   read_only_class<model::Nonsequential>(
       m, "Nonsequential",
       "The section nonsequential (schema 0.14, ADR 0057, point 9; read-only copy).")
@@ -498,7 +536,8 @@ void bind_nonsequential(nb::module_& m) {
       .def_ro("detectors", &model::Nonsequential::detectors,
               "IrradianceDetectorSpec or IntensityDetectorSpec in file order.")
       .def_ro("bodies", &model::Nonsequential::bodies, "NonseqBody list in file order.")
-      .def_ro("stops", &model::Nonsequential::stops, "NonseqStop list in file order.");
+      .def_ro("stops", &model::Nonsequential::stops, "NonseqStop list in file order.")
+      .def_ro("meshes", &model::Nonsequential::meshes, "NonseqMesh list in file order.");
 }
 
 }  // namespace

@@ -8,6 +8,7 @@
 /// (vacuum), temperature in degC, right-handed global coordinates with the optical axis +z.
 /// Complex indices are n + i*kappa with kappa >= 0 for absorption.
 
+#include <array>
 #include <compare>
 #include <cstdint>
 #include <memory>
@@ -468,6 +469,28 @@ struct NodeFrame {
   math::Isometry3 to_global;  ///< node coordinates -> global
 };
 
+/// A triangle mesh body of the section "nonsequential" (ADR 0061, point 4): material and global
+/// pose resolved. Only the non-sequential tracer reads it; sequential paths, paraxial optics,
+/// layout and analyses ignore it.
+struct CompiledMesh {
+  std::string name;      ///< nonsequential.meshes[].name
+  std::string location;  ///< JSON pointer, e.g. "/nonsequential/meshes/0"
+  /// Mesh coordinates -> global: the frame of relative_to (or the global frame) times the pose.
+  math::Isometry3 to_global;
+  /// Medium inside, index into CompiledSystem::media(): the material; the environment for an
+  /// absorber or ideal mirror without material (it has no effect there).
+  std::uint32_t medium = 0;
+  model::Interaction interaction = model::Fresnel{};
+  /// Set for a CoatingRef interaction: the coating with the medium as its substrate.
+  std::optional<SurfaceCoating> coating;
+  std::optional<model::SurfaceScatter> scatter;        ///< as CompiledSurface::scatter
+  std::shared_ptr<const CompiledBsdf> reflect_table;   ///< as CompiledSurface::reflect_table
+  std::shared_ptr<const CompiledBsdf> transmit_table;  ///< as CompiledSurface::transmit_table
+  std::vector<math::Vec3> nodes;                       ///< vertices in mesh coordinates, mm
+  /// Vertex indices per triangle, counter-clockwise seen from outside.
+  std::vector<std::array<std::uint32_t, 3>> triangles;
+};
+
 /// Immutable compiled system. Only const access; safe to read from many threads.
 class CompiledSystem {
  public:
@@ -548,6 +571,10 @@ class CompiledSystem {
   /// NodeFrame; the to_global of a surface equals CompiledSurface::to_global bit for bit.
   [[nodiscard]] const std::vector<NodeFrame>& node_frames() const noexcept { return node_frames_; }
 
+  /// Triangle mesh bodies of the section "nonsequential" in file order (ADR 0061, point 4);
+  /// empty without the section.
+  [[nodiscard]] const std::vector<CompiledMesh>& meshes() const noexcept { return meshes_; }
+
   /// Warnings found while compiling (model::validate), with code and JSON pointer (ADR 0022).
   [[nodiscard]] const std::vector<model::Diagnostic>& diagnostics() const noexcept {
     return diagnostics_;
@@ -582,6 +609,7 @@ class CompiledSystem {
   std::size_t configuration_ = 0;
   std::string configuration_name_;
   std::vector<NodeFrame> node_frames_;
+  std::vector<CompiledMesh> meshes_;
 };
 
 /// The stop event of `path` (ADR 0039, point 3): the index of its first event at

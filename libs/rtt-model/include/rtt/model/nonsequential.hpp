@@ -11,14 +11,17 @@
 /// numbers are plain values, no Params (validate: nonsequential.pose_param).
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "rtt/model/element.hpp"
 #include "rtt/model/ids.hpp"
 #include "rtt/model/pose.hpp"
+#include "rtt/model/surface.hpp"
 
 namespace rtt::model {
 
@@ -135,6 +138,38 @@ struct NonseqStop {
   bool operator==(const NonseqStop&) const = default;
 };
 
+/// Largest number of triangles of one mesh, 2^21 (ADR 0061, point 2; validate:
+/// nonsequential.mesh_size).
+inline constexpr std::size_t kMaxNonseqMeshTriangles = std::size_t{1} << 21U;
+
+/// A closed triangle mesh body of the non-sequential tracer (schema 0.17, ADR 0061, point 2):
+/// its material inside, the environment outside. Only the non-sequential tracer sees it;
+/// sequential paths, paraxial optics, layout and analyses ignore it (ADR 0061, point 4).
+struct NonseqMesh {
+  std::string name;  ///< not empty, unique among the meshes
+  /// Local mesh coordinates -> frame of `relative_to`; plain numbers, reference Absolute; no
+  /// tolerances (ADR 0061, point 2).
+  Pose pose;
+  std::optional<std::string> relative_to;  ///< as NonseqSource::relative_to
+  /// Material reference as for elements (e.g. "SCHOTT:N-BK7"); required for Fresnel and
+  /// CoatingRef, without effect for Absorber and IdealMirror.
+  std::optional<std::string> material;
+  /// A uniaxial crystal written as the material object of an element (ADR 0026); always an
+  /// error (validate: nonsequential.mesh_crystal, ADR 0061, point 2, decision on #460).
+  std::optional<CrystalMaterial> crystal{};  // NOLINT(readability-redundant-member-init)
+  /// Fresnel (the default), Absorber, IdealMirror or CoatingRef (ADR 0061, point 2; file form as
+  /// at a surface, decision on #460).
+  Interaction interaction = Fresnel{};
+  /// Surface scattering as at a surface (ADR 0060; decision on #460).
+  std::optional<SurfaceScatter> scatter{};  // NOLINT(readability-redundant-member-init)
+  /// Vertices x0, y0, z0, x1, ... in mm in the local frame; the length is a multiple of 3.
+  std::vector<double> nodes;
+  /// Triangles i0, j0, k0, i1, ... as 0-based vertex indices, counter-clockwise seen from
+  /// outside; the length is a multiple of 3, at most 3 kMaxNonseqMeshTriangles entries.
+  std::vector<std::uint32_t> triangles;
+  bool operator==(const NonseqMesh&) const = default;
+};
+
 /// The section "nonsequential" (ADR 0057, point 9).
 struct Nonsequential {
   NonseqSplitting splitting = NonseqSplitting::MonteCarlo;
@@ -151,6 +186,7 @@ struct Nonsequential {
   std::vector<NonseqDetector> detectors;
   std::vector<NonseqBody> bodies;  ///< at most one entry per element
   std::vector<NonseqStop> stops;   ///< at most one entry per element
+  std::vector<NonseqMesh> meshes;  ///< triangle mesh bodies (schema 0.17, ADR 0061)
   bool operator==(const Nonsequential&) const = default;
 };
 
