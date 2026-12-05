@@ -208,6 +208,60 @@ class Compiler {
     }
     check_stop_on_paths();
     check_wavelength_ranges();
+    if (system_.nonsequential) {
+      for (std::size_t i = 0; i < system_.nonsequential->meshes.size(); ++i) {
+        add_mesh(system_.nonsequential->meshes[i], idx("/nonsequential/meshes", i));
+      }
+    }
+  }
+
+  /// A triangle mesh body (ADR 0061, point 4): the medium of its material, the coating with that
+  /// medium as substrate, the scattering tables and the global frame from relative_to.
+  void add_mesh(const model::NonseqMesh& m, const std::string& location) {
+    CompiledMesh c;
+    c.name = m.name;
+    c.location = location;
+    math::Isometry3 frame = math::Isometry3::identity();
+    if (m.relative_to) {
+      bool found = false;
+      for (const NodeFrame& f : node_frames_) {
+        if (f.location == *m.relative_to) {
+          frame = f.to_global;
+          found = true;
+          break;
+        }
+      }
+      // validate reports an unknown node (nonsequential.relative_to_unknown) before compile
+      if (!found) throw std::logic_error("compile: relative_to of a mesh names no node");
+    }
+    c.to_global = frame * model::to_isometry(m.pose);
+    c.medium = environment_;
+    if (m.material) c.medium = medium(*m.material, location + "/material").value_or(environment_);
+    c.interaction = m.interaction;
+    if (const auto* ref = std::get_if<model::CoatingRef>(&m.interaction)) {
+      if (const auto coating = compiled_coating(ref->name, location + "/interaction/name")) {
+        c.coating = SurfaceCoating{*coating, c.medium};
+      }
+    }
+    c.scatter = m.scatter;
+    if (m.scatter) {
+      const model::SurfaceScatter& sc = *m.scatter;
+      if (const std::optional<model::ScatterModel>& r = sc.reflect; r.has_value()) {
+        c.reflect_table = resolve_table(r.value(), location + "/scatter/reflect/name");
+      }
+      if (const std::optional<model::ScatterModel>& t = sc.transmit; t.has_value()) {
+        c.transmit_table = resolve_table(t.value(), location + "/scatter/transmit/name");
+      }
+    }
+    c.nodes.reserve(m.nodes.size() / 3);
+    for (std::size_t k = 0; k + 2 < m.nodes.size(); k += 3) {
+      c.nodes.emplace_back(m.nodes[k], m.nodes[k + 1], m.nodes[k + 2]);
+    }
+    c.triangles.reserve(m.triangles.size() / 3);
+    for (std::size_t k = 0; k + 2 < m.triangles.size(); k += 3) {
+      c.triangles.push_back({m.triangles[k], m.triangles[k + 1], m.triangles[k + 2]});
+    }
+    meshes_.push_back(std::move(c));
   }
 
   std::vector<model::Diagnostic> errors_;
@@ -220,6 +274,7 @@ class Compiler {
   std::vector<CompiledMedium> media_;
   std::vector<CompiledCoating> compiled_coatings_;
   std::vector<CompiledPath> paths_;
+  std::vector<CompiledMesh> meshes_;
   /// The nominal vertex z of the reference surface of the object distance (ADR 0038), if any.
   std::optional<double> reference_vertex_z_;
 
@@ -1960,6 +2015,7 @@ CompiledSystem compile(const model::System& input,
   cs.surfaces_ = std::move(compiler.surfaces_);
   cs.stop_surface_ = stop_surface_of(cs.surfaces_, system.aperture);
   cs.node_frames_ = std::move(compiler.node_frames_);
+  cs.meshes_ = std::move(compiler.meshes_);
   cs.elements_ = std::move(compiler.compiled_elements_);
   cs.media_ = std::move(compiler.media_);
   cs.coatings_ = std::move(compiler.compiled_coatings_);

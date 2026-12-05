@@ -28,8 +28,10 @@ struct NonseqInput {
 };
 
 /// Scene options of the section: the mantles of the bodies with rim "absorber" absorb, the
-/// detector elements with a transparent irradiance detector let rays pass, and each stop entry
-/// sets the screen of its Stop element.
+/// detector elements with a transparent irradiance detector let rays pass, each stop entry
+/// sets the screen of its Stop element, and the meshes of CompiledSystem::meshes() become the
+/// SceneOptions::meshes with their medium, global frame, interaction, coating and scattering
+/// (ADR 0061, points 4 and 5).
 /// @throws std::invalid_argument for a body or stop entry that names no element of `system`
 [[nodiscard]] SceneOptions scene_options(const compile::CompiledSystem& system,
                                          const model::Nonsequential& section);

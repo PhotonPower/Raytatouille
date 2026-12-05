@@ -887,6 +887,7 @@ struct Migration {
   bool before_0_14 = false;  ///< no section "nonsequential" (ADR 0057)
   bool before_0_15 = false;  ///< no phase layer "chirped_grating" (ADR 0058)
   bool before_0_16 = false;  ///< no surface scattering (ADR 0060)
+  bool before_0_17 = false;  ///< no triangle meshes in "nonsequential" (ADR 0061)
 };
 
 /// Checks the schema version of `j` and tells which migrations to the current version it needs.
@@ -919,6 +920,8 @@ struct Migration {
 ///   is new.
 /// - 0.15 -> 0.16 (ADR 0060, point 1): content unchanged, only the surface field "scatter" and the
 ///   options "scatter_rays" and "roulette" of "nonsequential" are new.
+/// - 0.16 -> 0.17 (ADR 0061, point 2): content unchanged, only the list "meshes" of
+///   "nonsequential" is new.
 Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
   const std::string ours(kSchemaVersion);
   const std::string mm = major_minor(version);
@@ -927,54 +930,63 @@ Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
     if (const Json* root = find(j, "root")) {
       check_material_forms(*root, Ctx().at("root"), mm == "0.2");
     }
-    return {true, true, true, true, true, true, true, true, true, true, true, true, true, true};
+    return {true, true, true, true, true, true, true, true,
+            true, true, true, true, true, true, true};
   }
   if (mm == "0.3")
-    return {false, true, true, true, true, true, true, true, true, true, true, true, true, true};
+    return {false, true, true, true, true, true, true, true,
+            true,  true, true, true, true, true, true};
   if (mm == "0.4")
-    return {false, false, true, true, true, true, true, true, true, true, true, true, true, true};
+    return {false, false, true, true, true, true, true, true,
+            true,  true,  true, true, true, true, true};
   if (mm == "0.5")
-    return {false, false, false, true, true, true, true, true, true, true, true, true, true, true};
+    return {false, false, false, true, true, true, true, true,
+            true,  true,  true,  true, true, true, true};
   if (mm == "0.6")
-    return {false, false, false, false, true, true, true, true, true, true, true, true, true, true};
+    return {false, false, false, false, true, true, true, true,
+            true,  true,  true,  true,  true, true, true};
   if (mm == "0.7")
-    return {false, false, false, false, false, true, true,
+    return {false, false, false, false, false, true, true, true,
             true,  true,  true,  true,  true,  true, true};
   if (mm == "0.8") {
-    return {false, false, false, false, false, false, true,
+    return {false, false, false, false, false, false, true, true,
             true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.9") {
-    return {false, false, false, false, false, false, false,
+    return {false, false, false, false, false, false, false, true,
             true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.10") {
-    return {false, false, false, false, false, false, false,
-            false, true,  true,  true,  true,  true,  true};
+    return {false, false, false, false, false, false, false, false,
+            true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.11") {
-    return {false, false, false, false, false, false, false,
-            false, false, true,  true,  true,  true,  true};
+    return {false, false, false, false, false, false, false, false,
+            false, true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.12") {
-    return {false, false, false, false, false, false, false,
-            false, false, false, true,  true,  true,  true};
+    return {false, false, false, false, false, false, false, false,
+            false, false, true,  true,  true,  true,  true};
   }
   if (mm == "0.13") {
-    return {false, false, false, false, false, false, false,
-            false, false, false, false, true,  true,  true};
+    return {false, false, false, false, false, false, false, false,
+            false, false, false, true,  true,  true,  true};
   }
   if (mm == "0.14") {
-    return {false, false, false, false, false, false, false,
-            false, false, false, false, false, true,  true};
+    return {false, false, false, false, false, false, false, false,
+            false, false, false, false, true,  true,  true};
   }
   if (mm == "0.15") {
-    return {false, false, false, false, false, false, false,
+    return {false, false, false, false, false, false, false, false,
+            false, false, false, false, false, true,  true};
+  }
+  if (mm == "0.16") {
+    return {false, false, false, false, false, false, false, false,
             false, false, false, false, false, false, true};
   }
   c.fail("incompatible schema_version '" + version + "', this build reads " + ours +
-         " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12, 0.13, 0.14 "
-         "and 0.15");
+         " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12, 0.13, 0.14, "
+         "0.15 and 0.16");
 }
 
 /// Files before 0.13 (ADR 0056): the key "constraint" of an operand (of the merit function, the
@@ -1814,11 +1826,42 @@ NonseqStop read_nonseq_stop(const Json& j, const Ctx& c) {
   return st;
 }
 
+/// A triangle mesh body (ADR 0061, point 2): flat lists of vertices (mm) and vertex indices,
+/// the interaction and the scattering in the form of a surface (decisions on #460).
+NonseqMesh read_mesh(const Json& j, const Ctx& c) {
+  expect_object(
+      j, c,
+      {"name", "pose", "relative_to", "material", "interaction", "scatter", "nodes", "triangles"});
+  NonseqMesh m;
+  m.name = read_string(require(j, "name", c), c.at("name"));
+  read_opt(j, "pose", c, m.pose, read_pose);
+  read_opt(j, "relative_to", c, m.relative_to, read_string);
+  if (const Json* mat = find(j, "material")) {
+    // a string, or the crystal object of an element (ADR 0026), which validate rejects
+    if (mat->is_object()) {
+      const Ctx mc = c.at("material");
+      expect_object(*mat, mc, {"ordinary", "extraordinary"});
+      m.crystal = CrystalMaterial{read_string(require(*mat, "ordinary", mc), mc.at("ordinary")),
+                                  read_string(require(*mat, "extraordinary", mc),
+                                              mc.at("extraordinary"))};
+    } else {
+      m.material = read_string(*mat, c.at("material"));
+    }
+  }
+  read_opt(j, "interaction", c, m.interaction, read_interaction);
+  if (const Json* sc = find(j, "scatter")) m.scatter = read_scatter(*sc, c.at("scatter"));
+  expect_array(require(j, "nodes", c), c.at("nodes"));
+  read_list(j, "nodes", c, m.nodes, read_number);
+  expect_array(require(j, "triangles", c), c.at("triangles"));
+  read_list(j, "triangles", c, m.triangles, read_uint32);
+  return m;
+}
+
 /// The section "nonsequential" (ADR 0057, point 9): every key optional.
 Nonsequential read_nonsequential(const Json& j, const Ctx& c) {
   expect_object(j, c,
                 {"splitting", "seed", "max_depth", "min_relative_power", "report_min_share",
-                 "scatter_rays", "roulette", "sources", "detectors", "bodies", "stops"});
+                 "scatter_rays", "roulette", "sources", "detectors", "bodies", "stops", "meshes"});
   Nonsequential n;
   if (const Json* v = find(j, "splitting")) {
     n.splitting = read_enum(*v, c.at("splitting"), kNonseqSplittings);
@@ -1837,6 +1880,7 @@ Nonsequential read_nonsequential(const Json& j, const Ctx& c) {
   read_list(j, "detectors", c, n.detectors, read_detector);
   read_list(j, "bodies", c, n.bodies, read_body);
   read_list(j, "stops", c, n.stops, read_nonseq_stop);
+  read_list(j, "meshes", c, n.meshes, read_mesh);
   return n;
 }
 
@@ -1945,6 +1989,15 @@ System read_system_tree(const Json& j, std::vector<Diagnostic>* warnings) {
               .fail(std::string(key) + " needs schema_version 0.16 or later (ADR 0060)");
         }
       }
+    }
+  }
+  // Files before 0.17 (ADR 0061, point 2): a list of meshes is an error.
+  if (m.before_0_17) {
+    if (const Json* n = find(j, "nonsequential");
+        n != nullptr && n->is_object() && find(*n, "meshes") != nullptr) {
+      c.at("nonsequential")
+          .at("meshes")
+          .fail("meshes need schema_version 0.17 or later (ADR 0061)");
     }
   }
   if (!m.before_0_4) return read_migrated(j, m);
@@ -2272,6 +2325,38 @@ class Writer {
       }
       o["stops"] = std::move(stops);
     }
+    if (edit_ || !n.meshes.empty()) {
+      OJson meshes = OJson::array();
+      for (const NonseqMesh& m : n.meshes) meshes.push_back(mesh(m));
+      o["meshes"] = std::move(meshes);
+    }
+    return o;
+  }
+
+  /// A triangle mesh body (ADR 0061, point 2): interaction and scattering as at a surface, the
+  /// lists flat and complete in both forms.
+  OJson mesh(const NonseqMesh& m) const {
+    OJson o;
+    o["name"] = m.name;
+    put_nonseq_pose(o, m.pose, m.relative_to);
+    if (m.material) {
+      o["material"] = *m.material;
+    } else if (m.crystal) {
+      OJson c;
+      c["ordinary"] = m.crystal->ordinary;
+      c["extraordinary"] = m.crystal->extraordinary;
+      o["material"] = std::move(c);
+    }
+    if (edit_ || !std::holds_alternative<Fresnel>(m.interaction)) {
+      o["interaction"] = interaction(m.interaction);
+    }
+    if (m.scatter) o["scatter"] = scatter(*m.scatter);
+    OJson nodes = OJson::array();
+    for (const double x : m.nodes) nodes.push_back(num(x));
+    o["nodes"] = std::move(nodes);
+    OJson triangles = OJson::array();
+    for (const std::uint32_t i : m.triangles) triangles.push_back(i);
+    o["triangles"] = std::move(triangles);
     return o;
   }
 

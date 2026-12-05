@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -158,6 +159,11 @@ struct SceneMesh {
   model::Interaction interaction = model::Fresnel{};
   /// CoatingRef only: the resolved coating; its substrate_medium is `medium` (ADR 0061, point 4).
   std::optional<compile::SurfaceCoating> coating;
+  /// Surface scattering as at a surface (ADR 0060; decision on #460), with the resolved tables of
+  /// a `table` model (compile::CompiledSurface::reflect_table, transmit_table).
+  std::optional<model::SurfaceScatter> scatter;
+  std::shared_ptr<const compile::CompiledBsdf> reflect_table;
+  std::shared_ptr<const compile::CompiledBsdf> transmit_table;
 };
 
 /// Options of the scene from the section `nonsequential` (ADR 0057, point 9; scene_options()

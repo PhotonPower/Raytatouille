@@ -31,8 +31,9 @@ namespace rtt::model {
 /// and qbfs, ADR 0043; 0.10: the flag active of assemblies and elements, ADR 0049; 0.11: aperture
 /// dimensions as Param, ADR 0050; 0.12: the tilt of the object plane object.slope, ADR 0055;
 /// 0.13: exact constraints of the merit function, ADR 0056; 0.14: the section nonsequential,
-/// ADR 0057; 0.15: the phase layer chirped_grating, ADR 0058).
-inline constexpr std::string_view kSchemaVersion = "0.16.0";
+/// ADR 0057; 0.15: the phase layer chirped_grating, ADR 0058; 0.16: surface scattering, ADR 0060;
+/// 0.17: triangle mesh bodies nonsequential.meshes, ADR 0061).
+inline constexpr std::string_view kSchemaVersion = "0.17.0";
 
 struct Wavelength {
   double um = 0.0;  ///< vacuum wavelength in micrometre

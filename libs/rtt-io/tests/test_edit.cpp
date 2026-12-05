@@ -260,7 +260,7 @@ void edit_form_keys(const json& e) {
     const json& n = e["nonsequential"];
     has_keys(n,
              {"splitting", "seed", "max_depth", "min_relative_power", "report_min_share",
-              "scatter_rays", "sources", "detectors", "bodies", "stops"},
+              "scatter_rays", "sources", "detectors", "bodies", "stops", "meshes"},
              {"roulette"}, "/nonsequential");
     // ADR 0060, point 5: only if switched on, then with its threshold
     if (n.contains("roulette"))
@@ -289,6 +289,13 @@ void edit_form_keys(const json& e) {
     for (const json& b : n["bodies"]) has_keys(b, {"element", "rim"}, {}, "/nonsequential/bodies");
     for (const json& st : n["stops"]) {
       has_keys(st, {"element", "screen_scale"}, {}, "/nonsequential/stops");
+    }
+    // ADR 0061, point 2 (schema 0.17): the pose plain, interaction always, the lists complete;
+    // relative_to, material and scatter as given
+    for (const json& m : n["meshes"]) {
+      has_keys(m, {"name", "pose", "interaction", "nodes", "triangles"},
+               {"relative_to", "material", "scatter"}, "/nonsequential/meshes");
+      plain_pose(m["pose"], "/nonsequential/meshes/pose");
     }
   }
   // The merit function (ADR 0030; #162 part B): both lists always, every value of an entry,

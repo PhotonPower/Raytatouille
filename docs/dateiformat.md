@@ -1,8 +1,8 @@
 # Systemdateien `.rtt.json` erzeugen
 
 Kurzanleitung für das Dateiformat, das die Engine, die CLI (`rtt`) und der Raytatouille Explorer
-laden. Alle Beispiele hier wurden gegen Schema `0.16.x` geprüft (Schema 0.16). Dateien mit
-Schema 0.1 bis 0.15 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.16; ein `pickup` aus
+laden. Alle Beispiele hier wurden gegen Schema `0.17.x` geprüft (Schema 0.17). Dateien mit
+Schema 0.1 bis 0.16 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.17; ein `pickup` aus
 einer Datei vor 0.4 fällt dabei weg, mit der Warnung `io.pickup_dropped` (siehe
 „Parametertabelle“).
 Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/architecture.md`.
@@ -32,7 +32,7 @@ Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/a
 
 | Feld | Pflicht | Inhalt |
 | --- | --- | --- |
-| `schema_version` | ja | `"0.16.0"` (Muster `0.16.x`) |
+| `schema_version` | ja | `"0.17.0"` (Muster `0.17.x`) |
 | `name` | nein | Anzeigename |
 | `units` | ja | genau `{"length": "mm", "wavelength": "um"}` |
 | `environment` | nein | `temperature_c`, `pressure_atm`, `medium` (Standard: Luft nach Ciddor, 20 °C, 1 atm) |
@@ -703,6 +703,59 @@ Toleranzierung in Python und `rt.compile_with_ghosts` lässt sich noch kein BSDF
 Die Migration 0.15 → 0.16 ändert nur die Version. `scatter`, `scatter_rays` und `roulette` in
 einer Datei vor 0.16 sind Lesefehler. Beispiel: `tests/reference/m9/plate_scatter.rtt.json`.
 
+## Netzkörper `nonsequential.meshes` (ab Schema 0.17, ADR 0061)
+
+Ein Netzkörper ist ein geschlossenes Dreiecksnetz, etwa aus Nurbforge (`nurbforge.mesh.bem_mesh`
+mit `order=1`). Innen liegt sein Material, außen die Umgebung. Nur der nichtsequenzielle Tracer
+sieht ihn; sequenzielle Pfade, Paraxialrechnung, Layout und Analysen ignorieren ihn. Jedes
+Dreieck hat seine eigene ebene Normale, es gibt keine geglätteten Normalen.
+
+```json
+"nonsequential": {
+  "meshes": [{
+    "name": "Würfel",
+    "pose": {"position": [0, 0, 20]},
+    "relative_to": "/root/children/0",
+    "material": "SCHOTT:N-BK7",
+    "interaction": {"type": "fresnel"},
+    "nodes": [0, 0, 0, 1, 0, 0, 1, 1, 0, …],
+    "triangles": [0, 2, 3, 0, 3, 1, …]
+  }]
+}
+```
+
+| Schlüssel | Pflicht | Inhalt |
+|---|---|---|
+| `name` | ja | eindeutig unter den Netzen |
+| `pose`, `relative_to` | nein | wie bei einer Quelle: nur Zahlen, relativ zum globalen Rahmen des Knotens unter dem JSON-Pointer `relative_to`, sonst global; keine Toleranzen |
+| `material` | bei `fresnel` und `coating` | Materialbezug wie bei Elementen; wirkungslos bei `absorber` und `ideal_mirror`. Das Kristallobjekt eines Elements lehnt `validate` ab (`nonsequential.mesh_crystal`). |
+| `interaction` | nein | wie an einer Fläche: `{"type": "fresnel"}` (Standard), `{"type": "absorber"}`, `{"type": "ideal_mirror"}` oder `{"type": "coating", "name": "KATALOG:NAME"}`; bei `coating` ist das Material das Substrat |
+| `scatter` | nein | Streuung wie an einer Fläche (Abschnitt oben) |
+| `nodes` | ja | Ecken x0, y0, z0, x1, … in mm, flach (ein Array (N, 3) zeilenweise) |
+| `triangles` | ja | Dreiecke als 0-basierte Indizes i0, j0, k0, …, gegen den Uhrzeigersinn von außen gesehen; höchstens 2²¹ Dreiecke |
+
+`validate` prüft jedes Netz; alle Befunde sind Fehler. Geprüft werden:
+
+- Länge der Listen (Vielfache von 3, mindestens ein Dreieck): `nonsequential.mesh_list`;
+- Größe: `nonsequential.mesh_size`;
+- endliche Ecken (`nonsequential.mesh_node`) und gültige Indizes (`nonsequential.mesh_index`);
+- keine Dreiecke mit doppelter Ecke oder Fläche 0 und keine Komponente ohne Volumen:
+  `nonsequential.mesh_degenerate`;
+- geschlossen, also jede Kante genau zweimal: `nonsequential.mesh_open`;
+- einheitlich orientiert, also jede gerichtete Kante höchstens einmal:
+  `nonsequential.mesh_orientation`;
+- die Orientierung jeder Komponente passend zu ihrer Schachtelung (außen nach außen, ein
+  Hohlraum nach innen, eine Insel im Hohlraum wieder nach außen): `nonsequential.mesh_nesting`;
+- Material und Interaktion: `nonsequential.mesh_crystal`, `nonsequential.mesh_material`,
+  `nonsequential.mesh_interaction`.
+
+Die Schachtelung bestimmt die verallgemeinerte Windungszahl (Jacobson et al. 2013). Viele Komponenten sind günstig, solange sie nicht ineinander liegen; eine Schale mit vielen Hohlräumen kostet ihre Dreieckszahl je Hohlraum. Nicht geprüft
+werden Selbstdurchdringung und das Verhältnis zu anderen Körpern: Netze berühren und schachteln
+sich nicht, weder untereinander noch mit Elementkörpern, und dünne Elemente liegen nicht in einem
+Netz (ADR 0061, Punkt 6). Die Migration 0.16 → 0.17 ändert nur die Version; `meshes` in einer
+Datei vor 0.17 ist ein Lesefehler. Beispiel: `tests/reference/m9/mesh_cube.rtt.json` (Würfel aus
+Nurbforge).
+
 ## Pfade
 
 `"events": "auto"` besucht alle Flächen in Baumreihenfolge: Linsen und Platten brechen, Spiegel
@@ -729,7 +782,7 @@ dahinter, der Detektor im paraxialen Fokus bei z = 106,442 mm.
 
 ```json
 {
-  "schema_version": "0.16.0",
+  "schema_version": "0.17.0",
   "name": "Plankonvex-Singlet",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": true}, {"um": 0.6563}],
@@ -810,7 +863,7 @@ def singlet(r1, r2, dicke, glas="CONST:1.5168", epd=20.0, bild_abstand=95.0, hal
 
     z_linse = 5.0
     return {
-        "schema_version": "0.16.0", "name": f"Singlet R1={r1} R2={r2}",
+        "schema_version": "0.17.0", "name": f"Singlet R1={r1} R2={r2}",
         "units": {"length": "mm", "wavelength": "um"},
         "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": True}, {"um": 0.6563}],
         "aperture": {"type": "epd", "value": epd},

@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "rtt/coating/bsdf.hpp"
 #include "rtt/coating/catalog.hpp"
 #include "rtt/compile/compiled_system.hpp"
 #include "rtt/material/material.hpp"
@@ -25,6 +26,7 @@
 #include "rtt/model/model.hpp"
 #include "rtt/nonseq/mesh.hpp"
 #include "rtt/nonseq/scene.hpp"
+#include "rtt/nonseq/setup.hpp"
 #include "rtt/nonseq/trace.hpp"
 #include "rtt/trace/apply_event.hpp"
 #include "test_support.hpp"
@@ -706,4 +708,118 @@ TEST_CASE("mesh scene: invalid mesh bodies are rejected", "[nonseq][mesh]") {
   m.to_global =
       rtt::math::Isometry3::from_pose(Vec3(std::nan(""), 0.0, 0.0), Vec3::Zero(), Vec3::Zero());
   CHECK_THROWS_AS(build(m), std::invalid_argument);
+}
+
+namespace {
+
+/// The box [lo, hi] as a model mesh of the section (flat lists, counter-clockwise from outside,
+/// or reversed for `inward`), appended to `m`.
+void add_model_box(rtt::model::NonseqMesh& m, const Vec3& lo, const Vec3& hi, bool inward) {
+  const TriangleMesh t = box_mesh(lo, hi);
+  const auto base = static_cast<std::uint32_t>(m.nodes.size() / 3);
+  for (const Vec3& v : t.nodes) m.nodes.insert(m.nodes.end(), {v.x(), v.y(), v.z()});
+  for (const auto& tri : t.triangles) {
+    m.triangles.insert(m.triangles.end(), {base + tri[0], base + (inward ? tri[2] : tri[1]),
+                                           base + (inward ? tri[1] : tri[2])});
+  }
+}
+
+}  // namespace
+
+TEST_CASE("mesh scene from the model: scattering at a mesh, its table and a cavity",
+          "[nonseq][mesh]") {
+  // The path model -> compile -> scene_options -> Scene (ADR 0061, points 4 and 5).
+  SECTION("Lambert at an ideal mirror mesh scatters rho of the power") {
+    // ADR 0060, point 3: the reflected branch w = 1 splits into w (1 - rho) specular and w rho
+    // scattered (NBS 160, Eq. (C4): TIS = rho for Lambert). The cube is convex, so no ray meets
+    // it again: Balance::scattered of the mesh face is rho.
+    System s = plate_system(4.0, false);
+    rtt::model::NonseqMesh m;
+    m.name = "mirror";
+    m.interaction = rtt::model::IdealMirror{};
+    m.scatter = rtt::model::SurfaceScatter{};
+    m.scatter->reflect = rtt::model::LambertScatter{0.25};
+    add_model_box(m, {-1, -1, 10}, {1, 1, 12}, false);
+    s.nonsequential = rtt::model::Nonsequential{};
+    s.nonsequential->meshes = {m};
+    REQUIRE(rtt::model::validate(s).empty());
+    const CompiledSystem system = compiled(s);
+    const Scene scene = Scene::build(system, rtt::nonseq::scene_options(system, *s.nonsequential));
+    const std::uint32_t mf = face_of(scene, FaceKind::Mesh);
+    REQUIRE(mf != rtt::nonseq::kNoFace);
+    const auto& surface = scene.surfaces()[scene.faces()[mf].surface];
+    CHECK(surface.scatter == m.scatter);
+    TraceOptions t;
+    t.splitting = Splitting::Full;
+    const std::vector<RaySource> src{{{{Vec3(0.2, 0.3, 20.0), -Vec3::UnitZ(), 1.0, 0}}}};
+    const NonseqResult r = rtt::nonseq::trace(system, scene, src, {}, t);
+    CHECK(std::abs(r.balance[0].scattered[mf] - 0.25) < 1e-15);
+    check_closed(r);
+  }
+  SECTION("a table model reaches the mesh face") {
+    rtt::coating::BsdfTable table;
+    table.name = "FLAT";
+    table.theta_i_deg = {0.0, 85.0};
+    table.wavelengths_um = {0.5876};
+    table.cells = 2;
+    table.bsdf.assign(8, 0.01);
+    rtt::coating::BsdfLibrary bsdfs;
+    bsdfs.add(rtt::coating::BsdfCatalog{"T", {table}});
+    System s = plate_system(4.0, false);
+    rtt::model::NonseqMesh m;
+    m.name = "glass";
+    m.material = "CONST:1.5";
+    m.scatter = rtt::model::SurfaceScatter{};
+    m.scatter->reflect = rtt::model::TableScatter{"T:FLAT"};
+    add_model_box(m, {-1, -1, 10}, {1, 1, 12}, false);
+    s.nonsequential = rtt::model::Nonsequential{};
+    s.nonsequential->meshes = {m};
+    const rtt::material::MaterialLibrary lib;
+    const rtt::coating::CoatingLibrary coatings;
+    const CompiledSystem system = rtt::compile::compile(s, lib, coatings, bsdfs);
+    const Scene scene = Scene::build(system, rtt::nonseq::scene_options(system, *s.nonsequential));
+    const std::uint32_t mf = face_of(scene, FaceKind::Mesh);
+    REQUIRE(mf != rtt::nonseq::kNoFace);
+    const auto& surface = scene.surfaces()[scene.faces()[mf].surface];
+    REQUIRE(system.meshes().size() == 1);
+    CHECK(surface.reflect_table != nullptr);
+    CHECK(surface.reflect_table == system.meshes()[0].reflect_table);
+  }
+  SECTION("a cavity: the ray in the glass meets its inward face from the glass side") {
+    // glass box [-5, 5]^2 x [10, 20] with the cavity [-2, 2]^2 x [13, 17] (inward normals): along
+    // +z the ray enters the glass at z = 10, then meets the cavity at z = 13 coming from the
+    // glass (the positive side of a mesh triangle is the environment, ADR 0061, point 5)
+    System s = plate_system(4.0, false);
+    rtt::model::NonseqMesh m;
+    m.name = "hollow";
+    m.material = "CONST:1.5";
+    add_model_box(m, {-5, -5, 10}, {5, 5, 20}, false);
+    add_model_box(m, {-2, -2, 13}, {2, 2, 17}, true);
+    s.nonsequential = rtt::model::Nonsequential{};
+    s.nonsequential->meshes = {m};
+    REQUIRE(rtt::model::validate(s).empty());
+    const CompiledSystem system = compiled(s);
+    const Scene scene = Scene::build(system, rtt::nonseq::scene_options(system, *s.nonsequential));
+    const std::uint32_t mf = face_of(scene, FaceKind::Mesh);
+    const std::uint32_t glass_medium = system.meshes()[0].medium;
+    const std::uint32_t env = system.environment_medium();
+    const SceneHit in = scene.closest_hit(ray({0.5, 0.25, 0.0}, Vec3::UnitZ()));
+    REQUIRE(in.status == rtt::geom::HitStatus::Hit);
+    CHECK(std::abs(in.point.z() - 10.0) < 1e-12);
+    CHECK(in.medium_beyond == glass_medium);
+    RayState inside = ray(in.point, Vec3::UnitZ());
+    const SceneHit cavity = scene.closest_hit(inside, mf);
+    REQUIRE(cavity.status == rtt::geom::HitStatus::Hit);
+    CHECK(std::abs(cavity.point.z() - 13.0) < 1e-12);
+    CHECK_FALSE(cavity.from_positive);
+    CHECK(cavity.medium_before == glass_medium);
+    CHECK(cavity.medium_beyond == env);
+    CHECK((cavity.normal - Vec3::UnitZ()).norm() < 1e-15);  // into the void
+    inside.pos = cavity.point;
+    const SceneHit back = scene.closest_hit(inside, mf);  // through the void to z = 17
+    REQUIRE(back.status == rtt::geom::HitStatus::Hit);
+    CHECK(std::abs(back.point.z() - 17.0) < 1e-12);
+    CHECK(back.from_positive);
+    CHECK(back.medium_beyond == glass_medium);
+  }
 }

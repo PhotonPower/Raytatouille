@@ -11,7 +11,8 @@ alternative, e.g. ``Conic`` or ``Plane``. ``System.optimization`` holds the meri
 (ADR 0035): ``ToleranceSet`` with items, overrides, compensators and criteria.
 ``System.nonsequential`` holds the section of the non-sequential tracer (schema 0.14,
 ADR 0057): ``Nonsequential`` with ``NonseqSource`` and ``IrradianceDetectorSpec`` or
-``IntensityDetectorSpec``; None without the section.
+``IntensityDetectorSpec``, and from schema 0.17 the triangle mesh bodies ``NonseqMesh``
+(ADR 0061); None without the section.
 
 Example::
 
@@ -70,6 +71,7 @@ from ._core import (
     LinearGrating,
     MonteCarloDefaults,
     NonseqBody,
+    NonseqMesh,
     NonseqSource,
     NonseqSplitting,
     NonseqStop,
@@ -174,6 +176,7 @@ __all__ = [
     "LinearGrating",
     "MonteCarloDefaults",
     "NonseqBody",
+    "NonseqMesh",
     "NonseqSource",
     "NonseqSplitting",
     "NonseqStop",

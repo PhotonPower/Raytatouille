@@ -195,6 +195,23 @@ rtt::model::Nonsequential& nonseq(System& s) {
   return *s.nonsequential;
 }
 
+/// The section with one mesh: the unit cube [0, 1]^3 + (0, 0, 20) of CONST:1.5, 12 triangles
+/// counter-clockwise seen from outside (ADR 0061, point 2).
+rtt::model::NonseqMesh& mesh(System& s) {
+  rtt::model::NonseqMesh m;
+  m.name = "cube";
+  m.material = "CONST:1.5";
+  for (int k = 0; k < 8; ++k) {
+    m.nodes.insert(m.nodes.end(), {static_cast<double>(k & 1), static_cast<double>((k >> 1) & 1),
+                                   20.0 + static_cast<double>((k >> 2) & 1)});
+  }
+  m.triangles = {0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
+                 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5};
+  rtt::model::Nonsequential& n = nonseq(s);
+  n.meshes = {m};
+  return n.meshes[0];
+}
+
 /// Ray operand y on path "main" at `surface`, field 0, chief ray (ADR 0030).
 rtt::model::RayOperand ray_y(const std::string& surface) {
   rtt::model::RayOperand o;
@@ -1068,6 +1085,41 @@ std::vector<Case> cases() {
        [](System& s) { nonseq(s).sources[0].pose.position[2].variable = true; }},
       {"nonsequential.relative_to_unknown", "/nonsequential/sources/0/relative_to",
        [](System& s) { nonseq(s).sources[0].relative_to = "/root/children/7"; }},
+      // validate: triangle meshes (ADR 0061, point 3)
+      {"nonsequential.mesh_list", "/nonsequential/meshes/0/nodes",
+       [](System& s) { mesh(s).nodes.pop_back(); }},
+      {"nonsequential.mesh_size", "/nonsequential/meshes/0/triangles",
+       [](System& s) {
+         mesh(s).triangles.assign(3 * (rtt::model::kMaxNonseqMeshTriangles + 1), 0);
+       }},
+      {"nonsequential.mesh_node", "/nonsequential/meshes/0/nodes/4",
+       [](System& s) { mesh(s).nodes[4] = kNaN; }},
+      {"nonsequential.mesh_index", "/nonsequential/meshes/0/triangles/5",
+       [](System& s) { mesh(s).triangles[5] = 8; }},
+      {"nonsequential.mesh_degenerate", "/nonsequential/meshes/0/triangles/0",
+       [](System& s) { mesh(s).triangles[1] = 0; }},
+      {"nonsequential.mesh_open", "/nonsequential/meshes/0/triangles/12",
+       [](System& s) { mesh(s).triangles.resize(33); }},
+      {"nonsequential.mesh_orientation", "/nonsequential/meshes/0/triangles",
+       [](System& s) {
+         auto& t = mesh(s).triangles;  // one call: mesh() resets the list
+         std::swap(t[1], t[2]);
+       }},
+      {"nonsequential.mesh_nesting", "/nonsequential/meshes/0/triangles/0",
+       [](System& s) {
+         auto& t = mesh(s).triangles;
+         for (std::size_t k = 0; k < t.size(); k += 3) std::swap(t[k + 1], t[k + 2]);
+       }},
+      {"nonsequential.mesh_crystal", "/nonsequential/meshes/0/material",
+       [](System& s) {
+         rtt::model::NonseqMesh& m = mesh(s);
+         m.material.reset();
+         m.crystal = rtt::model::CrystalMaterial{"BIREFRINGENT:CALCITE", "BIREFRINGENT:CALCITE-E"};
+       }},
+      {"nonsequential.mesh_material", "/nonsequential/meshes/0/material",
+       [](System& s) { mesh(s).material.reset(); }},
+      {"nonsequential.mesh_interaction", "/nonsequential/meshes/0/interaction",
+       [](System& s) { mesh(s).interaction = rtt::model::IdealAntiReflection{}; }},
       {"nonsequential.bins_invalid", "/nonsequential/detectors/0/pixels/1",
        [](System& s) {
          std::get<rtt::model::IrradianceDetectorSpec>(nonseq(s).detectors[0]).pixels = {4, 0};
