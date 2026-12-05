@@ -11,6 +11,7 @@
 
 #include "bindings.hpp"
 #include "rtt/analysis/spot.hpp"
+#include "rtt/coating/bsdf.hpp"
 #include "rtt/coating/catalog.hpp"
 #include "rtt/compile/compiled_system.hpp"
 #include "rtt/io/edit.hpp"
@@ -85,6 +86,8 @@ void register_errors(nb::module_& /*m*/) {
             optional(e.code()));
     } catch (const coating::CoatingCatalogError& e) {
       raise("CoatingCatalogError", e.what(), e.file(), e.pointer());
+    } catch (const coating::BsdfCatalogError& e) {
+      raise("BsdfCatalogError", e.what(), e.file(), e.pointer());
     } catch (const io::LensCatalogError& e) {
       raise("LensCatalogError", e.what(), e.file(), e.pointer());
     } catch (const trace::Cancelled& e) {

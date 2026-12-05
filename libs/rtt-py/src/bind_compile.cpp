@@ -110,6 +110,24 @@ void bind_compile(nb::module_& m) {
           },
           "reference"_a, "True if the reference \"CATALOG:NAME\" resolves.");
 
+  nb::class_<coating::BsdfLibrary>(
+      m, "BsdfLibrary",
+      "Resolves the scattering model table \"CATALOG:NAME\" to tabulated BSDFs from JSON BSDF "
+      "catalogues (ADR 0060, point 6; format raytatouille-bsdf). Pass it to compile() or "
+      "nonseq.trace() as bsdfs=.")
+      .def(nb::init<>())
+      .def("add_catalog", &coating::BsdfLibrary::add_catalog, "path"_a,
+           "Loads BSDF catalogues: a .json file, or a directory whose *.json files are loaded in "
+           "sorted order. All or nothing: on an error nothing is added.\n\nRaises "
+           "BsdfCatalogError for a malformed file (with file and JSON pointer) and ValueError if "
+           "the path has no .json file or a catalogue name is already registered.")
+      .def(
+          "__contains__",
+          [](const coating::BsdfLibrary& lib, const std::string& reference) {
+            return lib.find(reference) != nullptr;
+          },
+          "reference"_a, "True if the reference \"CATALOG:NAME\" resolves.");
+
   nb::class_<compile::CompiledMedium>(m, "CompiledMedium", "Medium evaluated at all wavelengths.")
       .def_ro("reference", &compile::CompiledMedium::reference,
               "Material reference as in the model, e.g. \"AIR\".")
@@ -203,20 +221,24 @@ void bind_compile(nb::module_& m) {
   m.def(
       "compile",
       [](const model::System& system, const material::MaterialLibrary* materials,
-         const coating::CoatingLibrary* coatings, const ConfigArg& configuration) {
+         const coating::CoatingLibrary* coatings, const ConfigArg& configuration,
+         const coating::BsdfLibrary* bsdfs) {
         const material::MaterialLibrary default_materials;
         const coating::CoatingLibrary no_coatings;
-        compile::CompiledSystem compiled =
-            compile::compile(system, materials != nullptr ? *materials : default_materials,
-                             coatings != nullptr ? *coatings : no_coatings,
-                             configuration_index(system, configuration));
+        const coating::BsdfLibrary no_bsdfs;
+        compile::CompiledSystem compiled = compile::compile(
+            system, materials != nullptr ? *materials : default_materials,
+            coatings != nullptr ? *coatings : no_coatings, bsdfs != nullptr ? *bsdfs : no_bsdfs,
+            configuration_index(system, configuration));
         warn(compiled.diagnostics());
         return compiled;
       },
       "system"_a, "materials"_a.none() = nb::none(), "coatings"_a.none() = nb::none(),
-      nb::kw_only(), "configuration"_a = ConfigArg{std::size_t{0}},
+      nb::kw_only(), "configuration"_a = ConfigArg{std::size_t{0}}, "bsdfs"_a.none() = nb::none(),
       "Compiles a System. Without `materials` only VACUUM, AIR and CONST: references resolve; "
       "without `coatings` a surface with a coating reference is an error (ADR 0019). "
+      "`bsdfs` resolves the scattering model table (ADR 0060, point 6; without it a table is the "
+      "error scatter.table_unknown). "
       "`configuration` (index or name, ADR 0029) selects the column of the parameter table: "
       "Params bound to a row get its value there before the poses are composed.\n\nRaises "
       "CompileError with the diagnostics for invalid models, unknown materials, unknown "

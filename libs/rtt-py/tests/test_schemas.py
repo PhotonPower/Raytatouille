@@ -16,6 +16,7 @@ import raytatouille as rt
         ("system", "raytatouille.schema.json"),
         ("result", "raytatouille-result.schema.json"),
         ("coatings", "raytatouille-coatings.schema.json"),
+        ("bsdf", "raytatouille-bsdf.schema.json"),
     ],
 )
 def test_schema_equals_the_file_in_the_repository(name: str, file: str) -> None:

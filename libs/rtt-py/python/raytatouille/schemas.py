@@ -15,6 +15,7 @@ _FILES = {
     "system": "raytatouille.schema.json",
     "result": "raytatouille-result.schema.json",
     "coatings": "raytatouille-coatings.schema.json",
+    "bsdf": "raytatouille-bsdf.schema.json",
     "lenses": "raytatouille-lenses.schema.json",
 }
 
@@ -23,7 +24,8 @@ def schema(name: str = "system") -> dict[str, Any]:
     """The JSON schema (draft 2020-12) of a file format as a dict.
 
     ``name``: ``"system"`` (system file ``.rtt.json``), ``"result"`` (result file),
-    ``"coatings"`` (coating catalogue) or ``"lenses"`` (lens catalogue, ADR 0053). Raises
+    ``"coatings"`` (coating catalogue), ``"bsdf"`` (BSDF catalogue, ADR 0060) or ``"lenses"`` (lens
+    catalogue, ADR 0053). Raises
     ``ValueError`` for another name. A new dict on every call; changing it does not change the
     package's files.
     """

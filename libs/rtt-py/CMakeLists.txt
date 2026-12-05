@@ -100,6 +100,7 @@ set(RTT_PY_SCHEMAS
   "${PROJECT_SOURCE_DIR}/schema/raytatouille.schema.json"
   "${PROJECT_SOURCE_DIR}/schema/raytatouille-result.schema.json"
   "${PROJECT_SOURCE_DIR}/schema/raytatouille-coatings.schema.json"
+  "${PROJECT_SOURCE_DIR}/schema/raytatouille-bsdf.schema.json"
   "${PROJECT_SOURCE_DIR}/schema/raytatouille-lenses.schema.json")
 foreach(file IN LISTS RTT_PY_SCHEMAS)
   get_filename_component(name "${file}" NAME)

@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from conftest import REFERENCE_DIR
+from conftest import CATALOG_DIR, REFERENCE_DIR
 
 import raytatouille as rt
 
@@ -135,3 +135,47 @@ def test_a_detector_that_is_no_rectangle_is_a_value_error() -> None:
          "value": {"type": "circular", "radius": 2.0}}])
     with pytest.raises(ValueError, match=r"nonseq\.detector_aperture"):
         rt.nonseq.trace(system)
+
+
+def test_scattering_tracks_flags_and_bsdf_tables() -> None:
+    # Surface scattering (ADR 0060; #459 PR 6): m9/plate_scatter has Gauss and ABg with target
+    # aid and Russian roulette; the balance closes with the signed tracks roulette and target,
+    # scattered is a flow per face, a path step carries its flag and a killed branch ends as
+    # ROULETTE.
+    system = _load("plate_scatter", 300)
+    system = rt.apply_patch(system, [{"op": "add", "path": "/nonsequential/report_min_share",
+                                      "value": 0.0}])
+    result = rt.nonseq.trace(system)
+    b = result.balance
+    sinks = (b.detected.sum(axis=2) + b.absorbed.sum(axis=2) + b.volume + b.escaped + b.cut
+             + b.not_modelled + b.roulette + b.target)
+    assert np.allclose(sinks, b.source, rtol=0.0, atol=1e-12)
+    assert b.scattered.shape == b.passed.shape
+    assert b.scattered.sum() > 0.0 and b.roulette[0, 0] != 0.0
+    ends = [e for report in result.paths for e in report.endpoints]
+    assert any(e.end == rt.nonseq.PathEnd.ROULETTE for e in ends)
+    paths = [p for e in ends for p in e.paths]
+    assert all(p.scattered.dtype == np.bool_ and p.scattered.shape == p.orders.shape
+               for p in paths)
+    assert any(p.scattered.any() for p in paths)
+    # a BSDF table needs its catalogue (scatter.table_unknown otherwise)
+    table = rt.apply_patch(system, [
+        {"op": "replace", "path": "/root/children/0/surfaces/0/scatter/reflect",
+         "value": {"type": "table", "name": "DEMO:LAMBERT_20"}}])
+    with pytest.raises(rt.CompileError, match="scatter.table_unknown"):
+        rt.nonseq.trace(table)
+    bsdfs = rt.BsdfLibrary()
+    bsdfs.add_catalog(CATALOG_DIR / "bsdf" / "demo.json")
+    assert "DEMO:LAMBERT_20" in bsdfs and "DEMO:NONE" not in bsdfs
+    traced = rt.nonseq.trace(table, bsdfs=bsdfs)
+    assert traced.balance.scattered.sum() > 0.0
+    assert rt.compile(table, bsdfs=bsdfs) is not None  # rt.compile takes bsdfs= as well
+
+
+def test_a_malformed_bsdf_catalog_is_a_bsdf_catalog_error(tmp_path: Any) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"format": "raytatouille-bsdf", "schema_version": "0.1.0", "catalog": "X", '
+                   '"bsdfs": [{"name": "A"}]}', encoding="utf-8")
+    with pytest.raises(rt.BsdfCatalogError) as e:
+        rt.BsdfLibrary().add_catalog(bad)
+    assert e.value.pointer == "/bsdfs/0" and e.value.file.endswith("bad.json")

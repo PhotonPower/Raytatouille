@@ -164,6 +164,7 @@ enum class PathEnd : std::uint8_t {
   Escaped,      ///< hit no face any more
   Cut,          ///< ended by max_depth or min_relative_power
   NotModelled,  ///< TIR inside a crystal, NoConvergence, no possible event
+  Roulette,     ///< killed by the Russian roulette (ADR 0060, point 5; Balance::roulette)
 };
 
 /// One event of a ray path: face, kind and diffraction order.

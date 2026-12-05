@@ -124,6 +124,8 @@ namespace rtt::io {
       return "CUT";
     case nonseq::PathEnd::NotModelled:
       return "NOT_MODELLED";
+    case nonseq::PathEnd::Roulette:
+      return "ROULETTE";
   }
   return "?";
 }

@@ -75,6 +75,22 @@ def _m9(name: str, patch: list[dict[str, Any]] | None = None) -> Any:
 
 
 _RAYS = "/nonsequential/sources/0/rays"
+
+
+def _table() -> Any:
+    """m9/plate_scatter as in nonseq_scatter, with 3000 rays and the BSDF table DEMO:LAMBERT_20 in
+    reflection at P.S1 (tests/catalogs/bsdf/demo.json)."""
+    system = rt.load(REFERENCE_DIR / "m9" / "plate_scatter.rtt.json")
+    system = rt.apply_patch(system, [
+        {"op": "replace", "path": _RAYS, "value": 3000},
+        {"op": "add", "path": "/nonsequential/report_min_share", "value": 0.0},
+        {"op": "replace", "path": "/root/children/0/surfaces/0/scatter/reflect",
+         "value": {"type": "table", "name": "DEMO:LAMBERT_20"}}])
+    bsdfs = rt.BsdfLibrary()
+    bsdfs.add_catalog(CATALOG_DIR / "bsdf" / "demo.json")
+    return rt.nonseq.trace(system, bsdfs=bsdfs)
+
+
 _TWO = [{"op": "add", "path": "/wavelengths/-", "value": {"um": 0.6563}},
         {"op": "add", "path": "/nonsequential/sources/-",
          "value": {"name": "second", "kind": "point", "pose": {"position": [0.0, 0.0, 4.0]},
@@ -165,6 +181,23 @@ CASES: dict[str, tuple[str, Case, Guard]] = {
                    lambda d: d["balance"]["source"]["shape"] == [2, 2]
                    and d["balance"]["detected"]["shape"][:2] == [2, 2]
                    and d["detectors"][0]["value"]["shape"][0] == 2 and d["sources"][1] == "second"),
+    # scattering (ADR 0060, #459 PR 6): the tracks, scattered steps and the end ROULETTE; the same
+    # plate with the BSDF table DEMO:LAMBERT_20 in reflection at P.S1
+    "nonseq_scatter": (
+        "NonseqResult",
+        lambda s: _m9("plate_scatter", [{"op": "replace", "path": _RAYS, "value": 300},
+                                        {"op": "add", "path": "/nonsequential/report_min_share",
+                                         "value": 0.0}]),
+        lambda d: sum(d["balance"]["scattered"]["values"]) > 0
+        and d["balance"]["roulette"]["values"][0] != 0.0
+        and any(e["end"] == "ROULETTE" for e in _ends(d))
+        and any(any(p["scattered"]["values"]) for e in _ends(d) for p in e["paths"])),
+    # guard: the table (rho 0.2) scatters the reflection at P.S1 (face 0) often, about 0.008 of
+    # 3000 rays against 4e-4 with the Lambert model (rho 0.01) of nonseq_scatter: the table acts
+    "nonseq_table": ("NonseqResult", lambda s: _table(), lambda d: sum(
+        p["rays"] for e in _ends(d) for p in e["paths"]
+        if p["kinds"][:1] == ["REFLECT"] and p["faces"]["values"][:1] == [0]
+        and p["scattered"]["values"][:1] == [True]) >= 5),
 }
 
 

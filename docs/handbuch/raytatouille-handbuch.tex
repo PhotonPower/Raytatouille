@@ -172,7 +172,7 @@
   \vfill
   \begin{tabular}{rl}
     Bibliothek: & \code{raytatouille} 1.1.0 (Git-Tag \code{v1.1.0}, PyPI)\\
-    Dateiformat: & Schema 0.16.0, Ergebnisformat 0.1.29\\
+    Dateiformat: & Schema 0.16.0, Ergebnisformat 0.1.30\\
     Python: & ab 3.10, NumPy ab 1.24, optional matplotlib ab 3.8\\
     Lizenz der Bibliothek: & MIT
   \end{tabular}
@@ -368,7 +368,7 @@ Formatieren als \code{rt.validate} und \code{System.to_json} zur Verfügung
 import raytatouille as rt
 print(rt.__version__)                      # 1.1.0
 print(rt.System().schema_version)          # 0.16.0 (Dateiformat, das geschrieben wird)
-print(rt.results.SCHEMA_VERSION)           # 0.1.29 (Ergebnisformat)
+print(rt.results.SCHEMA_VERSION)           # 0.1.30 (Ergebnisformat)
 \end{pycode}
 
 \section{Abhängigkeit im eigenen Projekt festlegen}
@@ -1896,6 +1896,7 @@ Exception
     │   └── NoStopError  (auch ParaxialError und ValueError)  path_name, location
     ├── UnknownMaterial       (+ KeyError)
     ├── CoatingCatalogError   (+ ValueError)  file, pointer
+    ├── BsdfCatalogError      (+ ValueError)  file, pointer
     ├── LensCatalogError      (+ ValueError)  file, pointer
     ├── DesignError           (+ ValueError)  diagnostics, codes
     ├── AgfError              (+ ValueError)  file, line
@@ -1931,7 +1932,8 @@ Ausnahme & Typische Ursache und Behandlung \\ \midrule \endhead
   eine. Ist gleichzeitig \code{ParaxialError}, \code{AnalysisError} und \code{ValueError}. \\
 \code{UnknownMaterial} & \code{MaterialLibrary.index} oder \code{glass} kennt den Verweis
   nicht. \\
-\code{AgfError}, \code{CoatingCatalogError}, \code{LensCatalogError} & Katalogdatei
+\code{AgfError}, \code{CoatingCatalogError}, \code{BsdfCatalogError},
+  \code{LensCatalogError} & Katalogdatei
   fehlerhaft; \code{file}, \code{line} bzw. \code{pointer} nennen die Stelle. \\
 \code{DesignError} & ein Konstruktionshelfer (\code{rt.design}) hat ein System gebaut, das
   \code{rt.validate} ablehnt; \code{codes} auswerten. \\
@@ -2177,7 +2179,8 @@ Die Bibliothek wird an \code{rt.compile(system, materials, coatings)} übergeben
 \section{\code{rt.compile}}
 
 \begin{signatur}
-compile(system, materials=None, coatings=None, *, configuration=0) -> CompiledSystem
+compile(system, materials=None, coatings=None, *, configuration=0,
+        bsdfs=None) -> CompiledSystem
 \end{signatur}
 Die Kompilierung setzt die Posen zu globalen Transformationen zusammen (mit relativen Bezügen),
 wertet die Parametertabelle für die gewählte Konfiguration aus, berechnet alle Medien bei allen
@@ -3378,8 +3381,8 @@ keinen Pfad: Die Strahlen starten an \textbf{Quellen}, treffen die Flächen in d
 die die Geometrie ergibt, und teilen sich an jeder Fläche in ihre möglichen Zweige (Brechung und
 Reflexion, Beugungsordnungen, Kristallmoden). Sie enden auf einem \textbf{Detektor},
 absorbiert, entkommen, abgeschnitten oder als „nicht modelliert“. So rechnet man Streulicht aus
-Mehrfachreflexionen, Lichtleiter, Beleuchtung mit ausgedehnten Quellen und Fernfelder. Stufe~1
-kennt keine Streuung an rauen Flächen und keine importierten Netze.
+Mehrfachreflexionen, Lichtleiter, Beleuchtung mit ausgedehnten Quellen und Fernfelder. Seit
+Stufe~2 streuen raue Flächen (Abschnitt~\ref{sec:scatter}); importierte Netze gibt es noch nicht.
 
 \section{Der Abschnitt \code{nonsequential}}
 
@@ -3414,10 +3417,42 @@ in \code{docs/dateiformat.md}); die Flächen und Elemente sind dieselben wie seq
         „abgeschnitten“.
 \end{description}
 
+\section{Oberflächenstreuung}
+\label{sec:scatter}
+
+Eine Fläche streut mit dem Feld \code{scatter} (Schema~0.16, ADR~0060): \code{reflect} und
+\code{transmit} nennen je ein Modell für den reflektierten und den gebrochenen Zweig. Jeder Zweig
+mit dem Gewicht $w$ teilt sich in den spiegelnden Zweig $w(1-\mathrm{TIS})$ und den gestreuten
+Zweig $w\,\mathrm{TIS}$ (TIS: der gestreute Anteil). Sequenzielle Pfade beachten das Feld nicht.
+
+\begin{description}
+  \item[Modelle] \code{lambert} (\code{rho}, TIS $=\rho$, kosinusgewichtet um die Normale),
+        \code{gauss} (\code{tis}, \code{sigma} in Richtungskosinus) und \code{abg}
+        (\code{a}, \code{b}, \code{g}) um die spiegelnde Richtung; ihr TIS ist das Integral über
+        den Einheitskreis und wird bei streifendem Einfall kleiner. \code{table} nimmt eine
+        gemessene oder gerechnete BSDF aus einem Katalog \code{raytatouille-bsdf}.
+  \item[Zielhilfe] \code{target} (\code{\{"element": NAME\}} oder eine Kugel) und \code{q}
+        schicken einen Teil der Streurichtungen zum Ziel; das Gewicht gleicht das aus, der
+        Erwartungswert bleibt gleich, die Streuung um ihn sinkt.
+  \item[Optionen] \code{scatter_rays} Proben je gestreutem Zweig beim vollen Splitting,
+        \code{roulette} \code{\{"threshold": w\}} beendet schwache Zweige erwartungstreu.
+\end{description}
+
+Die Bilanz hat dafür die Spuren \code{roulette} und \code{target} (mit Vorzeichen, Teil der Summe)
+und je Fläche den Fluss \code{scattered}; im Strahlpfad-Report trägt jeder Schritt das Flag
+\code{scattered}, und ein vom Roulette beendeter Zweig endet als \code{ROULETTE}. Tabellen lädt
+man mit \code{rt.BsdfLibrary}:
+
+\begin{pycode}
+bsdfs = rt.BsdfLibrary()
+bsdfs.add_catalog("tests/catalogs/bsdf/demo.json")
+result = rt.nonseq.trace(system, bsdfs=bsdfs)
+\end{pycode}
+
 \section{\code{rt.nonseq.trace}}
 
 \begin{signatur}
-rt.nonseq.trace(system, *, materials=None, coatings=None, configuration=0,
+rt.nonseq.trace(system, *, materials=None, coatings=None, bsdfs=None, configuration=0,
                 threads=None, cancel=None, progress=None) -> NonseqResult
 \end{signatur}
 kompiliert das System und rechnet den Abschnitt. Das Ergebnis \code{NonseqResult} hat
@@ -3428,8 +3463,9 @@ kompiliert das System und rechnet den Abschnitt. Das Ergebnis \code{NonseqResult
         \code{col_edges} (lokales $y$ und $x$ in mm bzw. $\theta$ und $\varphi$ in rad);
   \item \code{balance}: die Leistungsbilanz in W als Arrays (Quellen, Wellenlängen) bzw.
         (Quellen, Wellenlängen, Flächen): \code{source} $=$ \code{detected} $+$ \code{absorbed}
-        $+$ \code{volume} $+$ \code{escaped} $+$ \code{cut} $+$ \code{not_modelled} bis auf
-        Rundung;
+        $+$ \code{volume} $+$ \code{escaped} $+$ \code{cut} $+$ \code{not_modelled}
+        $+$ \code{roulette} $+$ \code{target} bis auf Rundung; \code{passed} und
+        \code{scattered} sind Flüsse je Fläche außerhalb der Summe;
   \item \code{faces}: die Flächen der Szene mit \code{kind}, \code{surface_id}, \code{element}
         und \code{segment}, auch die erzeugten Mäntel; Bilanz und Pfade zählen in dieser
         Reihenfolge;
@@ -4051,7 +4087,7 @@ Raytrace-Bericht: 3 Strahlen × 6 Slots
 {'ray': '0', 'slot': '3', 'surface': '2', 'y': '-9.345426510658275', 'z': '9.736750040831627', 'opl': '13.870551478840959', 'status': 'ALIVE'}
 {'ray': '0', 'slot': '4', 'surface': '3', 'y': '-9.088142950175145', 'z': '13.698007517376261', 'opl': '20.303263079100336', 'status': 'ALIVE'}
 {'ray': '0', 'slot': '5', 'surface': '4', 'y': '5.289730175124824', 'z': '110.614', 'opl': '118.30665051306643', 'status': 'ALIVE'}
-Ergebnisformat: SpotDiagram 0.1.29 | Schlüssel: ['field', 'wavelength', 'image_surface', 'chief', 'stats', 'rays_launched']
+Ergebnisformat: SpotDiagram 0.1.30 | Schlüssel: ['field', 'wavelength', 'image_surface', 'chief', 'stats', 'rays_launched']
 bitgleich: True
 \end{ausgabe}
 
@@ -4561,8 +4597,11 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
   \item \textbf{Toleranzierung:} keine Korrelationen zwischen Toleranzen, Flächenfehler nur als
         Zernike-Terme, Strehl und MTF nicht als Kriterien, keine Materialtoleranz für Kristalle
         und Metalle.
-  \item \textbf{Nichtsequenzielles Raytracing nur in Stufe~1} (Kapitel~\ref{chap:nonseq}): keine
-        Streuung an rauen Flächen, keine importierten Netze, Mäntel nur über gleichartigen
+  \item \textbf{Nichtsequenzielles Raytracing} (Kapitel~\ref{chap:nonseq}): Streuung nur an
+        Modellflächen, gestreute Strahlen unpolarisiert; ein System mit einer BSDF-Tabelle
+        (\code{table}) kompiliert in Optimierung, Toleranzierung, \code{compile_with_ghosts}
+        und \code{rtt optimize} nicht, weil dort noch keine BSDF-Bibliothek übergeben werden
+        kann; keine importierten Netze, Mäntel nur über gleichartigen
         Aperturrändern, ebene Irradiance-Detektoren mit Rechteckapertur; ein Pfad des
         Strahlpfad-Reports wird nur in C++ zum sequenziellen Pfad.
   \item \textbf{Beugung skalar} (Fraunhofer, inkohärent); Pfade mit Kristallmoden haben keine
@@ -4608,7 +4647,8 @@ compile(
     materials: MaterialLibrary | None = None,
     coatings: CoatingLibrary | None = None,
     *,
-    configuration: int | str = 0
+    configuration: int | str = 0,
+    bsdfs: BsdfLibrary | None = None
 ) -> CompiledSystem
 compile_with_ghosts(
     system: System,
@@ -4649,7 +4689,7 @@ Funktion & Kurzbeschreibung \\ \midrule \endhead
 \code{apply_patch} & Patch anwenden, neues System; \code{EditError} \\
 \code{apply_patch_with_inverse} & dazu inverser Patch und Diagnosen (\code{PatchResult}) \\
 \code{schema} & JSON-Schema eines Dateiformats (\code{"system"}, \code{"result"},
-  \code{"coatings"}, \code{"lenses"}) als \code{dict} \\
+  \code{"coatings"}, \code{"bsdf"}, \code{"lenses"}) als \code{dict} \\
 \code{llm_reference} & kompakte Befehlsreferenz für Sprachmodelle und Agenten (Markdown,
   englisch) als Text \\
 \bottomrule
@@ -5436,7 +5476,7 @@ through_focus(result: ThroughFocus, ax: Axes | None = None) -> Axes
 \end{signatur}
 \code{rt.reports} enthält außerdem die Spaltenfolgen \code{RAYTRACE_COLUMNS} und
 \code{DIMENSION_COLUMNS}; \code{rt.results} die Konstanten \code{FORMAT}
-(\code{"raytatouille-result"}), \code{SCHEMA_VERSION} (\code{"0.1.29"}) und \code{TYPES}.
+(\code{"raytatouille-result"}), \code{SCHEMA_VERSION} (\code{"0.1.30"}) und \code{TYPES}.
 
 \section{\code{rt.edit} und \code{rt.Editor}}
 \begin{signatur}
@@ -5704,7 +5744,8 @@ Aufzählung & Werte \\ \midrule \endhead
 \code{NonseqSplitting} & \code{MONTE_CARLO}, \code{FULL} \\
 \code{OptimStatus} & \code{CONVERGED_GRADIENT}, \code{CONVERGED_STEP}, \code{CONVERGED_MERIT}, \code{MAX_ITERATIONS}, \code{CANCELLED}, \code{FAILED} \\
 \code{OverrideEffect} & \code{APPLIED}, \code{CLASS_NONE}, \code{SKIPPED}, \code{REPLACED}, \code{NOT_GENERATED} \\
-\code{PathEnd} & \code{DETECTED}, \code{ABSORBED}, \code{ESCAPED}, \code{CUT}, \code{NOT_MODELLED} \\
+\code{PathEnd} & \code{DETECTED}, \code{ABSORBED}, \code{ESCAPED}, \code{CUT}, \code{NOT_MODELLED},
+  \code{ROULETTE} \\
 \code{PoseOrder} & \code{TRANSLATE_FIRST}, \code{ROTATE_FIRST} \\
 \code{PoseReference} & \code{ABSOLUTE}, \code{RELATIVE_TO_PRECEDING}, \code{RELATIVE_TO_SIBLING} \\
 \code{RayCoordinate} & \code{X}, \code{Y} \\
@@ -6078,7 +6119,9 @@ rtt <befehl> --help                     Optionen von trace, analyze, optimize un
 
 \paragraph{Rechnen: \code{trace} und \code{analyze}.} Beide laden das System, prüfen es wie
 \code{validate} und kompilieren es mit den Katalogen aus \code{--catalog} (und
-\code{--coatings}) in der Konfiguration \code{--config}. Das Ergebnis geht nach stdout oder
+\code{--coatings}, \code{--bsdf} für die Streutabellen; ohne ihn kompiliert ein System mit
+\code{table} nicht, auch wenn sequenziell nicht gestreut wird) in der Konfiguration
+\code{--config}. Das Ergebnis geht nach stdout oder
 mit \code{-o} in eine Datei, im JSON-Ergebnisformat \code{raytatouille-result} (Modul \code{rt.results}). Die Datei ist
 Byte für Byte dieselbe, die \code{to_json} für denselben Aufruf in Python schreibt. Mit
 \code{--format csv} schreiben \code{trace}, \code{analyze spot} und \code{analyze mtf}
@@ -6105,7 +6148,8 @@ Gütefunktion (Standard \code{real}, ADR~0030, Nachtrag \#291). Endet der Lauf m
 \paragraph{Nichtsequenziell: \code{nonseq}.} \code{rtt nonseq} rechnet den Abschnitt
 \code{nonsequential} der Datei wie \code{rt.nonseq.trace} und schreibt das \code{NonseqResult}
 im Ergebnisformat, Byte für Byte wie \code{to_json} in Python. Es kennt nur \code{--catalog},
-\code{--coatings}, \code{--config}, \code{--threads}, \code{-o} und \code{--progress};
+\code{--coatings}, \code{--bsdf} (BSDF-Katalog der Streutabellen), \code{--config},
+\code{--threads}, \code{-o} und \code{--progress};
 Quellen, Detektoren und Splitting stehen in der Datei. Ohne Abschnitt oder mit einem Detektor,
 der keine ebene Rechteckfläche ist (Diagnose mit Code), endet es mit~1.
 

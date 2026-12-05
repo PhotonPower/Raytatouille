@@ -20,6 +20,8 @@
 #include "rtt/analysis/pupil.hpp"
 #include "rtt/analysis/spot.hpp"
 #include "rtt/analysis/zernike.hpp"
+#include "rtt/coating/bsdf.hpp"
+#include "rtt/coating/catalog.hpp"
 #include "rtt/compile/compiled_system.hpp"
 #include "rtt/io/json_io.hpp"
 #include "rtt/io/result_json.hpp"
@@ -195,6 +197,26 @@ void run_result_json_cases(const fs::path& reference_dir,
     second.rays = 100;
     section(two).sources.push_back(second);
     nonseq_case("nonseq_two", two);
+    // Scattering (ADR 0060; #459 PR 6): the plate with Gauss and ABg, target aid and roulette,
+    // every path in the report: the tracks scattered, roulette and target, scattered steps and
+    // the end ROULETTE.
+    model::System scatter = io::load_system(reference_dir / "m9/plate_scatter.rtt.json");
+    section(scatter).sources[0].rays = 300;
+    section(scatter).report_min_share = 0.0;
+    nonseq_case("nonseq_scatter", scatter);
+    // The same plate with 3000 rays and a BSDF table (tests/catalogs/bsdf/demo.json) in
+    // reflection at P.S1.
+    coating::BsdfLibrary bsdfs;
+    bsdfs.add_catalog(catalog_dir / "bsdf" / "demo.json");
+    model::System table = scatter;
+    section(table).sources[0].rays = 3000;
+    model::Surface& front = std::get<model::Element>(table.root.children[0].value).surfaces[0];
+    model::SurfaceScatter with_table = front.scatter.value();
+    with_table.reflect = model::TableScatter{"DEMO:LAMBERT_20"};
+    front.scatter = with_table;
+    const coating::CoatingLibrary no_coatings;
+    const CompiledSystem table_cs = compile::compile(table, plain, no_coatings, bsdfs);
+    write(out, "nonseq_table", io::to_result_json(nonseq::trace(table_cs, section(table))));
   });
 }
 

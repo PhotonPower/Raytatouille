@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 FORMAT = "raytatouille-result"
-SCHEMA_VERSION = "0.1.29"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
+SCHEMA_VERSION = "0.1.30"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
 # 0.1.3: status Evanescent, status arrays one entry longer (#127); 0.1.4: PathTransmission,
 # PathOplDifference, GhostRanking (#133); 0.1.5: RayBatch wave_x/y/z, mode_index (#134);
 # 0.1.6: RaytraceReport, SystemReport, DimensionReport (#177);
@@ -81,7 +81,8 @@ SCHEMA_VERSION = "0.1.29"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84)
 # 0.1.26: NonseqResult (#450)
 # 0.1.27: DebyePsf, FieldReference (#469)
 # 0.1.28: FieldPlan (#471)
-# 0.1.29: SystemField with GridlessField and LogEntry (#473)
+# 0.1.29: SystemField with GridlessField and LogEntry (#473); 0.1.30: NonseqBalance roulette,
+# target, scattered, NonseqRayPath scattered, PathEnd ROULETTE (#459)
 _VERSION = re.compile(r"0\.1\.[0-9]+")
 
 # Attributes per bound class (raytatouille._core), in output order. "name=method()" calls a
@@ -208,8 +209,8 @@ _FIELDS: dict[str, tuple[str, ...]] = {
     "NonseqDetectorField": ("name", "kind", "value", "hits", "weights", "cell_size", "row_edges",
                             "col_edges"),
     "NonseqBalance": ("source", "detected", "absorbed", "volume", "escaped", "cut",
-                      "not_modelled", "passed"),
-    "NonseqRayPath": ("faces", "kinds", "orders", "rays", "power", "share"),
+                      "not_modelled", "roulette", "target", "passed", "scattered"),
+    "NonseqRayPath": ("faces", "kinds", "orders", "scattered", "rays", "power", "share"),
     "NonseqPathEndpoint": ("end", "face", "power", "rays", "paths"),
     "NonseqPathReport": ("source", "endpoints"),
     "NonseqResult": ("sources", "wavelengths_um", "faces", "detectors", "balance", "paths",
@@ -609,7 +610,46 @@ def load_json(text: str) -> Result:
             data = {**data, "operands": [
                 {**o, "constraint": False} if isinstance(o, dict) and "constraint" not in o else o
                 for o in operands]}
+    if type_name == "NonseqResult" and minor < 30:
+        # Nested in NonseqResult (#459, ADR 0060, point 7): before 0.1.30 nothing scattered, so
+        # the tracks roulette, target and scattered are 0 and no path step is scattered; the
+        # keys go in the order of to_dict.
+        data = _nonseq_without_scattering(data)
     return Result(type_name, version, data)
+
+
+def _nonseq_without_scattering(data: dict[str, Any]) -> dict[str, Any]:
+    """A NonseqResult before 0.1.30 with the keys of 0.1.30 (reading rule, see load_json)."""
+    balance = data.get("balance")
+    if isinstance(balance, dict) and "roulette" not in balance:
+        upgraded: dict[str, Any] = {}
+        for key, value in balance.items():
+            upgraded[key] = value
+            if key == "not_modelled":
+                shape = np.shape(balance["source"])
+                upgraded["roulette"] = np.zeros(shape, dtype=np.float64)
+                upgraded["target"] = np.zeros(shape, dtype=np.float64)
+            elif key == "passed":
+                upgraded["scattered"] = np.zeros(np.shape(value), dtype=np.float64)
+        data = {**data, "balance": upgraded}
+
+    def path(p: Any) -> Any:
+        if not isinstance(p, dict) or "scattered" in p:
+            return p
+        out: dict[str, Any] = {}
+        for key, value in p.items():
+            out[key] = value
+            if key == "orders":
+                out["scattered"] = np.zeros(np.shape(value), dtype=np.bool_)
+        return out
+
+    reports = data.get("paths")
+    if isinstance(reports, list):
+        data = {**data, "paths": [
+            {**r, "endpoints": [{**e, "paths": [path(p) for p in e.get("paths", [])]}
+                                for e in r.get("endpoints", [])]} if isinstance(r, dict) else r
+            for r in reports]}
+    return data
 
 
 def _upgrade(type_name: str, data: dict[str, Any], absent: list[str]) -> dict[str, Any]:

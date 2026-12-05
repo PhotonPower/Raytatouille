@@ -36,7 +36,7 @@ def test_every_reference_file_loads_and_round_trips(file: Path) -> None:
     assert raw["schema_version"] == "0.1.13"  # Fieldtracing's writer; read as any 0.1.x
     back = rt.results.load_json(ref.to_json())
     assert back.type == "FieldReference"
-    assert back.schema_version == rt.results.SCHEMA_VERSION == "0.1.29"
+    assert back.schema_version == rt.results.SCHEMA_VERSION == "0.1.30"
     assert rt.results.load_json(rt.results.encode_json("FieldReference", back.data)).data.keys() \
         == ref.to_dict().keys()
     for key in ("expected", "inputs"):
@@ -171,7 +171,7 @@ def test_plan_propagation_result_and_round_trip() -> None:
     assert list(data) == ["method", "reason", "situation", "budget", "predicted_error",
                           "parameters", "warnings"]
     back = rt.results.load_json(plan.to_json())
-    assert back.type == "FieldPlan" and back.schema_version == "0.1.29"
+    assert back.type == "FieldPlan" and back.schema_version == "0.1.30"
     assert back.data["budget"] == plan.budget
     assert back.data["situation"]["curvature_radius_mm"] == math.inf
 
@@ -226,7 +226,7 @@ def test_trace_system_field_rays_and_round_trip() -> None:
     assert np.max(np.abs(r.field.points - whole.points)) < 1e-12
     assert np.max(np.abs(r.field.phase - whole.phase)) < 1e-8
     back = rt.results.load_json(r.to_json())
-    assert back.type == "SystemField" and back.schema_version == "0.1.29"
+    assert back.type == "SystemField" and back.schema_version == "0.1.30"
     assert back.data["plan"] is None and back.data["rays"] is True
     assert back.data["field"]["points"].shape == (len(r.field), 2)
     assert back.data["log"][0]["op"] == "aperture"
