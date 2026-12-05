@@ -107,6 +107,8 @@ namespace rtt::io {
       return "STOP";
     case nonseq::FaceKind::Detector:
       return "DETECTOR";
+    case nonseq::FaceKind::Mesh:
+      return "MESH";
   }
   return "?";
 }

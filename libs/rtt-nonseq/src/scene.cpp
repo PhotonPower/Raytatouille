@@ -337,6 +337,7 @@ class SceneBuilder {
       }
     }
     if (!errors_.empty()) throw SceneError(std::move(errors_));
+    for (std::uint32_t m = 0; m < options_.meshes.size(); ++m) add_mesh(m);
     finish();
     return std::move(scene_);
   }
@@ -379,6 +380,35 @@ class SceneBuilder {
           throw std::invalid_argument("nonseq: stop_screens names a stop twice");
         }
       }
+    }
+    for (const SceneMesh& m : options_.meshes) check_mesh(m);
+  }
+
+  /// The checks of a SceneMesh that MeshBvh does not make (ADR 0061, points 2 and 4).
+  void check_mesh(const SceneMesh& m) const {
+    const std::string what = "nonseq: mesh '" + m.name + "': ";
+    if (m.medium >= system_.media().size()) {
+      throw std::invalid_argument(what + "medium out of range");
+    }
+    if (system_.media()[m.medium].is_crystal()) {
+      throw std::invalid_argument(what + "a uniaxial crystal is not allowed");
+    }
+    const bool coated = std::holds_alternative<model::CoatingRef>(m.interaction);
+    if (!coated && !std::holds_alternative<model::Fresnel>(m.interaction) &&
+        !std::holds_alternative<model::Absorber>(m.interaction) &&
+        !std::holds_alternative<model::IdealMirror>(m.interaction)) {
+      throw std::invalid_argument(what +
+                                  "interaction not fresnel, absorber, ideal_mirror, coating");
+    }
+    if (coated != m.coating.has_value()) {
+      throw std::invalid_argument(what + "a coating needs CoatingRef and the other way round");
+    }
+    if (m.coating && (m.coating->coating >= system_.coatings().size() ||
+                      m.coating->substrate_medium != m.medium)) {
+      throw std::invalid_argument(what + "coating out of range or on another substrate");
+    }
+    if (!m.to_global.rotation().allFinite() || !m.to_global.translation().allFinite()) {
+      throw std::invalid_argument(what + "frame not finite");
     }
   }
 
@@ -815,6 +845,34 @@ class SceneBuilder {
     }
   }
 
+  /// A triangle mesh body (ADR 0061, point 5): one Mesh face with a surface of its own that
+  /// carries the frame and the interaction, no shape and no aperture; inside the medium of the
+  /// mesh (negative side), outside the environment.
+  void add_mesh(std::uint32_t m) {
+    const SceneMesh& sm = options_.meshes[m];
+    scene_.meshes_.emplace_back(sm.mesh);
+    CompiledSurface s;
+    s.id = model::SurfaceId(sm.name);
+    s.element_name = sm.name;
+    s.element = kNoFace;
+    s.medium_front = system_.environment_medium();
+    s.medium_back = sm.medium;
+    s.to_global = sm.to_global;
+    s.to_local = sm.to_global.inverse();
+    s.interaction = sm.interaction;
+    s.coating = sm.coating;
+    scene_.surfaces_.push_back(std::move(s));
+    Face face;
+    face.kind = FaceKind::Mesh;
+    face.surface = static_cast<std::uint32_t>(scene_.surfaces_.size() - 1);
+    face.system_surface = kNoFace;
+    face.element = kNoFace;
+    face.mesh = m;
+    face.medium_positive = system_.environment_medium();
+    face.medium_negative = sm.medium;
+    add_face(face, scene_.meshes_.back().bounds());
+  }
+
   void finish() {
     std::vector<Aabb> boxes;
     for (std::uint32_t f = 0; f < scene_.faces_.size(); ++f) {
@@ -945,6 +1003,31 @@ SceneHit Scene::intersect_face(const trace::RayState& ray,
   const Face& face = faces_[index];
   const CompiledSurface& s = surfaces_[face.surface];
   constexpr double tol = trace::kApertureTolerance;
+  if (face.kind == FaceKind::Mesh) {
+    // The nearest event on the triangles with the tie rule (ADR 0061, point 5); the point from
+    // the barycentric weights lies on the plane of the triangle up to rounding.
+    const MeshBvh& mesh = meshes_[face.mesh];
+    const Vec3 o = s.to_local.apply_point(ray.pos);
+    const Vec3 d = s.to_local.apply_vector(ray.dir);
+    const std::optional<MeshHit> mh = mesh.closest(o, d, t_min, t_max);
+    if (!mh) return {};
+    const MeshHit& m = *mh;
+    const auto& tri = mesh.mesh().triangles[m.triangle];
+    const auto& nodes = mesh.mesh().nodes;
+    trace::SurfaceHit hit;
+    hit.status = geom::HitStatus::Hit;
+    hit.t = m.hit.t;
+    hit.point = m.hit.u * nodes[tri[0]] + m.hit.v * nodes[tri[1]] + m.hit.w * nodes[tri[2]];
+    hit.normal = mesh.normal(m.triangle);
+    hit.direction = d;
+    SceneHit h = finish_hit(face, s, index, hit, HitRegion::Clear);
+    // the side as the tie rule decided it (det > 0, Woop 2013, §3), not from the rounded d . n
+    h.from_positive = m.hit.from_outside;
+    h.medium_before = h.from_positive ? face.medium_positive : face.medium_negative;
+    h.medium_beyond = h.from_positive ? face.medium_negative : face.medium_positive;
+    h.triangle = m.triangle;
+    return h;
+  }
   if (face.kind != FaceKind::Mantle && face.kind != FaceKind::Shoulder) {
     // NoConvergence on this face; `bound` is a lower bound of the t of a crossing it may hide.
     const auto no_convergence = [index](double bound) {

@@ -945,9 +945,20 @@ std::vector<FaceInfo> face_table(const compile::CompiledSystem& system, const Sc
   std::vector<FaceInfo> table;
   table.reserve(scene.faces().size());
   for (const Face& f : scene.faces()) {
+    if (f.kind == FaceKind::Mesh) {
+      // no system surface and no element (ADR 0061, point 7)
+      table.push_back(
+          {f.kind, kNoFace, {}, {}, 0, f.mesh, scene.surfaces()[f.surface].element_name});
+      continue;
+    }
     const CompiledSurface& s = system.surfaces()[f.system_surface];
-    table.push_back(
-        {f.kind, f.system_surface, s.id.str(), system.elements()[f.element].name, f.segment});
+    table.push_back({f.kind,
+                     f.system_surface,
+                     s.id.str(),
+                     system.elements()[f.element].name,
+                     f.segment,
+                     kNoFace,
+                     {}});
   }
   return table;
 }
@@ -1125,7 +1136,8 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
         Aabb box;
         for (std::size_t g = 0; g < faces; ++g) {
           const Face& other = scene.faces()[g];
-          if (system.elements()[other.element].name == name && scene.bounds()[g].finite()) {
+          if (other.kind != FaceKind::Mesh && system.elements()[other.element].name == name &&
+              scene.bounds()[g].finite()) {
             box.lo = box.lo.cwiseMin(scene.bounds()[g].lo);
             box.hi = box.hi.cwiseMax(scene.bounds()[g].hi);
           }
@@ -1368,7 +1380,10 @@ std::optional<model::Path> to_sequential_path(const compile::CompiledSystem& sys
   out.name = std::move(name);
   const auto surface_of = [&](std::uint32_t f) -> std::optional<model::SurfaceId> {
     const Face& face = scene.faces().at(f);
-    if (face.kind == FaceKind::Mantle || face.kind == FaceKind::Shoulder) return std::nullopt;
+    if (face.kind == FaceKind::Mantle || face.kind == FaceKind::Shoulder ||
+        face.kind == FaceKind::Mesh) {
+      return std::nullopt;  // no sequential path over a mesh (ADR 0061, point 7)
+    }
     return system.surfaces()[face.system_surface].id;
   };
   for (const PathStep& st : path.steps) {

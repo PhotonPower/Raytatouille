@@ -139,11 +139,13 @@ struct DetectorField {
 struct FaceInfo {
   FaceKind kind = FaceKind::Body;
   /// Index into CompiledSystem::surfaces(): the surface itself; for a mantle or ring shoulder the
-  /// first surface j of its segment.
+  /// first surface j of its segment; kNoFace for a mesh (ADR 0061, point 7).
   std::uint32_t surface = 0;
-  std::string surface_id;     ///< id of that surface, e.g. "L1.S1"
-  std::string element;        ///< name of the owning element
-  std::uint32_t segment = 0;  ///< mantle or ring shoulder: the segment j; otherwise 0
+  std::string surface_id;        ///< id of that surface, e.g. "L1.S1"; empty for a mesh
+  std::string element;           ///< name of the owning element; empty for a mesh
+  std::uint32_t segment = 0;     ///< mantle or ring shoulder: the segment j; otherwise 0
+  std::uint32_t mesh = kNoFace;  ///< mesh: index into SceneOptions::meshes; kNoFace otherwise
+  std::string mesh_name;         ///< mesh: its name; empty otherwise
 };
 
 /// One recorded hit on an irradiance detector (TraceOptions::record_hits).
