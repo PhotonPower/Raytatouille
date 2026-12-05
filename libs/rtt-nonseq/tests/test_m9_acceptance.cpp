@@ -374,7 +374,7 @@ TEST_CASE("N2 case 1, m9/mesh_cube: the cube from Nurbforge is hit on its six fa
   // meet it at the analytic point with the outward normal, from outside, entering the glass;
   // the run of the file transmits T = (1 - R)/(1 + R) at normal incidence (Whittaker and
   // Gehring, arXiv:1012.3677, Eqs. (1)-(3); R from Byrnes, arXiv:1603.02720v5, Eqs. (1)-(6)),
-  // the beam missing the sides; and it is bitwise the same for 1, 2 and 8 threads.
+  // the beam missing the sides; and it is bitwise the same for 1, 2 and 8 threads (Monte Carlo).
   const System sys = load("mesh_cube");
   const Nonsequential& n = section(sys);
   REQUIRE(n.meshes.size() == 1);
@@ -422,9 +422,11 @@ TEST_CASE("N2 case 1, m9/mesh_cube: the cube from Nurbforge is hit on its six fa
   CHECK(std::abs(b.escaped - 2.0 * r / (1.0 + r)) < 1e-14);
   CHECK(res.events > 10 * res.rays);  // guard: the passes were followed
   check_closed(res);
+  // determinism over three blocks of 4096 start rays with Monte Carlo (one branch per ray, so
+  // that the sanitizer build of the CI stays short; full splitting took minutes there)
   Nonsequential many = n;
   many.sources[0].rays = 8200;
-  many.min_relative_power = 1e-12;
+  many.splitting = rtt::model::NonseqSplitting::MonteCarlo;
   const auto run = [&](int threads) {
     oneapi::tbb::task_arena arena(threads);
     return arena.execute([&] { return rtt::nonseq::trace(system, many); });
