@@ -340,6 +340,34 @@ the model M `{"type": "lambert", "rho": ρ}`, `{"type": "gauss", "tis": T, "sigm
 signed tracks `roulette` and `target`; a path step has `scattered`, and `PathEnd.ROULETTE` ends
 a branch killed by the roulette. Sequential paths ignore `scatter`.
 
+Triangle mesh bodies (schema 0.17, ADR 0061): `nonsequential.meshes` holds closed meshes with
+`name`, `nodes` (flat x, y, z in mm), `triangles` (flat 0-based indices, counter-clockwise seen
+from outside), `material`, `interaction` and `scatter` as at a surface (`fresnel` default,
+`absorber`, `ideal_mirror`, `coating`; no crystal), `pose` and `relative_to` as for a source.
+Inside is the material, outside the environment; each triangle has its own plane normal. From
+Nurbforge (or any (N, 3) and (M, 3) arrays) or an STL file:
+
+```python
+# from nurbforge.mesh import bem_mesh; m = bem_mesh(part, size=2.0, order=1)  # (N, 3), (M, 3)
+nodes = [[x, y, z] for z in (40.0, 44.0) for y in (-2.0, 2.0) for x in (-2.0, 2.0)]  # a cube
+tris = [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4],
+        [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]]  # ccw from outside
+d = json.loads(ns.to_json())
+d["nonsequential"]["meshes"] = [rt.nonseq.mesh_from_arrays(nodes, tris, name="cube",
+                                                           material="CONST:1.5")]
+ms = rt.System.from_json(json.dumps(d))        # validate: nonsequential.mesh_* (closed, oriented,
+assert rt.validate(ms) == []                   # nesting by winding number, <= 2^21 triangles)
+mres = rt.nonseq.trace(ms)
+k = [str(x.name) for x in mres.faces.kind].index("MESH")
+print(mres.faces.mesh[k], mres.faces.surface_id[k])  # cube None
+# entry = rt.nonseq.mesh_from_stl("part.stl", name="part", material="SCHOTT:N-BK7")  # welds
+```
+
+`ms.nonsequential.meshes[0].nodes` is (N, 3), `.triangles` (M, 3). A cavity has inward normals.
+In the result a mesh is one face of kind `MESH`: `res.faces.mesh[i]` is its name,
+`surface_id[i]` and `element[i]` are None, `surface[i]` is 2^32 - 1. Sequential paths and
+analyses ignore meshes.
+
 ### Field tracing: vector Debye PSF
 
 ```python
@@ -559,6 +587,8 @@ Classes: `ClassTolerance`, `ClassTolerances`, `CompensatorValue`, `Confirmation`
 
 ### rt.nonseq
 ```text
+mesh_from_arrays(nodes: npt.ArrayLike, triangles: npt.ArrayLike, *, name: str, material: str | None = None, interaction: dict[str, Any] | None = None, pose: dict[str, Any] | None = None, relative_to: str | None = None, scatter: dict[str, Any] | None = None) -> dict[str, Any]
+mesh_from_stl(path: str | os.PathLike[str], *, name: str, material: str | None = None, interaction: dict[str, Any] | None = None, pose: dict[str, Any] | None = None, relative_to: str | None = None, scatter: dict[str, Any] | None = None) -> dict[str, Any]
 trace(system: System, *, bsdfs: BsdfLibrary | None = None, configuration: int | str = 0, …) -> NonseqResult
 ```
 Classes: `NonseqBalance`, `NonseqDetectorField`, `NonseqFaces`, `NonseqPathEndpoint`, `NonseqPathReport`, `NonseqRayPath`, `NonseqResult`.
@@ -686,5 +716,5 @@ glass(reference: str) -> GlassInfo
 glass_map(catalogs: Sequence[str] | None = None) -> GlassMap
 ```
 
-Model classes (`rt.model`, read-only views of `System`): `AbgScatter`, `Absorber`, `ApertureReading`, `Assembly`, `Axicon`, `Biconic`, `ChirpedGrating`, `CircularAperture`, `CircularObscuration`, `Compensator`, `Configuration`, `CoatingRef`, `Conic`, `ConstraintKind`, `Criterion`, `CrystalMaterial`, `Cylinder`, `DetectorKind`, `DiffractionEfficiency`, `Element`, `ElementKind`, `EllipticalAperture`, `EllipticalObscuration`, `EvenAsphere`, `Event`, `EventKind`, `FieldSet`, `FieldType`, `FirstOrderOperand`, `FirstOrderQuantity`, `Fresnel`, `GaussScatter`, `GridSag`, `IdealAntiReflection`, `IdealBeamSplitter`, `IdealCylinderLens`, `IdealLens`, `IdealMirror`, `IdealPolarizer`, `IdealRetarder`, `IntensityDetectorSpec`, `IrradianceDetectorSpec`, `LambertScatter`, `LinearGrating`, `MonteCarloDefaults`, `NonseqBody`, `NonseqSource`, `NonseqSplitting`, `NonseqStop`, `Nonsequential`, `ObjectSpace`, `OddAsphere`, `OpdRmsOperand`, `Optimization`, `Param`, `ParamValueOperand`, `ParameterRow`, `Path`, `Plane`, `PolygonAperture`, `Pose`, `PoseOrder`, `PoseReference`, `QBfs`, `QCon`, `RadialPhase`, `RayCoordinate`, `RayOperand`, `RectangularAperture`, `RectangularObscuration`, `RegularPolygonAperture`, `RimInteraction`, `ScatterTargetElement`, `ScatterTargetSphere`, `ShapeStack`, `SourceCircle`, `SourceKind`, `SourceRectangle`, `SourceSampling`, `SpotGenerator`, `SpotReference`, `SpotRmsOperand`, `Surface`, `SurfaceReference`, `SurfaceScatter`, `SystemAperture`, `SystemApertureType`, `TableScatter`, `ToleranceClass`, `ToleranceClassOverride`, `ToleranceDistribution`, `ToleranceItem`, `ToleranceKind`, `TolerancePivotOverride`, `ToleranceSet`, `ToleranceValueOverride`, `Toroid`, `WavefrontGenerator`, `XyPolynomial`, `ZernikeFringeSag`, `ZernikeSag`.
+Model classes (`rt.model`, read-only views of `System`): `AbgScatter`, `Absorber`, `ApertureReading`, `Assembly`, `Axicon`, `Biconic`, `ChirpedGrating`, `CircularAperture`, `CircularObscuration`, `Compensator`, `Configuration`, `CoatingRef`, `Conic`, `ConstraintKind`, `Criterion`, `CrystalMaterial`, `Cylinder`, `DetectorKind`, `DiffractionEfficiency`, `Element`, `ElementKind`, `EllipticalAperture`, `EllipticalObscuration`, `EvenAsphere`, `Event`, `EventKind`, `FieldSet`, `FieldType`, `FirstOrderOperand`, `FirstOrderQuantity`, `Fresnel`, `GaussScatter`, `GridSag`, `IdealAntiReflection`, `IdealBeamSplitter`, `IdealCylinderLens`, `IdealLens`, `IdealMirror`, `IdealPolarizer`, `IdealRetarder`, `IntensityDetectorSpec`, `IrradianceDetectorSpec`, `LambertScatter`, `LinearGrating`, `MonteCarloDefaults`, `NonseqBody`, `NonseqMesh`, `NonseqSource`, `NonseqSplitting`, `NonseqStop`, `Nonsequential`, `ObjectSpace`, `OddAsphere`, `OpdRmsOperand`, `Optimization`, `Param`, `ParamValueOperand`, `ParameterRow`, `Path`, `Plane`, `PolygonAperture`, `Pose`, `PoseOrder`, `PoseReference`, `QBfs`, `QCon`, `RadialPhase`, `RayCoordinate`, `RayOperand`, `RectangularAperture`, `RectangularObscuration`, `RegularPolygonAperture`, `RimInteraction`, `ScatterTargetElement`, `ScatterTargetSphere`, `ShapeStack`, `SourceCircle`, `SourceKind`, `SourceRectangle`, `SourceSampling`, `SpotGenerator`, `SpotReference`, `SpotRmsOperand`, `Surface`, `SurfaceReference`, `SurfaceScatter`, `SystemAperture`, `SystemApertureType`, `TableScatter`, `ToleranceClass`, `ToleranceClassOverride`, `ToleranceDistribution`, `ToleranceItem`, `ToleranceKind`, `TolerancePivotOverride`, `ToleranceSet`, `ToleranceValueOverride`, `Toroid`, `WavefrontGenerator`, `XyPolynomial`, `ZernikeFringeSag`, `ZernikeSag`.
 <!-- END GENERATED -->

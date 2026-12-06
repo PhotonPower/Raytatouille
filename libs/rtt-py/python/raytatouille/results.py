@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 FORMAT = "raytatouille-result"
-SCHEMA_VERSION = "0.1.30"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
+SCHEMA_VERSION = "0.1.31"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
 # 0.1.3: status Evanescent, status arrays one entry longer (#127); 0.1.4: PathTransmission,
 # PathOplDifference, GhostRanking (#133); 0.1.5: RayBatch wave_x/y/z, mode_index (#134);
 # 0.1.6: RaytraceReport, SystemReport, DimensionReport (#177);
@@ -83,6 +83,7 @@ SCHEMA_VERSION = "0.1.30"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84)
 # 0.1.28: FieldPlan (#471)
 # 0.1.29: SystemField with GridlessField and LogEntry (#473); 0.1.30: NonseqBalance roulette,
 # target, scattered, NonseqRayPath scattered, PathEnd ROULETTE (#459)
+# 0.1.31: NonseqFaces mesh, FaceKind MESH (#460)
 _VERSION = re.compile(r"0\.1\.[0-9]+")
 
 # Attributes per bound class (raytatouille._core), in output order. "name=method()" calls a
@@ -205,7 +206,7 @@ _FIELDS: dict[str, tuple[str, ...]] = {
                       "pointer", "to_global", "events", "rays_counted", "weight_counted",
                       "outside_grid", "vignetted", "not_reached"),
     # non-sequential trace (ADR 0057, point 10; Nachtrag PR 6, #450)
-    "NonseqFaces": ("kind", "surface", "surface_id", "element", "segment"),
+    "NonseqFaces": ("kind", "surface", "surface_id", "element", "segment", "mesh"),
     "NonseqDetectorField": ("name", "kind", "value", "hits", "weights", "cell_size", "row_edges",
                             "col_edges"),
     "NonseqBalance": ("source", "detected", "absorbed", "volume", "escaped", "cut",
@@ -615,6 +616,13 @@ def load_json(text: str) -> Result:
         # the tracks roulette, target and scattered are 0 and no path step is scattered; the
         # keys go in the order of to_dict.
         data = _nonseq_without_scattering(data)
+    if type_name == "NonseqResult" and minor < 31:
+        # Nested in NonseqResult (#460, ADR 0061, point 7): before 0.1.31 no face was a mesh,
+        # so the column mesh is None for every face, after segment.
+        faces = data.get("faces")
+        if isinstance(faces, dict) and "mesh" not in faces:
+            n = len(faces.get("kind", []))
+            data = {**data, "faces": {**faces, "mesh": [None] * n}}
     return Result(type_name, version, data)
 
 

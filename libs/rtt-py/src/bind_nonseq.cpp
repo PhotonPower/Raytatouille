@@ -117,7 +117,9 @@ void bind_nonseq(nb::module_& m) {
       .value(io::result_name(FaceKind::Stop).data(), FaceKind::Stop,
              "Surface of a stop with its absorbing screen.")
       .value(io::result_name(FaceKind::Detector).data(), FaceKind::Detector,
-             "Surface of a detector element.");
+             "Surface of a detector element.")
+      .value(io::result_name(FaceKind::Mesh).data(), FaceKind::Mesh,
+             "A triangle mesh body (ADR 0061): one face for all its triangles.");
   nb::enum_<PathEnd>(m, "PathEnd", "How a non-sequential ray path ends (ADR 0057, point 8).")
       .value(io::result_name(PathEnd::Detected).data(), PathEnd::Detected,
              "Absorbed by a detector face.")
@@ -147,24 +149,43 @@ void bind_nonseq(nb::module_& m) {
       .def_prop_ro(
           "surface_id",
           [](const Faces& t) {
-            std::vector<std::string> v;
+            std::vector<std::optional<std::string>> v;
             v.reserve(t.points.size());
-            for (const FaceInfo& f : t.points) v.push_back(f.surface_id);
+            for (const FaceInfo& f : t.points) {
+              v.push_back(f.kind == FaceKind::Mesh ? std::nullopt
+                                                   : std::optional<std::string>(f.surface_id));
+            }
             return v;
           },
-          "Id of the surface (for a mantle or ring shoulder: the first surface of its segment).")
+          "Id of the surface (for a mantle or ring shoulder: the first surface of its segment); "
+          "None for a mesh.")
       .def_prop_ro(
           "element",
           [](const Faces& t) {
-            std::vector<std::string> v;
+            std::vector<std::optional<std::string>> v;
             v.reserve(t.points.size());
-            for (const FaceInfo& f : t.points) v.push_back(f.element);
+            for (const FaceInfo& f : t.points) {
+              v.push_back(f.kind == FaceKind::Mesh ? std::nullopt
+                                                   : std::optional<std::string>(f.element));
+            }
             return v;
           },
-          "Name of the owning element.");
+          "Name of the owning element; None for a mesh.")
+      .def_prop_ro(
+          "mesh",
+          [](const Faces& t) {
+            std::vector<std::optional<std::string>> v;
+            v.reserve(t.points.size());
+            for (const FaceInfo& f : t.points) {
+              v.push_back(f.kind == FaceKind::Mesh ? std::optional<std::string>(f.mesh_name)
+                                                   : std::nullopt);
+            }
+            return v;
+          },
+          "Name of the mesh (nonsequential.meshes, ADR 0061) for a mesh face; None otherwise.");
   column<std::uint32_t>(
       faces, "surface", [](const FaceInfo& f) { return f.surface; },
-      "Index of that surface in the compiled system (copy).");
+      "Index of that surface in the compiled system; 4294967295 (2^32 - 1) for a mesh (copy).");
   column<std::uint32_t>(
       faces, "segment", [](const FaceInfo& f) { return f.segment; },
       "Segment j of a mantle or ring shoulder; 0 otherwise (copy).");

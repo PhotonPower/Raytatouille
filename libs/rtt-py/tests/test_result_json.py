@@ -198,6 +198,12 @@ CASES: dict[str, tuple[str, Case, Guard]] = {
         p["rays"] for e in _ends(d) for p in e["paths"]
         if p["kinds"][:1] == ["REFLECT"] and p["faces"]["values"][:1] == [0]
         and p["scattered"]["values"][:1] == [True]) >= 5),
+    # a triangle mesh (ADR 0061, #460 PR 4): the cube from Nurbforge as a MESH face with its name
+    "nonseq_mesh": ("NonseqResult", lambda s: _m9("mesh_cube"),
+                    lambda d: d["faces"]["kind"][-1] == "MESH" and d["faces"]["mesh"][-1] == "cube"
+                    and d["faces"]["surface"]["values"][-1] == 2**32 - 1
+                    and d["faces"]["surface_id"][-1] is None
+                    and sum(d["balance"]["detected"]["values"]) > 0.9),
 }
 
 

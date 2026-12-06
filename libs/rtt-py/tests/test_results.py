@@ -225,10 +225,10 @@ def test_round_trip_is_bit_identical(name: str, singlet: rt.CompiledSystem,
     envelope = json.loads(text, parse_constant=no_constants)  # standard JSON only
     assert list(envelope) == ["format", "schema_version", "type", "data"]
     assert envelope["format"] == "raytatouille-result"
-    assert envelope["schema_version"] == rt.results.SCHEMA_VERSION == "0.1.30"
+    assert envelope["schema_version"] == rt.results.SCHEMA_VERSION == "0.1.31"
     assert envelope["type"] == name
     loaded = rt.results.load_json(text)
-    assert (loaded.type, loaded.schema_version) == (name, "0.1.30")
+    assert (loaded.type, loaded.schema_version) == (name, "0.1.31")
     same(loaded.data, data)
 
 
@@ -446,7 +446,7 @@ def test_trace_stats_carry_the_evanescent_status(singlet: rt.CompiledSystem) -> 
     rays.status[1] = int(rt.trace.RayStatus.EVANESCENT)
     stats = rt.trace.trace(singlet, rays, path="main")
     loaded = rt.results.load_json(stats.to_json())
-    assert loaded.schema_version == rt.results.SCHEMA_VERSION == "0.1.30"
+    assert loaded.schema_version == rt.results.SCHEMA_VERSION == "0.1.31"
     counts = list(loaded.data["rays"])
     assert len(counts) == 8
     assert counts[int(rt.trace.RayStatus.EVANESCENT)] == 1
@@ -545,7 +545,7 @@ def test_two_digit_version_is_a_number(singlet: rt.CompiledSystem) -> None:
     0.1.9 as a number, older as a string. A RayBatch file without q (added in 0.1.9) must fail at
     0.1.10 as at 0.1.9, and only an older file (0.1.8, also 0.1.1) reads with the rule."""
     g = rt.analysis.interferogram(singlet, 0, 0, field=1, rays="fan_y:3")
-    assert rt.results.load_json(g.to_json()).schema_version == "0.1.30"
+    assert rt.results.load_json(g.to_json()).schema_version == "0.1.31"
     rays, _ = traced_with_q(singlet)
     envelope = json.loads(rays.to_json())
     del envelope["data"]["q"]
@@ -601,3 +601,17 @@ def test_older_nonseq_result_reads_without_scattering() -> None:
         assert list(p)[:4] == ["faces", "kinds", "orders", "scattered"]
         assert p["scattered"].dtype == np.bool_ and not p["scattered"].any()
         assert p["scattered"].shape == p["orders"].shape
+
+
+def test_older_nonseq_result_reads_without_meshes() -> None:
+    # Reading rule of NonseqResult before 0.1.31 (#460, ADR 0061, point 7; ADR 0023 addendum):
+    # no face was a mesh, so the column mesh is None for every face, after segment.
+    text = (REFERENCE_DIR / "results" / "NonseqResult.result.json").read_text(encoding="utf-8")
+    doc = json.loads(text)
+    doc["schema_version"] = "0.1.30"
+    del doc["data"]["faces"]["mesh"]
+    loaded = rt.results.load_json(json.dumps(doc))
+    faces = loaded.data["faces"]
+    assert list(faces) == ["kind", "surface", "surface_id", "element", "segment", "mesh"]
+    assert len(faces["kind"]) > 0  # guard: the example has faces
+    assert faces["mesh"] == [None] * len(faces["kind"])

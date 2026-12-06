@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -57,7 +58,7 @@ TEST_CASE("strings, NaN and the envelope as json.dumps (ADR 0052, point 1)", "[i
   r.history = {it};
   const std::string text = rtt::io::to_result_json(r);
   CHECK(text.starts_with(
-      R"({"format": "raytatouille-result", "schema_version": "0.1.30", "type": "OptimResult", )"
+      R"({"format": "raytatouille-result", "schema_version": "0.1.31", "type": "OptimResult", )"
       // An ordinary literal: MSVC reads \u in a raw string literal as a universal character name.
       "\"data\": {\"status\": \"CANCELLED\", \"patch\": \"a\\\"b\\\\c\\n\\u0001"
       "\x7f\xc3\xa9\xe2\x80\xa8\""));
@@ -105,7 +106,7 @@ TEST_CASE("the enums of NonseqResult have one distinct name per member (ADR 0057
   check({rtt::io::result_name(FaceKind::Body), rtt::io::result_name(FaceKind::Mantle),
          rtt::io::result_name(FaceKind::Shoulder), rtt::io::result_name(FaceKind::Thin),
          rtt::io::result_name(FaceKind::Mirror), rtt::io::result_name(FaceKind::Stop),
-         rtt::io::result_name(FaceKind::Detector)});
+         rtt::io::result_name(FaceKind::Detector), rtt::io::result_name(FaceKind::Mesh)});
   using rtt::nonseq::PathEnd;
   check({rtt::io::result_name(PathEnd::Detected), rtt::io::result_name(PathEnd::Absorbed),
          rtt::io::result_name(PathEnd::Escaped), rtt::io::result_name(PathEnd::Cut),
@@ -140,4 +141,25 @@ TEST_CASE("PathEnd::Roulette has its own name (ADR 0060, point 7; result format 
       rtt::io::result_name(PathEnd::NotModelled), rtt::io::result_name(PathEnd::Roulette)};
   CHECK(names.size() == 6);
   CHECK(rtt::io::result_name(PathEnd::Roulette) == "ROULETTE");
+}
+
+TEST_CASE("a mesh face: surface 2^32 - 1, surface_id and element null, the mesh name (0.1.31)",
+          "[io][result_json]") {
+  // ADR 0061, point 7, and the decision on #460: the columns of NonseqFaces stay typed; a mesh
+  // face has the sentinel 4294967295 as surface, null as surface_id and element, and its name in
+  // the column mesh, which is null for every other face.
+  using rtt::nonseq::FaceInfo;
+  using rtt::nonseq::FaceKind;
+  rtt::nonseq::NonseqResult r;
+  r.wavelengths_um = {0.5876};
+  r.faces = {FaceInfo{FaceKind::Detector, 3, "IMG", "image", 0, rtt::nonseq::kNoFace, {}},
+             FaceInfo{FaceKind::Mesh, rtt::nonseq::kNoFace, {}, {}, 0, 0, "cube"}};
+  const nlohmann::json j = nlohmann::json::parse(rtt::io::to_result_json(r));
+  CHECK(j["schema_version"] == "0.1.31");
+  const nlohmann::json& f = j["data"]["faces"];
+  CHECK(f["kind"] == nlohmann::json::array({"DETECTOR", "MESH"}));
+  CHECK(f["surface"]["values"] == nlohmann::json::array({3, 4294967295U}));
+  CHECK(f["surface_id"] == nlohmann::json::array({"IMG", nullptr}));
+  CHECK(f["element"] == nlohmann::json::array({"image", nullptr}));
+  CHECK(f["mesh"] == nlohmann::json::array({nullptr, "cube"}));
 }

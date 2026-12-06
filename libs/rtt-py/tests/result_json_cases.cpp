@@ -217,6 +217,9 @@ void run_result_json_cases(const fs::path& reference_dir,
     const coating::CoatingLibrary no_coatings;
     const CompiledSystem table_cs = compile::compile(table, plain, no_coatings, bsdfs);
     write(out, "nonseq_table", io::to_result_json(nonseq::trace(table_cs, section(table))));
+    // A triangle mesh (ADR 0061; #460 PR 4): the cube from Nurbforge, a MESH face with its name,
+    // surface 2^32 - 1 and null surface_id and element.
+    nonseq_case("nonseq_mesh", io::load_system(reference_dir / "m9/mesh_cube.rtt.json"));
   });
 }
 

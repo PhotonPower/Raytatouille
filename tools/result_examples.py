@@ -118,13 +118,21 @@ def system_field() -> Any:
 def nonseq_result() -> Any:
     """m9/plate_scatter with 20 start rays and every path in the report: Gauss and ABg scattering
     with target aid and Russian roulette, so that the balance holds the tracks scattered,
-    roulette and target and the path report scattered steps (#459)."""
+    roulette and target and the path report scattered steps (#459); and an absorbing cube mesh
+    beside the plate, so that the faces hold a MESH face with its name (#460)."""
     import raytatouille as rt
 
+    cube = [[k & 1, (k >> 1) & 1, (k >> 2) & 1] for k in range(8)]
+    triangles = [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7],
+                 [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]]
+    mesh = rt.nonseq.mesh_from_arrays(cube, triangles, name="absorber",
+                                      interaction={"type": "absorber"},
+                                      pose={"position": [30.0, 0.0, 5.0]})
     system = rt.load(REFERENCE / "m9" / "plate_scatter.rtt.json")
     system = rt.apply_patch(system, [
         {"op": "replace", "path": "/nonsequential/sources/0/rays", "value": 20},
-        {"op": "add", "path": "/nonsequential/report_min_share", "value": 0.0}])
+        {"op": "add", "path": "/nonsequential/report_min_share", "value": 0.0},
+        {"op": "add", "path": "/nonsequential/meshes", "value": [mesh]}])
     return rt.nonseq.trace(system, threads=1)
 
 
