@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -755,4 +756,47 @@ TEST_CASE("LM: the difference step scales with the start of a variable without b
   const LmResult small = levenberg_marquardt(linear, 1, {0.01}, free_bounds(1));
   CHECK(small.stalled[0] == 0);
   CHECK(std::abs(small.p[0] - 0.02) <= 1e-12);
+}
+
+TEST_CASE("LM: zero_start_scales sets the step of a start at 0 without bounds (#493)",
+          "[optim][lm]") {
+  // ADR 0030, addendum #493: f(p) = sin(p / 1e-8) - 0.5 varies on the scale 1e-8, its root next
+  // to 0 is p = 1e-8 pi / 6. With s = 1e-8 the step is cbrt(eps_f) 1e-8 and the central
+  // difference sees the slope; with s = 1 (no entry) the step spans about 100 periods and the
+  // difference quotient is meaningless, so the run does not reach the root.
+  const auto wave = [](std::span<const double> p, std::span<double> out) {
+    out[0] = std::sin(p[0] / 1e-8) - 0.5;
+    return true;
+  };
+  const double root = 1e-8 * std::numbers::pi / 6.0;
+  LmOptions scaled;
+  scaled.zero_start_scales = {1e-8};
+  const LmResult with = levenberg_marquardt(wave, 1, {0.0}, free_bounds(1), scaled);
+  CHECK(std::abs(with.p[0] - root) <= 1e-7 * root);  // the step test xtol = 1.5e-8, margin 7
+  const LmResult without = levenberg_marquardt(wave, 1, {0.0}, free_bounds(1));
+  CHECK(std::abs(without.p[0] - root) > 1e-3 * root);
+  // with bounds the scale is 1 whatever the entry (theta is not the variable itself)
+  const LmResult bounded =
+      levenberg_marquardt(wave, 1, {0.0}, std::vector<Bounds>{Bounds{-1.0, 1.0}}, scaled);
+  const LmResult bounded_plain =
+      levenberg_marquardt(wave, 1, {0.0}, std::vector<Bounds>{Bounds{-1.0, 1.0}});
+  CHECK(bounded.p[0] == bounded_plain.p[0]);
+  // a start at 0 is never reported as stalled, also with a step below the resolution of f
+  const auto shifted = [](std::span<const double> p, std::span<double> out) {
+    out[0] = (1.0 + p[0]) - 1.5;
+    return true;
+  };
+  LmOptions tiny;
+  tiny.zero_start_scales = {1e-30};
+  const LmResult stuck = levenberg_marquardt(shifted, 1, {0.0}, free_bounds(1), tiny);
+  CHECK(stuck.changed[0] == 0);
+  CHECK(stuck.stalled[0] == 0);
+  // input checks: one entry per variable, finite and > 0
+  for (const std::vector<double>& bad :
+       {std::vector<double>{1.0, 1.0}, std::vector<double>{0.0}, std::vector<double>{-1.0},
+        std::vector<double>{std::numeric_limits<double>::infinity()}}) {
+    LmOptions o;
+    o.zero_start_scales = bad;
+    CHECK_THROWS_AS(levenberg_marquardt(wave, 1, {0.0}, free_bounds(1), o), std::invalid_argument);
+  }
 }

@@ -217,6 +217,9 @@ OptimResult run(const model::System& system,
   lm_options.gtol = options.gtol;
   lm_options.tau = options.tau;
   lm_options.function_precision = options.function_precision;
+  // the scale of a start at 0 from the surface (ADR 0030, addendum #493)
+  lm_options.zero_start_scales.reserve(variables.size());
+  for (const Variable& v : variables) lm_options.zero_start_scales.push_back(v.zero_scale);
   // The solver takes the constraints as the last residuals (ADR 0056, point 8): `order` lists the
   // merit residuals in the solver's order, the others first in their order, then the
   // constraints; each with the tolerance eps_c max(|t|, 1).

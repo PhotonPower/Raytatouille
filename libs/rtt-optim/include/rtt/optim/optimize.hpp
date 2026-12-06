@@ -43,17 +43,20 @@ struct OptimizeOptions {
   double tau = 1e-3;                    ///< mu_0 = tau max diag(J^T J) (point 7)
   /// eps_f, the relative noise of a merit evaluation (point 9). It sets only the step of the
   /// central differences, h = eps_f^(1/3) max(|theta|, s) in internal values theta, with the
-  /// scale s = |theta| at the start for a variable without bounds (1 for a start at 0 or with
-  /// bounds; ADR 0030, addendum #448). A tiny start such as 1e-18 gives a tiny step: a variable
-  /// that should be 0 belongs at exactly 0 (warning optim.variable_stalled otherwise);
-  /// it is not a convergence test (those are ftol, xtol and gtol). The default 1e-9 gives
-  /// h = 1e-3 max(|theta|, s): a thousandth of the start value of a variable without bounds, e.g.
-  /// 1.7e-5 /mm for a curvature of 0.017 /mm, and 1e-3 in its unit for a start at 0. With two
-  /// bounds a, b the external step is about (b - a)/2 cos(theta) h, so wide bounds widen it; with
-  /// one bound it is at most h. If the merit function changes over less than h (e.g. a working
-  /// distance against a depth of focus of 0.6 um at NA 0.95), the Jacobian sees only the average; a
-  /// smaller eps_f makes h smaller, but must stay above the noise of the evaluation (real aiming),
-  /// else the noise dominates the Jacobian (ADR 0030, addendum #281).
+  /// scale s = |theta| at the start for a variable without bounds (1 with bounds; ADR 0030,
+  /// addendum #448); for a start at exactly 0 without bounds s = 1 in its unit, but
+  /// 1 mm / r_max^p for the coefficient of r^p of an even or odd asphere, toroid or cylinder
+  /// (r_max the rim radius of the aperture of its surface; addendum #493). A tiny start such as
+  /// 1e-18 gives a tiny step: a variable that should be 0 belongs at exactly 0 (warning
+  /// optim.variable_stalled otherwise); it is not a convergence test (those are ftol, xtol and
+  /// gtol). The default 1e-9 gives h = 1e-3 max(|theta|, s): a thousandth of the start value of a
+  /// variable without bounds, e.g. 1.7e-5 /mm for a curvature of 0.017 /mm, and 1e-3 s for a start
+  /// at 0 (a sag change of 1e-3 mm at the rim for an asphere coefficient). With two bounds a, b the
+  /// external step is about (b - a)/2 cos(theta) h, so wide bounds widen it; with one bound it is
+  /// at most h. If the merit function changes over less than h (e.g. a working distance against a
+  /// depth of focus of 0.6 um at NA 0.95), the Jacobian sees only the average; a smaller eps_f
+  /// makes h smaller, but must stay above the noise of the evaluation (real aiming), else the noise
+  /// dominates the Jacobian (ADR 0030, addendum #281).
   double function_precision = kMeritPrecision;
   /// Aiming of every ray of the merit function, also of the parabasal rays of a trial (ADR 0030,
   /// addendum #291), as `aiming` of the analyses; real by default, bit for bit as before.

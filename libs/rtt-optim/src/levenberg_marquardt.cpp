@@ -101,6 +101,12 @@ void check_input(const Residuals& residuals,
   if (!finite(o.function_precision) || !(o.function_precision > 0.0)) {
     fail("function_precision must be finite and > 0");
   }
+  if (!o.zero_start_scales.empty()) {
+    if (o.zero_start_scales.size() != p0.size()) fail("one zero_start_scales entry per variable");
+    for (const double z : o.zero_start_scales) {
+      if (!finite(z) || !(z > 0.0)) fail("zero_start_scales must be finite and > 0");
+    }
+  }
   const std::size_t p = o.constraint_tolerances.size();
   if (p > 0) {
     if (p >= m) fail("at least one residual besides the constraints is needed");
@@ -187,13 +193,16 @@ class Run {
     for (std::size_t j = 0; j < n_; ++j) theta0_[j] = to_internal(p0_[j], bounds_[j]);
     theta_ = theta0_;
     // Scale of the difference step (ADR 0030, addendum #448): |theta_j| at the start for a
-    // variable without bounds (theta = p); 1 for a start at 0 and for a variable with bounds,
+    // variable without bounds (theta = p); 1 for a variable with bounds,
     // where theta is an angle (two bounds) or about sqrt(2 * distance to the bound) (one bound),
     // neither a scale of the variable.
+    // Addendum #493: a start at 0 without bounds takes the scale of the variable given by the
+    // caller (1 mm / r_max^p for an asphere coefficient), 1 without one.
     scale_.resize(n_);
     for (std::size_t j = 0; j < n_; ++j) {
       const bool bounded = bounds_[j].min.has_value() || bounds_[j].max.has_value();
-      scale_[j] = (bounded || theta0_[j] == 0.0) ? 1.0 : std::abs(theta0_[j]);
+      const double zero = options_.zero_start_scales.empty() ? 1.0 : options_.zero_start_scales[j];
+      scale_[j] = bounded ? 1.0 : (theta0_[j] == 0.0 ? zero : std::abs(theta0_[j]));
     }
   }
 
@@ -287,7 +296,8 @@ class Run {
 // error eps_f |f| / h. Their sum is smallest for h = (3 eps_f |f| / |f'''|)^(1/3), so h is
 // proportional to eps_f^(1/3) when |f| / |f'''| is of the order max(|theta|, s)^3 with s the
 // scale on which f varies. s_j is |theta_j| at the start (a curvature of 0.017/mm varies on its
-// own scale, not on 1/mm) for a variable without bounds, 1 for a start at 0 and with bounds. Model:
+// own scale, not on 1/mm) for a variable without bounds, the scale of the caller for a start at 0
+// (1 mm / r_max^p for an asphere coefficient, addendum #493; 1 without one), 1 with bounds. Model:
 // the forward difference of MINPACK-1, section 2.4, with h = sqrt(EPSFCN) |x| (sqrt for the forward
 // difference). The denominator is the difference of the two points as represented, (theta + h) -
 // (theta - h), so the rounding of theta +- h does not enter the slope.
@@ -443,7 +453,8 @@ LmResult Run::finish(LmStatus status) {
     r.at_bound[j] = at_bound(r.p[j], bounds_[j]) ? 1 : 0;
     // Addendum #448: a small start (scale < 1) that did not move although the start Jacobian saw
     // it as nothing (a zero column: the step lies below the resolution of f) or gave it a gradient.
-    if (r.changed[j] == 0 && scale_[j] < 1.0 && !g_start_.empty() &&
+    // A start at 0 is never reported, also with a scale < 1 from addendum #493.
+    if (r.changed[j] == 0 && theta0_[j] != 0.0 && scale_[j] < 1.0 && !g_start_.empty() &&
         (zero_column_start_[j] != 0 || g_start_[j] != 0.0)) {
       r.stalled[j] = 1;
     }
