@@ -3609,7 +3609,11 @@ parallel und bitgleich für jede Threadzahl. Der Schritt im inneren Wert $\theta
 (ohne Grenzen ihr Wert selbst, mit Grenzen der transformierte) ist
 $h = \varepsilon_f^{1/3} \max(|\theta|, s)$ mit $\varepsilon_f$ = \code{function_precision}; die
 Skala $s$ ist bei einer Variablen ohne Grenzen ihr Startwert $|\theta_0|$, bei Startwert 0 gleich 1
-in ihrer Einheit und bei Grenzen gleich 1 im transformierten Wert (ADR~0030, Nachtrag \#448).
+in ihrer Einheit und bei Grenzen gleich 1 im transformierten Wert (ADR~0030, Nachtrag \#448). Ein
+Asphärenkoeffizient von $r^p$ (gerade und ungerade Asphäre, Torus, Zylinder) mit Startwert 0
+bekommt $s = 1\,\mathrm{mm}/r_\mathrm{max}^p$ mit dem Randradius $r_\mathrm{max}$ der Apertur
+seiner Fläche; der Schritt ändert die Pfeilhöhe am Rand dann um etwa $10^{-3}$\,mm
+(Nachtrag \#493).
 Kleine Variablen wie Krümmungen werden so genau getroffen. Bleibt eine Variable ohne Grenzen mit
 $0 < |\theta_0| < 1$ im ganzen Lauf unverändert und war ihre Spalte der Jacobi-Matrix am Start 0
 (der Schritt zu klein für eine sichtbare Wirkung) oder ihr Gradient dort nicht 0, warnt
@@ -4632,8 +4636,9 @@ Wellenfront statt Spot (\code{rt.analysis.opd_points} braucht dieselbe Zielung; 
         Wellenfront-Generator), keine Feldkurven, Farbfehler und Geister-Startstrahlen; es laufen
         Strahlen, Spot, Strahl-Operanden und der Spot-Generator.
   \item \textbf{Keine globale Optimierung}; Levenberg-Marquardt findet das nächste lokale
-        Minimum. Variablen mit Startwert 0 (etwa Asphärenkoeffizienten) differenziert der Löser
-        mit dem festen Schritt $\varepsilon_f^{1/3}$ in ihrer Einheit.
+        Minimum. Variablen mit Startwert 0 differenziert der Löser mit dem Schritt
+        $\varepsilon_f^{1/3}$ in ihrer Einheit; nur Asphärenkoeffizienten bekommen eine Skala aus
+        der Apertur ihrer Fläche (ohne Apertur ebenfalls der feste Schritt).
   \item \textbf{Toleranzierung:} keine Korrelationen zwischen Toleranzen, Flächenfehler nur als
         Zernike-Terme, Strehl und MTF nicht als Kriterien, keine Materialtoleranz für Kristalle
         und Metalle.

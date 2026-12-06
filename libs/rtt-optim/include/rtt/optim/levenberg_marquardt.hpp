@@ -45,9 +45,13 @@ struct LmOptions {
   double tau = 1e-3;
   /// eps_f: absolute noise of the residuals relative to the fixed scale ||f(theta_0)||_inf;
   /// sets the central-difference step h_j = eps_f^(1/3) max(|theta_j|, s_j) with s_j = |theta_j| at
-  /// the start for a variable without bounds, 1 for a start at 0 or with bounds (ADR 0030,
-  /// addendum #448). Default eps_M.
+  /// the start for a variable without bounds, zero_start_scales[j] (1 if empty) for a start at 0
+  /// without bounds, and 1 with bounds (ADR 0030, addenda #448 and #493). Default eps_M.
   double function_precision = 2.220446049250313e-16;
+  /// Scale s_j of a variable that starts at exactly 0 without bounds, in its unit, finite and
+  /// > 0 (ADR 0030, addendum #493; optimize gives 1 mm / r_max^p for an asphere coefficient).
+  /// Empty (the default): 1 for every variable, as before #493. Otherwise one entry per variable.
+  std::vector<double> zero_start_scales;
   /// Equality constraints (ADR 0056): one absolute tolerance per constraint (> 0, finite, in the
   /// unit of its residual). With p entries the last p residuals are the constraints g, the first
   /// m - p (at least one) the residuals f of F. A state counts as feasible if |g_i| <= tolerance_i
