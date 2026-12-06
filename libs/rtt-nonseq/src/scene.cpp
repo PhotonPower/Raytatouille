@@ -861,6 +861,9 @@ class SceneBuilder {
     s.to_local = sm.to_global.inverse();
     s.interaction = sm.interaction;
     s.coating = sm.coating;
+    s.scatter = sm.scatter;
+    s.reflect_table = sm.reflect_table;
+    s.transmit_table = sm.transmit_table;
     scene_.surfaces_.push_back(std::move(s));
     Face face;
     face.kind = FaceKind::Mesh;

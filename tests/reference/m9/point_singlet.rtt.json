@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.16.0",
+  "schema_version": "0.17.0",
   "name": "M9 case 4: point source (cone 8 deg) 50 mm before the singlet; the hits match the sequential trace",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [

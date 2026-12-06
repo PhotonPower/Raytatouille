@@ -9,7 +9,7 @@ rtt_target_defaults(rtt_compile LIBRARY)
 if(RTT_BUILD_TESTS)
   # rtt::io only loads the reference systems in the tests; the library does not depend on it.
   rtt_add_test(rtt_compile_tests
-    SOURCES tests/test_compile.cpp tests/test_media.cpp tests/test_coatings.cpp tests/test_layout.cpp
+    SOURCES tests/test_compile.cpp tests/test_compile_mesh.cpp tests/test_media.cpp tests/test_coatings.cpp tests/test_layout.cpp
             tests/test_diagnostic_codes.cpp tests/test_errors.cpp tests/test_ghosts.cpp
             tests/test_migration.cpp tests/test_crystal.cpp tests/test_object_medium.cpp
             tests/test_relative_placement.cpp tests/test_configurations.cpp

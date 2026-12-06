@@ -27,7 +27,7 @@ from raytatouille import model
 #: Every optional key is missing, so each first instance of a class in this system carries the
 #: parser's defaults. Required keys have arbitrary values; the stop-size aperture has no value.
 DEFAULTS_TEXT = """{
-  "schema_version": "0.16.0",
+  "schema_version": "0.17.0",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.5}],
   "aperture": {"type": "stop_size"},
@@ -282,6 +282,7 @@ NONSEQ_DEFAULTS: dict[str, Any] = {
                   {"name": "F", "kind": "intensity"}],
     "bodies": [{"element": "L"}],
     "stops": [{"element": "L"}],
+    "meshes": [{"name": "M", "nodes": [], "triangles": []}],  # schema 0.17 (ADR 0061)
 }
 for _section in ({}, NONSEQ_DEFAULTS):  # first the empty section: Nonsequential's defaults
     for _cls, _obj in first_instances(rt.System.from_json(json.dumps(
@@ -377,6 +378,18 @@ def check(expected: Any, actual: Any, where: str) -> None:
                 check(value["sphere"], target, f"{at}/sphere")
                 assert len(value) == 1, at
             covered.add("target")
+        elif key == "material" and isinstance(actual, model.NonseqMesh) and isinstance(value, dict):
+            # the crystal object of an element (ADR 0026), rejected by validate (ADR 0061)
+            assert actual.crystal is not None and actual.material is None, at
+            assert (actual.crystal.ordinary, actual.crystal.extraordinary) == (
+                value["ordinary"], value["extraordinary"]), at
+            covered |= {"material", "crystal"}
+        elif key in ("nodes", "triangles") and isinstance(actual, model.NonseqMesh):
+            # flat in the file, (N, 3) and (M, 3) arrays in Python (ADR 0061, point 8)
+            array = getattr(actual, key)
+            assert array.ndim == 2 and array.shape[1] == 3, at
+            assert array.reshape(-1).tolist() == value, at
+            covered.add(key)
         elif key == "roulette" and isinstance(actual, model.Nonsequential):
             assert set(value) == {"threshold"}, at
             check(value["threshold"], actual.roulette_threshold, f"{at}/threshold")

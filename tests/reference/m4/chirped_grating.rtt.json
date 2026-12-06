@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.16.0",
+  "schema_version": "0.17.0",
   "name": "Chirped transmission grating in vacuum, G(u) = 300 + 60 (u/5) - 8 (u/5)^2 lines/mm (ADR 0058); orders -1, 0 and +1",
   "units": {"length": "mm", "wavelength": "um"},
   "environment": {"medium": "VACUUM"},

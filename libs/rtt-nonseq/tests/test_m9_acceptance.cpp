@@ -365,3 +365,73 @@ TEST_CASE(
     CHECK(rtt::io::to_result_json(run(8)) == text);
   }
 }
+
+TEST_CASE("N2 case 1, m9/mesh_cube: the cube from Nurbforge is hit on its six faces",
+          "[nonseq][acceptance][m9][mesh]") {
+  // ADR 0061, point 9, case 1: the cube [-5, 5]^2 x [10, 20] made by Nurbforge 0.19.0
+  // (make_box, bem_mesh size 2.5, order 1; 272 vertices, 540 triangles, its vertices exactly on
+  // the face planes) and shifted by the pose 20 mm along z. Rays towards points of each face
+  // meet it at the analytic point with the outward normal, from outside, entering the glass;
+  // the run of the file transmits T = (1 - R)/(1 + R) at normal incidence (Whittaker and
+  // Gehring, arXiv:1012.3677, Eqs. (1)-(3); R from Byrnes, arXiv:1603.02720v5, Eqs. (1)-(6)),
+  // the beam missing the sides; and it is bitwise the same for 1, 2 and 8 threads (Monte Carlo).
+  const System sys = load("mesh_cube");
+  const Nonsequential& n = section(sys);
+  REQUIRE(n.meshes.size() == 1);
+  const CompiledSystem system = compiled(sys);
+  REQUIRE(system.meshes().size() == 1);
+  const rtt::compile::CompiledMesh& cm = system.meshes()[0];
+  CHECK(cm.triangles.size() == 540);
+  CHECK(system.media()[cm.medium].reference == "CONST:1.5");
+  CHECK((cm.to_global.translation() - Vec3(0.0, 0.0, 20.0)).norm() == 0.0);
+  const Scene scene = Scene::build(system, scene_options(system, n));
+  std::uint32_t mf = kNoFace;
+  for (std::uint32_t f = 0; f < scene.faces().size(); ++f) {
+    if (scene.faces()[f].kind == FaceKind::Mesh) mf = f;
+  }
+  REQUIRE(mf != kNoFace);
+  const Vec3 centre(0.0, 0.0, 35.0);
+  for (int axis = 0; axis < 3; ++axis) {
+    for (const double sign : {-1.0, 1.0}) {
+      Vec3 normal = Vec3::Zero();
+      normal[axis] = sign;
+      Vec3 off = Vec3::Zero();
+      off[(axis + 1) % 3] = 1.3;
+      off[(axis + 2) % 3] = -3.1;
+      for (const Vec3& p : {Vec3(centre + 5.0 * normal), Vec3(centre + 5.0 * normal + off)}) {
+        rtt::trace::RayState ray;
+        ray.pos = p + 4.0 * normal;
+        ray.dir = -normal;
+        const SceneHit h = scene.closest_hit(ray);
+        INFO("axis " << axis << " sign " << sign);
+        REQUIRE(h.status == rtt::geom::HitStatus::Hit);
+        CHECK(h.face == mf);
+        CHECK((h.point - p).norm() < 1e-12);
+        CHECK((h.normal - normal).norm() < 1e-15);
+        CHECK(h.from_positive);
+        CHECK(h.medium_beyond == cm.medium);
+      }
+    }
+  }
+  const double n0 = index_of(system, "AIR");
+  const double n1 = index_of(system, "CONST:1.5");
+  const double r = (n1 - n0) * (n1 - n0) / ((n1 + n0) * (n1 + n0));
+  const NonseqResult res = rtt::nonseq::trace(system, n);
+  const Balance& b = res.balance[0];
+  CHECK(std::abs(sum(b.detected) - (1.0 - r) / (1.0 + r)) < 1e-14);
+  CHECK(std::abs(b.escaped - 2.0 * r / (1.0 + r)) < 1e-14);
+  CHECK(res.events > 10 * res.rays);  // guard: the passes were followed
+  check_closed(res);
+  // determinism over three blocks of 4096 start rays with Monte Carlo (one branch per ray, so
+  // that the sanitizer build of the CI stays short; full splitting took minutes there)
+  Nonsequential many = n;
+  many.sources[0].rays = 8200;
+  many.splitting = rtt::model::NonseqSplitting::MonteCarlo;
+  const auto run = [&](int threads) {
+    oneapi::tbb::task_arena arena(threads);
+    return arena.execute([&] { return rtt::nonseq::trace(system, many); });
+  };
+  const std::string text = rtt::io::to_result_json(run(1));
+  CHECK(rtt::io::to_result_json(run(2)) == text);
+  CHECK(rtt::io::to_result_json(run(8)) == text);
+}

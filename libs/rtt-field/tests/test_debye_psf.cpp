@@ -59,7 +59,7 @@ CompiledSystem ideal_lens(double na, double f) {
   std::ostringstream text;
   text.precision(17);
   text
-      << R"({"schema_version": "0.16.0", "name": "ideal lens", "units": {"length": "mm",)"
+      << R"({"schema_version": "0.17.0", "name": "ideal lens", "units": {"length": "mm",)"
       << R"( "wavelength": "um"}, "environment": {"medium": "VACUUM"}, "wavelengths": [{"um": 0.5,)"
       << R"( "reference": true}], "aperture": {"type": "epd", "value": )" << 2.0 * a
       << R"(}, "fields": {"points": [{}]}, "root": {"type": "assembly", "name": "system",)"

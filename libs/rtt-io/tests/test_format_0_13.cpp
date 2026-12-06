@@ -59,8 +59,8 @@ std::vector<std::string> codes(const System& s) {
 
 }  // namespace
 
-TEST_CASE("schema version is 0.16.0", "[io][0.13]") {
-  REQUIRE(rtt::model::kSchemaVersion == "0.16.0");
+TEST_CASE("schema version is 0.17.0", "[io][0.13]") {
+  REQUIRE(rtt::model::kSchemaVersion == "0.17.0");
 }
 
 TEST_CASE("a constraint round-trips without a weight", "[io][0.13]") {
@@ -123,7 +123,7 @@ TEST_CASE("migration 0.12 -> 0.13: content unchanged, a constraint needs 0.13", 
   json j = json::parse(rtt::io::to_json(plain));
   j["schema_version"] = "0.12.0";
   const System read = rtt::io::parse_system(j.dump());
-  CHECK(read.schema_version == "0.16.0");
+  CHECK(read.schema_version == "0.17.0");
   CHECK(read == plain);
   json old = json::parse(rtt::io::to_json(constrained()));
   old["schema_version"] = "0.12.0";

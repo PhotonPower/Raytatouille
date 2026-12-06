@@ -1040,3 +1040,52 @@ def test_0_16_needs_the_current_version():
     doc["schema_version"] = "0.15.0"
     with pytest.raises(jsonschema.ValidationError):
         VALIDATOR.validate(doc)
+
+
+MESH = M9 / "mesh_cube.rtt.json"
+
+
+def _mesh(doc):
+    return doc["nonsequential"]["meshes"][0]
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: _mesh(d).update(interaction={"type": "coating", "name": "DEMO:AR_MGF2"}),
+    lambda d: _mesh(d).update(interaction={"type": "absorber"}),
+    lambda d: _mesh(d).update(scatter={"reflect": {"type": "lambert", "rho": 0.1}}),
+    lambda d: _mesh(d).update(relative_to="/root/children/0"),
+    lambda d: _mesh(d).pop("material"),
+    lambda d: _mesh(d).update(material={"ordinary": "B:O", "extraordinary": "B:E"}),
+], ids=["coating", "absorber", "scatter", "relative_to", "no_material", "crystal_for_validate"])
+def test_0_17_mesh_is_accepted(mutate):
+    # ADR 0061, point 2: interaction and scatter as at a surface; the material is checked by
+    # validate, not by the schema
+    doc = load(MESH)
+    mutate(doc)
+    VALIDATOR.validate(doc)
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: _mesh(d).pop("nodes"),
+    lambda d: _mesh(d).pop("triangles"),
+    lambda d: _mesh(d).pop("name"),
+    lambda d: _mesh(d)["triangles"].__setitem__(0, -1),
+    lambda d: _mesh(d)["triangles"].__setitem__(0, 1.5),
+    lambda d: _mesh(d)["nodes"].__setitem__(0, "x"),
+    lambda d: _mesh(d).update(optic_axis=[0, 0, 1]),
+    lambda d: _mesh(d).update(material={"ordinary": "B:O"}),
+    lambda d: _mesh(d).update(interaction="fresnel"),
+], ids=["no_nodes", "no_triangles", "no_name", "negative_index", "fractional_index",
+        "text_node", "optic_axis", "half_crystal", "text_interaction"])
+def test_0_17_mesh_errors_are_rejected(mutate):
+    doc = load(MESH)
+    mutate(doc)
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)
+
+
+def test_0_17_needs_the_current_version():
+    doc = load(MESH)
+    doc["schema_version"] = "0.16.0"
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)
