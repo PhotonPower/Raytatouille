@@ -55,7 +55,7 @@ def test_optimize_holds_the_constraint() -> None:
     assert abs(copied.operands[0].value - 100.0) > 1e-12 * 100.0  # content guard: loose enough
     # the result format: constraint from 0.1.25, False for an older file
     doc = json.loads(rt.results.to_json(result))
-    assert doc["schema_version"] == "0.1.30"
+    assert doc["schema_version"] == "0.1.31"
     assert doc["data"]["operands"][0]["constraint"] is True
     assert rt.results.load_json(json.dumps(doc)).data["operands"][0]["constraint"] is True
     old = json.loads(rt.results.to_json(result))

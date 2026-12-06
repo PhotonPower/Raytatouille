@@ -172,7 +172,7 @@
   \vfill
   \begin{tabular}{rl}
     Bibliothek: & \code{raytatouille} 1.1.0 (Git-Tag \code{v1.1.0}, PyPI)\\
-    Dateiformat: & Schema 0.17.0, Ergebnisformat 0.1.30\\
+    Dateiformat: & Schema 0.17.0, Ergebnisformat 0.1.31\\
     Python: & ab 3.10, NumPy ab 1.24, optional matplotlib ab 3.8\\
     Lizenz der Bibliothek: & MIT
   \end{tabular}
@@ -368,7 +368,7 @@ Formatieren als \code{rt.validate} und \code{System.to_json} zur Verfügung
 import raytatouille as rt
 print(rt.__version__)                      # 1.1.0
 print(rt.System().schema_version)          # 0.17.0 (Dateiformat, das geschrieben wird)
-print(rt.results.SCHEMA_VERSION)           # 0.1.30 (Ergebnisformat)
+print(rt.results.SCHEMA_VERSION)           # 0.1.31 (Ergebnisformat)
 \end{pycode}
 
 \section{Abhängigkeit im eigenen Projekt festlegen}
@@ -3451,6 +3451,44 @@ bsdfs.add_catalog("tests/catalogs/bsdf/demo.json")
 result = rt.nonseq.trace(system, bsdfs=bsdfs)
 \end{pycode}
 
+\section{Netzkörper}
+\label{sec:meshes}
+
+Ein Körper beliebiger Form ist ein geschlossenes Dreiecksnetz unter \code{nonsequential.meshes}
+(Schema~0.17, ADR~0061), zum Beispiel aus Nurbforge. Innen liegt sein Material, außen die
+Umgebung; jedes Dreieck hat seine eigene ebene Normale. Nur der nichtsequenzielle Tracer sieht
+Netze, sequenzielle Pfade und Analysen nicht.
+
+\begin{description}
+  \item[Ecken und Dreiecke] \code{nodes} in mm und \code{triangles} als 0-basierte Indizes, gegen
+        den Uhrzeigersinn von außen gesehen, in der Datei flach; \code{model.NonseqMesh} gibt
+        sie als NumPy-Arrays (N, 3) und (M, 3) zurück.
+  \item[Material und Interaktion] \code{material} wie bei Elementen (kein Kristall),
+        \code{interaction} und \code{scatter} wie an einer Fläche: \code{fresnel} (Standard),
+        \code{absorber}, \code{ideal_mirror} oder \code{coating} auf dem Material.
+  \item[Platzierung] \code{pose} und \code{relative_to} wie bei einer Quelle.
+  \item[Prüfung] \code{validate} lehnt offene, uneinheitlich orientierte, falsch geschachtelte
+        und zu große Netze ab (höchstens $2^{21}$ Dreiecke; Codes \code{nonsequential.mesh_*}).
+        Ein Hohlraum hat nach innen zeigende Normalen.
+\end{description}
+
+Strahlen genau auf einer Kante oder Ecke gehen nicht verloren: Melden mehrere Dreiecke denselben
+Treffer, gilt das mit dem kleinsten Index, wenn alle von derselben Seite getroffen werden;
+sonst streift der Strahl die Kante und läuft ohne Ereignis weiter. In der Flächentabelle des
+Ergebnisses erscheint ein Netz als eine Fläche der Art \code{MESH} mit dem Namen in
+\code{faces.mesh}; \code{surface_id} und \code{element} sind dort \code{None}.
+
+\begin{pycode}
+from nurbforge.mesh import bem_mesh               # Nurbforge mit gmsh, nicht Teil von Raytatouille
+m = bem_mesh(part, size=2.0, order=1)            # geschlossen, nach außen orientiert
+d = json.loads(system.to_json())
+d.setdefault("nonsequential", {}).setdefault("meshes", []).append(
+    rt.nonseq.mesh_from_arrays(m.nodes, m.triangles, name="Teil", material="SCHOTT:N-BK7"))
+system = rt.System.from_json(json.dumps(d))
+# oder aus einer STL-Datei (nur bitgleiche Ecken werden verschweißt):
+entry = rt.nonseq.mesh_from_stl("teil.stl", name="Teil", material="SCHOTT:N-BK7")
+\end{pycode}
+
 \section{\code{rt.nonseq.trace}}
 
 \begin{signatur}
@@ -4089,7 +4127,7 @@ Raytrace-Bericht: 3 Strahlen × 6 Slots
 {'ray': '0', 'slot': '3', 'surface': '2', 'y': '-9.345426510658275', 'z': '9.736750040831627', 'opl': '13.870551478840959', 'status': 'ALIVE'}
 {'ray': '0', 'slot': '4', 'surface': '3', 'y': '-9.088142950175145', 'z': '13.698007517376261', 'opl': '20.303263079100336', 'status': 'ALIVE'}
 {'ray': '0', 'slot': '5', 'surface': '4', 'y': '5.289730175124824', 'z': '110.614', 'opl': '118.30665051306643', 'status': 'ALIVE'}
-Ergebnisformat: SpotDiagram 0.1.30 | Schlüssel: ['field', 'wavelength', 'image_surface', 'chief', 'stats', 'rays_launched']
+Ergebnisformat: SpotDiagram 0.1.31 | Schlüssel: ['field', 'wavelength', 'image_surface', 'chief', 'stats', 'rays_launched']
 bitgleich: True
 \end{ausgabe}
 
@@ -5331,7 +5369,10 @@ Rechnet den Abschnitt \code{system.nonsequential} (Kapitel~\ref{chap:nonseq}); o
 Ausnahme. Das Modul enthält außerdem die Klassen des Ergebnisses (\code{NonseqResult},
 \code{NonseqDetectorField}, \code{NonseqBalance}, \code{NonseqFaces}, \code{NonseqPathReport},
 \code{NonseqPathEndpoint}, \code{NonseqRayPath}) und die Aufzählungen \code{FaceKind},
-\code{PathEnd} und \code{DetectorKind}.
+\code{PathEnd} und \code{DetectorKind}, dazu \code{mesh_from_arrays(nodes, triangles, *, name,
+material=None, interaction=None, pose=None, relative_to=None, scatter=None)} und
+\code{mesh_from_stl(path, *, name, ...)}. Beide geben einen Eintrag für
+\code{nonsequential.meshes} zurück (Abschnitt~\ref{sec:meshes}).
 
 \section{\code{rt.layout}}
 \begin{signatur}
@@ -5478,7 +5519,7 @@ through_focus(result: ThroughFocus, ax: Axes | None = None) -> Axes
 \end{signatur}
 \code{rt.reports} enthält außerdem die Spaltenfolgen \code{RAYTRACE_COLUMNS} und
 \code{DIMENSION_COLUMNS}; \code{rt.results} die Konstanten \code{FORMAT}
-(\code{"raytatouille-result"}), \code{SCHEMA_VERSION} (\code{"0.1.30"}) und \code{TYPES}.
+(\code{"raytatouille-result"}), \code{SCHEMA_VERSION} (\code{"0.1.31"}) und \code{TYPES}.
 
 \section{\code{rt.edit} und \code{rt.Editor}}
 \begin{signatur}
@@ -5616,7 +5657,8 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{NonseqBalance} & \code{source}, \code{detected}, \code{absorbed}, \code{volume}, \code{escaped}, \code{cut}, \code{not_modelled}, \code{passed} \\
 \code{NonseqBody} & \code{element}, \code{rim} \\
 \code{NonseqDetectorField} & \code{name}, \code{kind}, \code{value}, \code{hits}, \code{weights}, \code{cell_size}, \code{row_edges}, \code{col_edges} \\
-\code{NonseqFaces} & \code{kind}, \code{surface_id}, \code{element}, \code{surface}, \code{segment} \\
+\code{NonseqFaces} & \code{kind}, \code{surface_id}, \code{element}, \code{surface}, \code{segment}, \code{mesh} (Netz: Name, sonst \code{None}) \\
+\code{NonseqMesh} & \code{name}, \code{pose}, \code{relative_to}, \code{material}, \code{crystal}, \code{interaction}, \code{scatter}, \code{nodes} (N, 3), \code{triangles} (M, 3) \\
 \code{NonseqPathEndpoint} & \code{end}, \code{face}, \code{power}, \code{rays}, \code{paths} \\
 \code{NonseqPathReport} & \code{source}, \code{endpoints} \\
 \code{NonseqRayPath} & \code{faces}, \code{kinds}, \code{orders}, \code{rays}, \code{power}, \code{share} \\
@@ -5736,7 +5778,7 @@ Aufzählung & Werte \\ \midrule \endhead
 \code{EeCentre} & \code{REFERENCE}, \code{LINEAR_PHASE} \\
 \code{ElementKind} & \code{LENS}, \code{MIRROR}, \code{PLATE}, \code{THIN_ELEMENT}, \code{STOP}, \code{DETECTOR} \\
 \code{EventKind} & \code{REFRACT}, \code{REFLECT}, \code{TRANSMIT}, \code{ORDINARY}, \code{EXTRAORDINARY} \\
-\code{FaceKind} & \code{BODY}, \code{MANTLE}, \code{SHOULDER}, \code{THIN}, \code{MIRROR}, \code{STOP}, \code{DETECTOR} \\
+\code{FaceKind} & \code{BODY}, \code{MANTLE}, \code{SHOULDER}, \code{THIN}, \code{MIRROR}, \code{STOP}, \code{DETECTOR}, \code{MESH} \\
 \code{FieldType} & \code{ANGLE_DEG}, \code{OBJECT_HEIGHT}, \code{PARAXIAL_IMAGE_HEIGHT} \\
 \code{FirstOrderQuantity} & \code{EFL}, \code{BFL}, \code{IMAGE_F_NUMBER}, \code{MAGNIFICATION} \\
 \code{InterferogramArrival} & \code{BOTH}, \code{ONLY_A}, \code{ONLY_B}, \code{NONE} \\

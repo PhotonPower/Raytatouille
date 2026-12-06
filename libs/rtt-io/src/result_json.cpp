@@ -975,19 +975,37 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
     w.key("wavelengths_um");
     f64(w, r.wavelengths_um);
 
-    // NonseqFaces: kind, surface, surface_id, element, segment.
+    // NonseqFaces: kind, surface, surface_id, element, segment, mesh (0.1.31).
     w.key("faces");
     w.begin_object();
     w.key("kind");
     strings(r.faces, [](const nonseq::FaceInfo& f) { return result_name(f.kind); });
     w.key("surface");
     array(w, "uint32", {faces}, faces, [&](std::size_t i) { return r.faces[i].surface; });
+    // A mesh face (ADR 0061, point 7; decision on #460, 0.1.31): surface 2^32 - 1, surface_id
+    // and element null, the name of the mesh in "mesh"; null there for every other face.
+    const auto mesh = [](const nonseq::FaceInfo& f) { return f.kind == nonseq::FaceKind::Mesh; };
+    const auto strings_or_null = [&](const auto& get, bool for_mesh) {
+      w.begin_array();
+      for (const nonseq::FaceInfo& f : r.faces) {
+        if (mesh(f) == for_mesh) {
+          w.string(get(f));
+        } else {
+          w.null();
+        }
+      }
+      w.end_array();
+    };
     w.key("surface_id");
-    strings(r.faces, [](const nonseq::FaceInfo& f) -> std::string_view { return f.surface_id; });
+    strings_or_null([](const nonseq::FaceInfo& f) -> std::string_view { return f.surface_id; },
+                    false);
     w.key("element");
-    strings(r.faces, [](const nonseq::FaceInfo& f) -> std::string_view { return f.element; });
+    strings_or_null([](const nonseq::FaceInfo& f) -> std::string_view { return f.element; }, false);
     w.key("segment");
     array(w, "uint32", {faces}, faces, [&](std::size_t i) { return r.faces[i].segment; });
+    w.key("mesh");
+    strings_or_null([](const nonseq::FaceInfo& f) -> std::string_view { return f.mesh_name; },
+                    true);
     w.end_object();
 
     // NonseqDetectorField: name, kind, value, hits, weights, cell_size, row_edges, col_edges.
