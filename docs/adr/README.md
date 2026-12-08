@@ -70,7 +70,7 @@ Präzisierungen und Ergänzungen einer angenommenen Entscheidung kommen als dati
 | [0059](0059.md) | Bibliothek `rtt-field` – Felder mit Field Tracing (Schicht Auswertung, unabhängig von `rtt-analysis`; Nachtrag #285: Bausteine und Zielplattformen) | angenommen |
 | [0060](0060.md) | Oberflächenstreuung im nichtsequenziellen Tracer (M9, Stufe 2: Lambert, Gauß, ABg, tabellierte BSDF aus SpeckleBem) | angenommen |
 | [0061](0061.md) | Nichtsequenzielle Netzkörper aus Nurbforge-Geometrie (M9, Stufe 3; N2: Dreiecksnetz in `nonsequential.meshes`, Schnitt nach Woop) | angenommen |
-| [0062](0062.md) | Volumenstreuung im nichtsequenziellen Tracer (M9, Henyey-Greenstein, `volume_scatter` am Körper) | vorgeschlagen |
+| [0062](0062.md) | Volumenstreuung im nichtsequenziellen Tracer (M9, Henyey-Greenstein, `volume_scatter` am Körper) | angenommen |
 
 ## Vorlage
 
