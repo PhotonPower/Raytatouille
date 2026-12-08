@@ -286,7 +286,10 @@ void edit_form_keys(const json& e) {
         plain_pose(d["pose"], "/nonsequential/detectors/pose");
       }
     }
-    for (const json& b : n["bodies"]) has_keys(b, {"element", "rim"}, {}, "/nonsequential/bodies");
+    // ADR 0062, point 1 (schema 0.18): volume_scatter only as given
+    for (const json& b : n["bodies"]) {
+      has_keys(b, {"element", "rim"}, {"volume_scatter"}, "/nonsequential/bodies");
+    }
     for (const json& st : n["stops"]) {
       has_keys(st, {"element", "screen_scale"}, {}, "/nonsequential/stops");
     }
@@ -294,7 +297,7 @@ void edit_form_keys(const json& e) {
     // relative_to, material and scatter as given
     for (const json& m : n["meshes"]) {
       has_keys(m, {"name", "pose", "interaction", "nodes", "triangles"},
-               {"relative_to", "material", "scatter"}, "/nonsequential/meshes");
+               {"relative_to", "material", "scatter", "volume_scatter"}, "/nonsequential/meshes");
       plain_pose(m["pose"], "/nonsequential/meshes/pose");
     }
   }

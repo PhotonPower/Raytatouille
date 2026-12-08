@@ -1120,6 +1120,35 @@ std::vector<Case> cases() {
        [](System& s) { mesh(s).material.reset(); }},
       {"nonsequential.mesh_interaction", "/nonsequential/meshes/0/interaction",
        [](System& s) { mesh(s).interaction = rtt::model::IdealAntiReflection{}; }},
+      // validate: volume scattering (schema 0.18, ADR 0062, point 1)
+      {"nonsequential.volume_scatter_invalid", "/nonsequential/bodies/0/volume_scatter/mu_s",
+       [](System& s) {
+         nonseq(s).bodies = {{"L1", rtt::model::RimInteraction::Fresnel, {{0.0, {}}}}};
+       }},
+      {"nonsequential.volume_scatter_invalid", "/nonsequential/meshes/0/volume_scatter/phase/g",
+       [](System& s) {
+         mesh(s).volume_scatter = rtt::model::VolumeScatter{0.5, rtt::model::HenyeyGreenstein{1.0}};
+       }},
+      {"nonsequential.volume_scatter_crystal", "/nonsequential/bodies/0/volume_scatter",
+       [](System& s) {
+         Element& lens = element(s, 1);
+         lens.material.reset();
+         lens.crystal =
+             rtt::model::CrystalMaterial{"BIREFRINGENT:CALCITE", "BIREFRINGENT:CALCITE-E"};
+         lens.optic_axis = std::array<double, 3>{0.0, 0.0, 1.0};
+         nonseq(s).bodies = {{"L1", rtt::model::RimInteraction::Fresnel, {{0.5, {}}}}};
+       }},
+      {"nonsequential.volume_scatter_unreachable", "/nonsequential/bodies/0/volume_scatter",
+       [](System& s) {
+         for (auto& f : element(s, 1).surfaces) f.interaction = rtt::model::Absorber{};
+         nonseq(s).bodies = {{"L1", rtt::model::RimInteraction::Fresnel, {{0.5, {}}}}};
+       }},
+      {"nonsequential.volume_scatter_unreachable", "/nonsequential/meshes/0/volume_scatter",
+       [](System& s) {
+         rtt::model::NonseqMesh& m = mesh(s);
+         m.interaction = rtt::model::Absorber{};
+         m.volume_scatter = rtt::model::VolumeScatter{0.5, {}};
+       }},
       {"nonsequential.bins_invalid", "/nonsequential/detectors/0/pixels/1",
        [](System& s) {
          std::get<rtt::model::IrradianceDetectorSpec>(nonseq(s).detectors[0]).pixels = {4, 0};

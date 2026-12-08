@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.17.0",
+  "schema_version": "0.18.0",
   "name": "M9 case 3: Lambert disc (a = 0.05 mm) 50 mm before a parallel detector, E = E0 cos^4 theta (NBS TN 910-1, Eqs. (2.15), (A2-14))",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [

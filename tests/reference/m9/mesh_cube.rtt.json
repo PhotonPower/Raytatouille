@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.17.0",
+  "schema_version": "0.18.0",
   "name": "N2 case 1: cube from Nurbforge 0.19.0 (make_box, bem_mesh size 2.5, order 1) of n = 1.5, 20 mm along z, full splitting, T = (1 - R)/(1 + R)",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [

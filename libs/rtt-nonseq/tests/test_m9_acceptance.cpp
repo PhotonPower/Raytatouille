@@ -435,3 +435,23 @@ TEST_CASE("N2 case 1, m9/mesh_cube: the cube from Nurbforge is hit on its six fa
   CHECK(rtt::io::to_result_json(run(2)) == text);
   CHECK(rtt::io::to_result_json(run(8)) == text);
 }
+
+TEST_CASE("m9/volume_diffuser: the file is read and valid, the tracer refuses it until PR 2",
+          "[nonseq][acceptance][m9][volume]") {
+  // ADR 0062, point 2 ("Übergang"): up to the tracer of PR 2 a section with volume_scatter is
+  // rejected, so that no run silently ignores the scattering of a body or a mesh.
+  const System sys = load("volume_diffuser");
+  const Nonsequential& n = section(sys);
+  REQUIRE(n.bodies.size() == 1);
+  REQUIRE(n.meshes.size() == 1);
+  CHECK(n.bodies[0].volume_scatter.has_value());
+  CHECK(n.meshes[0].volume_scatter.has_value());
+  const CompiledSystem system = compiled(sys);
+  CHECK_THROWS_AS(rtt::nonseq::trace(system, n), std::invalid_argument);
+  // without the entries the same section runs
+  Nonsequential plain = n;
+  plain.bodies[0].volume_scatter.reset();
+  plain.meshes[0].volume_scatter.reset();
+  plain.sources[0].rays = 100;
+  CHECK_NOTHROW(rtt::nonseq::trace(system, plain));
+}

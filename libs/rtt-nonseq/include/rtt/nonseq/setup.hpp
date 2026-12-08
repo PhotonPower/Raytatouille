@@ -52,7 +52,8 @@ struct NonseqInput {
 /// make_input() and calls trace(). Fields, balance and report are in the order of the section;
 /// NonseqResult::sources and DetectorField::name hold the names of the section.
 /// @throws SceneError from Scene::build() and trace(), std::invalid_argument from the functions
-///         above and from trace(), and whatever the progress callback throws
+///         above and from trace(), and for a body or mesh with `volume_scatter`, which the tracer
+///         does not model yet (ADR 0062, PR 2), and whatever the progress callback throws
 [[nodiscard]] NonseqResult trace(const compile::CompiledSystem& system,
                                  const model::Nonsequential& section,
                                  const trace::RunControl& control = {});

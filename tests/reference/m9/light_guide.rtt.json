@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.17.0",
+  "schema_version": "0.18.0",
   "name": "M9 case 5: rod n = 1.5 with AR ends; every ray of a 60 deg cone reaches the end by TIR (de Greve, Eq. (25))",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [

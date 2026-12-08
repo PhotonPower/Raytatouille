@@ -41,14 +41,14 @@ analyses parallelise internally (`threads=`). `import raytatouille as rt`.
 | Indices of lists | `field`, `wavelength` are 0-based indices; `path` is an index or a name |
 | Determinism | bitwise equal for any thread count; randomness only with a seed |
 
-## Minimal system file (schema 0.17.0)
+## Minimal system file (schema 0.18.0)
 
 ```python
 import json
 import raytatouille as rt
 
 SINGLET = {
-    "schema_version": "0.17.0",
+    "schema_version": "0.18.0",
     "name": "Singlet",
     "units": {"length": "mm", "wavelength": "um"},
     "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": True}, {"um": 0.6563}],
@@ -367,6 +367,13 @@ print(mres.faces.mesh[k], mres.faces.surface_id[k])  # cube None
 In the result a mesh is one face of kind `MESH`: `res.faces.mesh[i]` is its name,
 `surface_id[i]` and `element[i]` are None, `surface[i]` is 2^32 - 1. Sequential paths and
 analyses ignore meshes.
+
+Volume scattering (schema 0.18, ADR 0062, format only so far): an entry of `nonsequential.bodies`
+or `nonsequential.meshes` may carry `"volume_scatter": {"mu_s": 0.5, "phase": {"type":
+"henyey_greenstein", "g": 0.8}}` (`mu_s` in 1/mm, g in (-1, 1)); Python reads it as
+`model.VolumeScatter` and `model.HenyeyGreenstein`. `rt.validate` reports
+`nonsequential.volume_scatter_*` (not for crystal bodies). The tracer does not scatter in volumes
+yet: `rt.nonseq.trace` raises `ValueError` for such a section.
 
 ### Field tracing: vector Debye PSF
 

@@ -482,10 +482,27 @@ void bind_nonsequential(nb::module_& m) {
               "Largest theta in degree.")
       .def_ro("bins", &model::IntensityDetectorSpec::bins, "[n_theta, n_phi].");
 
+  read_only_class<model::HenyeyGreenstein>(
+      m, "HenyeyGreenstein",
+      "Henyey-Greenstein phase function of the volume scattering (schema 0.18, ADR 0062; "
+      "read-only copy).")
+      .def_ro("g", &model::HenyeyGreenstein::g,
+              "Mean cosine <cos theta> of the deflection angle, in (-1, 1); g > 0 scatters "
+              "forward, g = 0 isotropically.");
+  read_only_class<model::VolumeScatter>(
+      m, "VolumeScatter",
+      "Scattering in the volume of a non-sequential body or mesh (schema 0.18, ADR 0062; "
+      "read-only copy). Only the non-sequential tracer sees it; absorption stays with the "
+      "complex index of the material.")
+      .def_ro("mu_s", &model::VolumeScatter::mu_s,
+              "Scattering coefficient in 1/mm, the same for all wavelengths.")
+      .def_ro("phase", &model::VolumeScatter::phase, "Phase function: HenyeyGreenstein.");
   read_only_class<model::NonseqBody>(m, "NonseqBody",
                                      "Options of a lens or plate body (read-only copy).")
       .def_ro("element", &model::NonseqBody::element, "Name of the element.")
-      .def_ro("rim", &model::NonseqBody::rim, "RimInteraction of the generated mantle.");
+      .def_ro("rim", &model::NonseqBody::rim, "RimInteraction of the generated mantle.")
+      .def_ro("volume_scatter", &model::NonseqBody::volume_scatter,
+              "VolumeScatter in all segments of the body (schema 0.18, ADR 0062), or None.");
   read_only_class<model::NonseqStop>(m, "NonseqStop", "Options of a stop (read-only copy).")
       .def_ro("element", &model::NonseqStop::element, "Name of the Stop element.")
       .def_ro("screen_scale", &model::NonseqStop::screen_scale,
@@ -508,6 +525,8 @@ void bind_nonsequential(nb::module_& m) {
       .def_ro("interaction", &model::NonseqMesh::interaction,
               "Fresnel, Absorber, IdealMirror or CoatingRef (the coating on the material).")
       .def_ro("scatter", &model::NonseqMesh::scatter, "SurfaceScatter as at a surface, or None.")
+      .def_ro("volume_scatter", &model::NonseqMesh::volume_scatter,
+              "VolumeScatter inside the mesh (schema 0.18, ADR 0062), or None.")
       .def_prop_ro(
           "nodes", [](const model::NonseqMesh& x) { return triples(x.nodes); },
           nb::rv_policy::reference,

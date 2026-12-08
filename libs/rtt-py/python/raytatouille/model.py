@@ -11,8 +11,9 @@ alternative, e.g. ``Conic`` or ``Plane``. ``System.optimization`` holds the meri
 (ADR 0035): ``ToleranceSet`` with items, overrides, compensators and criteria.
 ``System.nonsequential`` holds the section of the non-sequential tracer (schema 0.14,
 ADR 0057): ``Nonsequential`` with ``NonseqSource`` and ``IrradianceDetectorSpec`` or
-``IntensityDetectorSpec``, and from schema 0.17 the triangle mesh bodies ``NonseqMesh``
-(ADR 0061); None without the section.
+``IntensityDetectorSpec``, from schema 0.17 the triangle mesh bodies ``NonseqMesh``
+(ADR 0061) and from schema 0.18 the volume scattering ``VolumeScatter`` with the phase function
+``HenyeyGreenstein`` at bodies and meshes (ADR 0062); None without the section.
 
 Example::
 
@@ -58,6 +59,7 @@ from ._core import (
     Fresnel,
     GaussScatter,
     GridSag,
+    HenyeyGreenstein,
     IdealAntiReflection,
     IdealBeamSplitter,
     IdealCylinderLens,
@@ -123,6 +125,7 @@ from ._core import (
     ToleranceSet,
     ToleranceValueOverride,
     Toroid,
+    VolumeScatter,
     WavefrontGenerator,
     XyPolynomial,
     ZernikeFringeSag,
@@ -163,6 +166,7 @@ __all__ = [
     "Fresnel",
     "GaussScatter",
     "GridSag",
+    "HenyeyGreenstein",
     "IdealAntiReflection",
     "IdealBeamSplitter",
     "IdealCylinderLens",
@@ -228,6 +232,7 @@ __all__ = [
     "ToleranceSet",
     "ToleranceValueOverride",
     "Toroid",
+    "VolumeScatter",
     "WavefrontGenerator",
     "XyPolynomial",
     "ZernikeFringeSag",

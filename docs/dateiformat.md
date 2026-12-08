@@ -1,8 +1,8 @@
 # Systemdateien `.rtt.json` erzeugen
 
 Kurzanleitung für das Dateiformat, das die Engine, die CLI (`rtt`) und der Raytatouille Explorer
-laden. Alle Beispiele hier wurden gegen Schema `0.17.x` geprüft (Schema 0.17). Dateien mit
-Schema 0.1 bis 0.16 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.17; ein `pickup` aus
+laden. Alle Beispiele hier wurden gegen Schema `0.18.x` geprüft (Schema 0.18). Dateien mit
+Schema 0.1 bis 0.17 liest `rtt` weiter und schreibt sie mit `rtt format` als 0.18; ein `pickup` aus
 einer Datei vor 0.4 fällt dabei weg, mit der Warnung `io.pickup_dropped` (siehe
 „Parametertabelle“).
 Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/architecture.md`.
@@ -32,7 +32,7 @@ Die maßgebliche Beschreibung sind `schema/raytatouille.schema.json` und `docs/a
 
 | Feld | Pflicht | Inhalt |
 | --- | --- | --- |
-| `schema_version` | ja | `"0.17.0"` (Muster `0.17.x`) |
+| `schema_version` | ja | `"0.18.0"` (Muster `0.18.x`) |
 | `name` | nein | Anzeigename |
 | `units` | ja | genau `{"length": "mm", "wavelength": "um"}` |
 | `environment` | nein | `temperature_c`, `pressure_atm`, `medium` (Standard: Luft nach Ciddor, 20 °C, 1 atm) |
@@ -528,7 +528,7 @@ und Analysen beachten den Abschnitt nicht. Alle Schlüssel sind optional:
 | `report_min_share` | 1e-4 | Pfade mit kleinerem Anteil an der Quellleistung fehlen im Strahlpfad-Report, [0, 1] |
 | `sources` | `[]` | Quellen, siehe unten |
 | `detectors` | `[]` | Detektoren, siehe unten |
-| `bodies` | `[]` | `{"element": "L1", "rim": "absorber"}`: der erzeugte Mantel einer Linse oder Platte absorbiert statt Fresnel (`rim`: `fresnel`, Standard, oder `absorber`) |
+| `bodies` | `[]` | `{"element": "L1", "rim": "absorber"}`: der erzeugte Mantel einer Linse oder Platte absorbiert statt Fresnel (`rim`: `fresnel`, Standard, oder `absorber`); ab Schema 0.18 dazu `volume_scatter` (siehe [unten](#volumenstreuung-volume_scatter-ab-schema-018-adr-0062)) |
 | `stops` | `[]` | `{"element": "STO", "screen_scale": 3}`: der Schirm einer Blende reicht bis zum `screen_scale`-fachen Aperturmaß (Standard 2, > 1) |
 | `scatter_rays` | 1 | ab Schema 0.16: Proben je gestreutem Zweig bei `splitting: full`, ≥ 1 (ADR 0060, Punkt 3) |
 | `roulette` | aus | ab Schema 0.16: `{"threshold": w_rr}`, Russisches Roulette unter dem Gewicht w_rr > 0 (ADR 0060, Punkt 5); höchstens `min_relative_power` wirkt es nie (Warnung `nonsequential.roulette_ineffective`) |
@@ -731,6 +731,7 @@ Dreieck hat seine eigene ebene Normale, es gibt keine geglätteten Normalen.
 | `material` | bei `fresnel` und `coating` | Materialbezug wie bei Elementen; wirkungslos bei `absorber` und `ideal_mirror`. Das Kristallobjekt eines Elements lehnt `validate` ab (`nonsequential.mesh_crystal`). |
 | `interaction` | nein | wie an einer Fläche: `{"type": "fresnel"}` (Standard), `{"type": "absorber"}`, `{"type": "ideal_mirror"}` oder `{"type": "coating", "name": "KATALOG:NAME"}`; bei `coating` ist das Material das Substrat |
 | `scatter` | nein | Streuung wie an einer Fläche (Abschnitt oben) |
+| `volume_scatter` | nein | ab Schema 0.18: Streuung im Volumen des Netzes ([unten](#volumenstreuung-volume_scatter-ab-schema-018-adr-0062)) |
 | `nodes` | ja | Ecken x0, y0, z0, x1, … in mm, flach (ein Array (N, 3) zeilenweise) |
 | `triangles` | ja | Dreiecke als 0-basierte Indizes i0, j0, k0, …, gegen den Uhrzeigersinn von außen gesehen; höchstens 2²¹ Dreiecke |
 
@@ -755,6 +756,38 @@ sich nicht, weder untereinander noch mit Elementkörpern, und dünne Elemente li
 Netz (ADR 0061, Punkt 6). Die Migration 0.16 → 0.17 ändert nur die Version; `meshes` in einer
 Datei vor 0.17 ist ein Lesefehler. Beispiel: `tests/reference/m9/mesh_cube.rtt.json` (Würfel aus
 Nurbforge).
+
+## Volumenstreuung `volume_scatter` (ab Schema 0.18, ADR 0062)
+
+Ein Körper kann im Volumen streuen: Der Strahl legt eine freie Weglänge aus einem
+Streukoeffizienten zurück und ändert dann seine Richtung nach einer Phasenfunktion. Anwendungen
+sind Diffusoren, trübe Medien und Streulicht in Gläsern. Das optionale Feld steht an einem Eintrag
+von `nonsequential.bodies` (Linse oder Platte, in allen Segmenten gleich) und von
+`nonsequential.meshes`:
+
+```json
+"bodies": [{"element": "Diffusor", "volume_scatter": {
+  "mu_s": 0.5,
+  "phase": {"type": "henyey_greenstein", "g": 0.8}
+}}]
+```
+
+| Schlüssel | Pflicht | Inhalt |
+|---|---|---|
+| `mu_s` | ja | Streukoeffizient μ_s in 1/mm, endlich und > 0, für alle Wellenlängen |
+| `phase` | ja | Objekt mit `type`; bisher nur `"henyey_greenstein"` mit `g` ∈ (−1, 1) (Mittelwert ⟨cos θ⟩ des Ablenkwinkels; g > 0 streut vorwärts, g = 0 isotrop; MCML Gl. (3.18)) |
+
+Die Absorption bleibt beim komplexen Index des Materials; Streuweglänge und Dämpfung sind
+unabhängig. `validate` prüft μ_s und g (Fehler `nonsequential.volume_scatter_invalid`), lehnt einen
+Kristallkörper ab (`nonsequential.volume_scatter_crystal`) und warnt vor einem Körper, in den kein
+Strahl kommt, weil alle seine Flächen `absorber` oder `ideal_mirror` sind
+(`nonsequential.volume_scatter_unreachable`). Die Migration 0.17 → 0.18 ändert nur die Version;
+`volume_scatter` in einer Datei vor 0.18 ist ein Lesefehler.
+
+**Stand:** Modell, Datei und Python-Klassen (`model.VolumeScatter`, `model.HenyeyGreenstein`) gibt
+es mit PR 1 von ADR 0062. Der Tracer streut noch nicht im Volumen und lehnt einen Abschnitt mit
+`volume_scatter` mit einer Ausnahme ab (`std::invalid_argument`, in Python `ValueError`), bis PR 2
+ihn umsetzt. Beispiel: `tests/reference/m9/volume_diffuser.rtt.json`.
 
 ## Pfade
 
@@ -782,7 +815,7 @@ dahinter, der Detektor im paraxialen Fokus bei z = 106,442 mm.
 
 ```json
 {
-  "schema_version": "0.17.0",
+  "schema_version": "0.18.0",
   "name": "Plankonvex-Singlet",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": true}, {"um": 0.6563}],
@@ -863,7 +896,7 @@ def singlet(r1, r2, dicke, glas="CONST:1.5168", epd=20.0, bild_abstand=95.0, hal
 
     z_linse = 5.0
     return {
-        "schema_version": "0.17.0", "name": f"Singlet R1={r1} R2={r2}",
+        "schema_version": "0.18.0", "name": f"Singlet R1={r1} R2={r2}",
         "units": {"length": "mm", "wavelength": "um"},
         "wavelengths": [{"um": 0.4861}, {"um": 0.5876, "reference": True}, {"um": 0.6563}],
         "aperture": {"type": "epd", "value": epd},

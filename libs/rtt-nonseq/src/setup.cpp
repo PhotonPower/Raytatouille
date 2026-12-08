@@ -1,5 +1,6 @@
 #include "rtt/nonseq/setup.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
@@ -166,6 +167,14 @@ NonseqInput make_input(const compile::CompiledSystem& system,
 NonseqResult trace(const compile::CompiledSystem& system,
                    const model::Nonsequential& section,
                    const trace::RunControl& control) {
+  // The tracer does not scatter in volumes yet (ADR 0062, PR 2); never run such a section as if
+  // the body did not scatter.
+  const auto scatters = [](const auto& entry) { return entry.volume_scatter.has_value(); };
+  if (std::any_of(section.bodies.begin(), section.bodies.end(), scatters) ||
+      std::any_of(section.meshes.begin(), section.meshes.end(), scatters)) {
+    throw std::invalid_argument(
+        "nonseq::trace: volume_scatter is not supported by the tracer yet (ADR 0062)");
+  }
   const Scene scene = Scene::build(system, scene_options(system, section));
   const NonseqInput in = make_input(system, scene, section);
   NonseqResult result = trace(system, scene, in.sources, in.detectors, in.options, control);

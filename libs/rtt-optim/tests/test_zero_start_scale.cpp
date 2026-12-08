@@ -24,7 +24,7 @@ namespace {
 /// merit: the RMS spot on axis (the spherical aberration of the sphere).
 System mirror(const std::string& coefficients, const std::string& radius = "-200.0") {
   const std::string text = R"({
-  "schema_version": "0.17.0",
+  "schema_version": "0.18.0",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.5876, "reference": true}],
   "aperture": {"type": "epd", "value": 50.0},
@@ -69,7 +69,7 @@ TEST_CASE("zero start scale: other surfaces, apertures and the cases that keep 1
           "[optim][variables]") {
   const auto scales = [](const std::string& base, const std::string& aperture) {
     const std::string text = R"({
-  "schema_version": "0.17.0", "units": {"length": "mm", "wavelength": "um"},
+  "schema_version": "0.18.0", "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.5876}], "aperture": {"type": "epd", "value": 10.0},
   "fields": {"points": [{}]},
   "parameters": [{"name": "W", "value": 0.0, "variable": true}],

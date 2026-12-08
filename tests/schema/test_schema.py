@@ -1086,6 +1086,57 @@ def test_0_17_mesh_errors_are_rejected(mutate):
 
 def test_0_17_needs_the_current_version():
     doc = load(MESH)
-    doc["schema_version"] = "0.16.0"
+    doc["schema_version"] = "0.17.0"
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)
+
+
+VOLUME = M9 / "volume_diffuser.rtt.json"
+
+
+def _volume_body(doc):
+    return doc["nonsequential"]["bodies"][0]["volume_scatter"]
+
+
+def _volume_mesh(doc):
+    return doc["nonsequential"]["meshes"][0]["volume_scatter"]
+
+
+def test_0_18_volume_scatter_is_accepted():
+    # ADR 0062, point 1: at a body and at a mesh; the values are checked by validate, not by the
+    # schema
+    doc = load(VOLUME)
+    assert _volume_body(doc)["phase"]["type"] == "henyey_greenstein"  # content guard
+    assert _volume_mesh(doc)["mu_s"] == 0.2
+    VALIDATOR.validate(doc)
+    _volume_body(doc)["mu_s"] = -1.0
+    _volume_mesh(doc)["phase"]["g"] = 2.0
+    VALIDATOR.validate(doc)
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: _volume_body(d).pop("mu_s"),
+    lambda d: _volume_body(d).pop("phase"),
+    lambda d: _volume_body(d).update(albedo=0.5),
+    lambda d: _volume_body(d).update(mu_s="x"),
+    lambda d: _volume_body(d)["phase"].pop("g"),
+    lambda d: _volume_body(d)["phase"].pop("type"),
+    lambda d: _volume_body(d)["phase"].update(type="mie"),
+    lambda d: _volume_body(d)["phase"].update(tau=1.0),
+    lambda d: _volume_body(d).update(phase=0.5),
+    lambda d: _volume_mesh(d).pop("mu_s"),
+    lambda d: _volume_mesh(d)["phase"].update(g="x"),
+], ids=["no_mu_s", "no_phase", "extra_key", "text_mu_s", "no_g", "no_type", "unknown_phase",
+        "extra_phase_key", "number_phase", "mesh_no_mu_s", "mesh_text_g"])
+def test_0_18_volume_scatter_errors_are_rejected(mutate):
+    doc = load(VOLUME)
+    mutate(doc)
+    with pytest.raises(jsonschema.ValidationError):
+        VALIDATOR.validate(doc)
+
+
+def test_0_18_needs_the_current_version():
+    doc = load(VOLUME)
+    doc["schema_version"] = "0.17.0"
     with pytest.raises(jsonschema.ValidationError):
         VALIDATOR.validate(doc)
