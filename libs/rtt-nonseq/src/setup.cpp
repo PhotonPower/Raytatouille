@@ -1,6 +1,5 @@
 #include "rtt/nonseq/setup.hpp"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
@@ -103,6 +102,7 @@ SceneOptions scene_options(const compile::CompiledSystem& system,
   for (const model::NonseqBody& b : section.bodies) {
     const std::uint32_t e = element_index(system, b.element);
     if (b.rim == model::RimInteraction::Absorber) o.absorbing_rims.push_back(e);
+    if (b.volume_scatter) o.volume_scatters.push_back({e, *b.volume_scatter});
   }
   for (const model::NonseqStop& st : section.stops) {
     o.stop_screens.push_back({element_index(system, st.element), st.screen_scale});
@@ -130,6 +130,10 @@ SceneOptions scene_options(const compile::CompiledSystem& system,
     m.scatter = cm.scatter;
     m.reflect_table = cm.reflect_table;
     m.transmit_table = cm.transmit_table;
+    // the entry of the mesh of the same name in the section (the compiled mesh has no copy)
+    for (const model::NonseqMesh& entry : section.meshes) {
+      if (entry.name == cm.name) m.volume_scatter = entry.volume_scatter;
+    }
     o.meshes.push_back(std::move(m));
   }
   return o;
@@ -167,14 +171,6 @@ NonseqInput make_input(const compile::CompiledSystem& system,
 NonseqResult trace(const compile::CompiledSystem& system,
                    const model::Nonsequential& section,
                    const trace::RunControl& control) {
-  // The tracer does not scatter in volumes yet (ADR 0062, PR 2); never run such a section as if
-  // the body did not scatter.
-  const auto scatters = [](const auto& entry) { return entry.volume_scatter.has_value(); };
-  if (std::any_of(section.bodies.begin(), section.bodies.end(), scatters) ||
-      std::any_of(section.meshes.begin(), section.meshes.end(), scatters)) {
-    throw std::invalid_argument(
-        "nonseq::trace: volume_scatter is not supported by the tracer yet (ADR 0062)");
-  }
   const Scene scene = Scene::build(system, scene_options(system, section));
   const NonseqInput in = make_input(system, scene, section);
   NonseqResult result = trace(system, scene, in.sources, in.detectors, in.options, control);

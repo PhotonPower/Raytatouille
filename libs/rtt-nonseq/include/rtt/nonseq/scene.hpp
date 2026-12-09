@@ -24,6 +24,7 @@
 #include "rtt/compile/compiled_system.hpp"
 #include "rtt/math/isometry.hpp"
 #include "rtt/math/types.hpp"
+#include "rtt/model/nonsequential.hpp"
 #include "rtt/model/surface.hpp"
 #include "rtt/model/validate.hpp"
 #include "rtt/nonseq/aabb.hpp"
@@ -103,6 +104,10 @@ struct Face {
   /// Media on the positive and the negative side, indices into CompiledSystem::media().
   std::uint32_t medium_positive = 0;
   std::uint32_t medium_negative = 0;
+  /// Scattering body on the positive and the negative side, index into Scene::volume_bodies();
+  /// kNoFace if the medium on that side does not scatter in its volume (ADR 0062, point 2).
+  std::uint32_t volume_positive = kNoFace;
+  std::uint32_t volume_negative = kNoFace;
   /// Mirror with a substrate: its medium (the Fresnel partner of the front reflection); none
   /// otherwise. The substrate is not a body (ADR 0057, point 2).
   std::optional<std::uint32_t> substrate;
@@ -134,7 +139,10 @@ struct SceneHit {
   bool from_positive = false;
   std::uint32_t medium_before = 0;  ///< medium of the side the ray arrives from
   std::uint32_t medium_beyond = 0;  ///< medium of the other side
-  std::uint32_t triangle = 0;       ///< Mesh face: index into TriangleMesh::triangles; else 0
+  /// Scattering body of the side the ray arrives from, index into Scene::volume_bodies(); kNoFace
+  /// if the ray runs in a medium that does not scatter in its volume (ADR 0062, point 2).
+  std::uint32_t volume_before = kNoFace;
+  std::uint32_t triangle = 0;  ///< Mesh face: index into TriangleMesh::triangles; else 0
 };
 
 /// Screen of one Stop element (ADR 0057, point 9: nonsequential.stops[].screen_scale).
@@ -164,6 +172,23 @@ struct SceneMesh {
   std::optional<model::SurfaceScatter> scatter;
   std::shared_ptr<const compile::CompiledBsdf> reflect_table;
   std::shared_ptr<const compile::CompiledBsdf> transmit_table;
+  /// Scattering in the volume of the mesh (ADR 0062, point 1); none: it does not scatter.
+  std::optional<model::VolumeScatter> volume_scatter;
+};
+
+/// Scattering in the volume of an element body (ADR 0062, point 1).
+struct ElementVolumeScatter {
+  /// Index into CompiledSystem::elements(): a Lens or Plate (a Plate also with more than two
+  /// surfaces) that is not a crystal; at most one entry per element.
+  std::uint32_t element = 0;
+  model::VolumeScatter scatter;  ///< mu_s in 1/mm and the phase function
+};
+
+/// A body that scatters in its volume (ADR 0062, point 2): the element bodies of
+/// SceneOptions::volume_scatters in their order, then the meshes with `volume_scatter` in theirs.
+struct VolumeBody {
+  std::string name;              ///< element name or mesh name
+  model::VolumeScatter scatter;  ///< mu_s in 1/mm and the phase function
 };
 
 /// Options of the scene from the section `nonsequential` (ADR 0057, point 9; scene_options()
@@ -178,6 +203,9 @@ struct SceneOptions {
   std::vector<std::uint32_t> absorbing_rims;
   /// Detector elements switched to transparent.
   std::vector<std::uint32_t> transparent_detectors;
+  /// Scattering in the volume of element bodies (ADR 0062, point 1): all segments of the element
+  /// scatter alike. Meshes carry their own (SceneMesh::volume_scatter).
+  std::vector<ElementVolumeScatter> volume_scatters;
   /// Triangle mesh bodies (ADR 0061, point 5), one Mesh face each, after the faces of the
   /// elements. Meshes touch and nest neither one another nor element bodies (point 6, not
   /// checked).
@@ -226,7 +254,10 @@ class Scene {
   ///         CoatingRef without its coating (index out of range or another substrate than the
   ///         medium) or a coating without CoatingRef, a frame that is not finite, from MeshBvh
   ///         (no triangle, too many, an index out of range, a vertex not finite), and from Bvh
-  ///         (a tree deeper than its traversal stack, more than 65535 faces with one box centre)
+  ///         (a tree deeper than its traversal stack, more than 65535 faces with one box centre),
+  ///         and for volume scattering (ADR 0062) with an element index out of range, listed
+  ///         twice or of another kind than Lens and Plate, an element or mesh of a crystal, a
+  ///         scattering coefficient that is not finite and > 0 or a mean cosine g outside (-1, 1)
   [[nodiscard]] static Scene build(const compile::CompiledSystem& system,
                                    const SceneOptions& options = {});
 
@@ -246,6 +277,12 @@ class Scene {
   [[nodiscard]] const std::vector<MeshBvh>& meshes() const noexcept { return meshes_; }
   /// The environment medium, index into CompiledSystem::media().
   [[nodiscard]] std::uint32_t environment_medium() const noexcept { return environment_; }
+  /// The bodies that scatter in their volume (ADR 0062, point 2): first those of
+  /// SceneOptions::volume_scatters, then the meshes with `volume_scatter`; Face::volume_positive,
+  /// Face::volume_negative and SceneHit::volume_before index into it.
+  [[nodiscard]] const std::vector<VolumeBody>& volume_bodies() const noexcept {
+    return volume_bodies_;
+  }
 
   /// Nearest hit of `ray` (global pos and dir, |dir| = 1) over all faces (ADR 0057, point 3).
   /// Per face the nearest crossing with t > t_min, t_min = geom::kDefaultTMin for `last_face`
@@ -282,6 +319,7 @@ class Scene {
   std::vector<std::uint32_t> unbounded_;
   std::vector<std::uint32_t> bounded_;  ///< face of each BVH primitive
   std::vector<MeshBvh> meshes_;
+  std::vector<VolumeBody> volume_bodies_;
   std::uint32_t environment_ = 0;
 };
 

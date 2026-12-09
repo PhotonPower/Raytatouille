@@ -436,22 +436,32 @@ TEST_CASE("N2 case 1, m9/mesh_cube: the cube from Nurbforge is hit on its six fa
   CHECK(rtt::io::to_result_json(run(8)) == text);
 }
 
-TEST_CASE("m9/volume_diffuser: the file is read and valid, the tracer refuses it until PR 2",
+TEST_CASE("m9/volume_diffuser: the diffuser plate and the mesh scatter in their volume",
           "[nonseq][acceptance][m9][volume]") {
-  // ADR 0062, point 2 ("Übergang"): up to the tracer of PR 2 a section with volume_scatter is
-  // rejected, so that no run silently ignores the scattering of a body or a mesh.
+  // ADR 0062, points 1 to 3 over the file: the plate (mu_s = 0.5 / mm, g = 0.8) and the
+  // octahedron (mu_s = 0.2 / mm, g = -0.3) scatter; the balance closes, volume_scattered has one
+  // entry per body with the name of the body, in file order (bodies, then meshes), and the beam
+  // passes the plate: its scattered power is positive.
   const System sys = load("volume_diffuser");
   const Nonsequential& n = section(sys);
   REQUIRE(n.bodies.size() == 1);
   REQUIRE(n.meshes.size() == 1);
-  CHECK(n.bodies[0].volume_scatter.has_value());
-  CHECK(n.meshes[0].volume_scatter.has_value());
+  REQUIRE(n.bodies[0].volume_scatter.has_value());
+  REQUIRE(n.meshes[0].volume_scatter.has_value());
   const CompiledSystem system = compiled(sys);
-  CHECK_THROWS_AS(rtt::nonseq::trace(system, n), std::invalid_argument);
-  // without the entries the same section runs
+  const NonseqResult r = rtt::nonseq::trace(system, n);
+  REQUIRE(r.volume_bodies.size() == 2);
+  CHECK(r.volume_bodies[0] == "P");
+  CHECK(r.volume_bodies[1] == "octahedron");
+  const Balance& b = r.balance[0];
+  REQUIRE(b.volume_scattered.size() == 2);
+  CHECK(b.volume_scattered[0] > 0.0);
+  CHECK(std::abs(b.sinks() - b.source) <= 1e-12 * b.source);
+  // the same section without the entries scatters nowhere
   Nonsequential plain = n;
   plain.bodies[0].volume_scatter.reset();
   plain.meshes[0].volume_scatter.reset();
-  plain.sources[0].rays = 100;
-  CHECK_NOTHROW(rtt::nonseq::trace(system, plain));
+  const NonseqResult q = rtt::nonseq::trace(system, plain);
+  CHECK(q.volume_bodies.empty());
+  CHECK(q.balance[0].volume_scattered.empty());
 }

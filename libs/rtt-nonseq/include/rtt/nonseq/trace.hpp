@@ -169,14 +169,19 @@ enum class PathEnd : std::uint8_t {
   Roulette,     ///< killed by the Russian roulette (ADR 0060, point 5; Balance::roulette)
 };
 
-/// One event of a ray path: face, kind and diffraction order.
+/// One event of a ray path: face, kind and diffraction order, or the scattering in a volume.
 struct PathStep {
-  std::uint32_t face = kNoFace;  ///< index into Scene::faces()
+  /// Index into Scene::faces(); kNoFace for a volume step.
+  std::uint32_t face = kNoFace;
   /// Reflect or Refract/Transmit also for a scattered branch: the side it scatters into.
   model::EventKind kind = model::EventKind::Refract;
   int order = 0;  ///< diffraction order (ADR 0025); 0 without diffraction
   /// The branch left the face as a scattered ray (ADR 0060, point 7) instead of the specular one.
   bool scattered = false;
+  /// Scattering in the volume of a body (ADR 0062, point 3), not at a face: `face` is kNoFace,
+  /// `kind` and `order` are without meaning (Refract, 0). All volume events between two faces are
+  /// one step, so that their number is not part of the path.
+  bool volume = false;
   bool operator==(const PathStep&) const = default;
 };
 
@@ -234,6 +239,11 @@ struct Balance {
   /// Not part of the sum: power in W leaving each face as scattered rays (ADR 0060, point 7),
   /// with Monte Carlo the power of the chosen scattered branches.
   std::vector<double> scattered;
+  /// Not part of the sum: power in W scattered in the volume of each body of
+  /// Scene::volume_bodies() (ADR 0062, point 3), the sum over all events: the power of the ray
+  /// at the event. A flux like `scattered`; with many events per ray it exceeds the source power.
+  /// Not the absorption in the medium, which is `volume`.
+  std::vector<double> volume_scattered;
 
   /// Sum of all sinks (detected, absorbed, volume, escaped, cut, not_modelled, roulette,
   /// target), W.
@@ -250,6 +260,9 @@ struct NonseqResult {
   std::vector<double> wavelengths_um;
   /// The faces of the scene in the order of Scene::faces().
   std::vector<FaceInfo> faces;
+  /// Names of the scattering bodies in the order of Scene::volume_bodies() and
+  /// Balance::volume_scattered (element or mesh names, ADR 0062, point 3).
+  std::vector<std::string> volume_bodies;
   /// Balance per source and wavelength: balance[source * wavelengths + wavelength], with
   /// `wavelengths` = CompiledSystem::wavelengths_um().size().
   std::vector<Balance> balance;
@@ -270,6 +283,11 @@ struct NonseqResult {
 /// run in a fixed order and the results are bitwise the same for every thread count within a
 /// build (ADR 0057, point 5; rule 7).
 inline constexpr std::size_t kNonseqBlockSize = 4096;
+
+/// Largest number of scattering events in the volume of one branch (ADR 0062, point 2): the
+/// branch ends as Cut after that many, so that a body that is practically infinite and does not
+/// absorb cannot run for ever. Volume events count neither as events nor against max_depth.
+inline constexpr std::uint32_t kMaxVolumeEvents = 1000000;
 
 /// Largest number of cells of one detector per wavelength (n_x n_y or n_theta n_phi), 2^24
 /// (e.g. 4096 x 4096 pixels); the same limit as model::kMaxDetectorCells (ADR 0057, Nachtrag
@@ -324,6 +342,21 @@ inline constexpr std::uint64_t kMaxDetectorCells = std::uint64_t{1} << 24U;
 ///
 /// The scattered ray is unpolarized: its P is a real rotation with P k_0 = k_s, so
 /// ||P_T||^2 / 2 = 1 and its weight is the power factor s (ADR 0021).
+///
+/// Volume scattering (ADR 0062, points 2 and 3): a piece of the path that runs in a body of
+/// Scene::volume_bodies() (SceneHit::volume_before) draws a free path s = -ln(1 - xi) / mu_s
+/// ([MCML] Eq. (3.9a)); if s is less than the distance to the next hit, the ray scatters at
+/// pos + s dir, else it reaches the face; every piece draws anew (memorylessness, [MCML]
+/// Eq. (3.7)). The new direction has the Henyey-Greenstein deflection (volume.hpp) about a random
+/// azimuth. Absorption along s acts through the complex index as before (Balance::volume); the
+/// scattering itself keeps the weight, and the ray continues unpolarized as after the scattering
+/// at a surface. A volume event is one branch, with Monte Carlo and full splitting alike, takes
+/// no target aid, and is followed by the cut by min_relative_power and the roulette; it adds its
+/// power to Balance::volume_scattered and, between two faces, one PathStep with `volume` to the
+/// path. After kMaxVolumeEvents of one branch the branch ends as Cut; volume events count neither
+/// as events nor against max_depth. Each event takes two counter values: the first number of one
+/// for the free path, both numbers of the next for cos(theta) and the azimuth, and the roulette
+/// after it a further one. A run without scattering bodies draws as before.
 ///
 /// Random numbers: Philox-4x32-10 with key = seed and counter (source 2^16 + wavelength, index
 /// low, index high, 3 + j) (ADR 0057, point 5, Nachtrag Review PR 1, c); j counts the counter
