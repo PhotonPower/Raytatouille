@@ -27,7 +27,7 @@ from raytatouille import model
 #: Every optional key is missing, so each first instance of a class in this system carries the
 #: parser's defaults. Required keys have arbitrary values; the stop-size aperture has no value.
 DEFAULTS_TEXT = """{
-  "schema_version": "0.17.0",
+  "schema_version": "0.18.0",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [{"um": 0.5}],
   "aperture": {"type": "stop_size"},
@@ -141,6 +141,10 @@ SCATTER_CLASSES: dict[str, type] = {
     "table": model.TableScatter,
 }
 
+#: The phase function of a volume scattering (schema 0.18, ADR 0062, point 1); below
+#: ".../volume_scatter/phase" these classes apply.
+PHASE_CLASSES: dict[str, type] = {"henyey_greenstein": model.HenyeyGreenstein}
+
 #: Operand types that also set an enum attribute: (attribute, value).
 OPERAND_ENUMS: dict[str, tuple[str, Any]] = {
     "efl": ("quantity", model.FirstOrderQuantity.EFL),
@@ -163,6 +167,7 @@ READ_ONLY_CLASSES: list[type] = [
     model.IntensityDetectorSpec, model.NonseqBody, model.NonseqStop,
     model.SurfaceScatter, model.ScatterTargetElement, model.ScatterTargetSphere,
     model.LambertScatter, model.GaussScatter, model.AbgScatter,
+    model.VolumeScatter, model.HenyeyGreenstein,
     *(c for c in VARIANT_CLASSES.values() if c is not model.Assembly),
     *OBSCURATION_CLASSES.values(),
     *SOURCE_SHAPE_CLASSES.values(),
@@ -343,6 +348,7 @@ def check(expected: Any, actual: Any, where: str) -> None:
                 covered.add("type")
             else:  # a variant or an assembly
                 classes = (OBSCURATION_CLASSES if "/obscurations/" in at
+                           else PHASE_CLASSES if "/volume_scatter/phase/" in at
                            else SCATTER_CLASSES if "/scatter/" in at
                            else SOURCE_SHAPE_CLASSES if at.startswith("/nonsequential/sources/")
                            else VARIANT_CLASSES)
@@ -707,6 +713,32 @@ def test_surface_scatter() -> None:
     table = surface.scatter.reflect
     assert isinstance(table, model.TableScatter) and table.name == "BSDF:ground_glass"
     for obj in (table, first, first.reflect, first.target, second.target):
+        for name in attributes(obj):
+            with pytest.raises(AttributeError):
+                setattr(obj, name, getattr(obj, name))
+        with pytest.raises(TypeError):
+            type(obj)()
+        with pytest.raises(TypeError):
+            hash(obj)
+
+
+def test_volume_scatter() -> None:
+    # Schema 0.18 (ADR 0062, point 1): the reference system m9/volume_diffuser has volume
+    # scattering at its plate body and at its mesh; the typed tree matches the file in
+    # test_typed_tree_matches_the_file, here the values and the content guard.
+    section = rt.load(REFERENCE_DIR / "m9" / "volume_diffuser.rtt.json").nonsequential
+    assert section is not None
+    body = section.bodies[0].volume_scatter
+    assert body is not None and body.mu_s == 0.5
+    assert isinstance(body.phase, model.HenyeyGreenstein) and body.phase.g == 0.8
+    mesh = section.meshes[0].volume_scatter
+    assert mesh is not None and mesh.mu_s == 0.2
+    assert isinstance(mesh.phase, model.HenyeyGreenstein) and mesh.phase.g == -0.3
+    assert body != mesh
+    # defaults: no volume scattering
+    assert DEFAULTS[model.NonseqBody].volume_scatter is None
+    assert DEFAULTS[model.NonseqMesh].volume_scatter is None
+    for obj in (body, body.phase):
         for name in attributes(obj):
             with pytest.raises(AttributeError):
                 setattr(obj, name, getattr(obj, name))

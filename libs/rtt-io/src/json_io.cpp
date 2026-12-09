@@ -888,6 +888,7 @@ struct Migration {
   bool before_0_15 = false;  ///< no phase layer "chirped_grating" (ADR 0058)
   bool before_0_16 = false;  ///< no surface scattering (ADR 0060)
   bool before_0_17 = false;  ///< no triangle meshes in "nonsequential" (ADR 0061)
+  bool before_0_18 = false;  ///< no "volume_scatter" of bodies and meshes (ADR 0062)
 };
 
 /// Checks the schema version of `j` and tells which migrations to the current version it needs.
@@ -922,6 +923,8 @@ struct Migration {
 ///   options "scatter_rays" and "roulette" of "nonsequential" are new.
 /// - 0.16 -> 0.17 (ADR 0061, point 2): content unchanged, only the list "meshes" of
 ///   "nonsequential" is new.
+/// - 0.17 -> 0.18 (ADR 0062, point 1): content unchanged, only the key "volume_scatter" of the
+///   entries of "bodies" and "meshes" is new.
 Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
   const std::string ours(kSchemaVersion);
   const std::string mm = major_minor(version);
@@ -931,62 +934,66 @@ Migration migrate(const Json& j, const std::string& version, const Ctx& c) {
       check_material_forms(*root, Ctx().at("root"), mm == "0.2");
     }
     return {true, true, true, true, true, true, true, true,
-            true, true, true, true, true, true, true};
+            true, true, true, true, true, true, true, true};
   }
   if (mm == "0.3")
     return {false, true, true, true, true, true, true, true,
-            true,  true, true, true, true, true, true};
+            true,  true, true, true, true, true, true, true};
   if (mm == "0.4")
     return {false, false, true, true, true, true, true, true,
-            true,  true,  true, true, true, true, true};
+            true,  true,  true, true, true, true, true, true};
   if (mm == "0.5")
     return {false, false, false, true, true, true, true, true,
-            true,  true,  true,  true, true, true, true};
+            true,  true,  true,  true, true, true, true, true};
   if (mm == "0.6")
     return {false, false, false, false, true, true, true, true,
-            true,  true,  true,  true,  true, true, true};
+            true,  true,  true,  true,  true, true, true, true};
   if (mm == "0.7")
     return {false, false, false, false, false, true, true, true,
-            true,  true,  true,  true,  true,  true, true};
+            true,  true,  true,  true,  true,  true, true, true};
   if (mm == "0.8") {
     return {false, false, false, false, false, false, true, true,
-            true,  true,  true,  true,  true,  true,  true};
+            true,  true,  true,  true,  true,  true,  true, true};
   }
   if (mm == "0.9") {
     return {false, false, false, false, false, false, false, true,
-            true,  true,  true,  true,  true,  true,  true};
+            true,  true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.10") {
     return {false, false, false, false, false, false, false, false,
-            true,  true,  true,  true,  true,  true,  true};
+            true,  true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.11") {
     return {false, false, false, false, false, false, false, false,
-            false, true,  true,  true,  true,  true,  true};
+            false, true,  true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.12") {
     return {false, false, false, false, false, false, false, false,
-            false, false, true,  true,  true,  true,  true};
+            false, false, true,  true,  true,  true,  true,  true};
   }
   if (mm == "0.13") {
     return {false, false, false, false, false, false, false, false,
-            false, false, false, true,  true,  true,  true};
+            false, false, false, true,  true,  true,  true,  true};
   }
   if (mm == "0.14") {
     return {false, false, false, false, false, false, false, false,
-            false, false, false, false, true,  true,  true};
+            false, false, false, false, true,  true,  true,  true};
   }
   if (mm == "0.15") {
     return {false, false, false, false, false, false, false, false,
-            false, false, false, false, false, true,  true};
+            false, false, false, false, false, true,  true,  true};
   }
   if (mm == "0.16") {
     return {false, false, false, false, false, false, false, false,
-            false, false, false, false, false, false, true};
+            false, false, false, false, false, false, true,  true};
+  }
+  if (mm == "0.17") {
+    return {false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, true};
   }
   c.fail("incompatible schema_version '" + version + "', this build reads " + ours +
          " and migrates 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12, 0.13, 0.14, "
-         "0.15 and 0.16");
+         "0.15, 0.16 and 0.17");
 }
 
 /// Files before 0.13 (ADR 0056): the key "constraint" of an operand (of the merit function, the
@@ -1810,11 +1817,32 @@ NonseqDetector read_detector(const Json& j, const Ctx& c) {
   c.at("kind").fail("unknown detector kind '" + kind + "' (irradiance, intensity)");
 }
 
+/// Volume scattering of a body or mesh (ADR 0062, point 1): "mu_s" and "phase" are required; the
+/// phase is an object with "type" (only "henyey_greenstein" with "g" so far).
+VolumeScatter read_volume_scatter(const Json& j, const Ctx& c) {
+  expect_object(j, c, {"mu_s", "phase"});
+  VolumeScatter v;
+  v.mu_s = read_number(require(j, "mu_s", c), c.at("mu_s"));
+  const Json& phase = require(j, "phase", c);
+  const Ctx pc = c.at("phase");
+  if (!phase.is_object()) pc.fail("expected an object, got " + std::string(type_name(phase)));
+  const std::string type = read_string(require(phase, "type", pc), pc.at("type"));
+  if (type != "henyey_greenstein") {
+    pc.at("type").fail("unknown phase function '" + type + "' (henyey_greenstein)");
+  }
+  expect_object(phase, pc, {"type", "g"});
+  v.phase = HenyeyGreenstein{read_number(require(phase, "g", pc), pc.at("g"))};
+  return v;
+}
+
 NonseqBody read_body(const Json& j, const Ctx& c) {
-  expect_object(j, c, {"element", "rim"});
+  expect_object(j, c, {"element", "rim", "volume_scatter"});
   NonseqBody b;
   b.element = read_string(require(j, "element", c), c.at("element"));
   if (const Json* v = find(j, "rim")) b.rim = read_enum(*v, c.at("rim"), kRimInteractions);
+  if (const Json* v = find(j, "volume_scatter")) {
+    b.volume_scatter = read_volume_scatter(*v, c.at("volume_scatter"));
+  }
   return b;
 }
 
@@ -1829,9 +1857,9 @@ NonseqStop read_nonseq_stop(const Json& j, const Ctx& c) {
 /// A triangle mesh body (ADR 0061, point 2): flat lists of vertices (mm) and vertex indices,
 /// the interaction and the scattering in the form of a surface (decisions on #460).
 NonseqMesh read_mesh(const Json& j, const Ctx& c) {
-  expect_object(
-      j, c,
-      {"name", "pose", "relative_to", "material", "interaction", "scatter", "nodes", "triangles"});
+  expect_object(j, c,
+                {"name", "pose", "relative_to", "material", "interaction", "scatter",
+                 "volume_scatter", "nodes", "triangles"});
   NonseqMesh m;
   m.name = read_string(require(j, "name", c), c.at("name"));
   read_opt(j, "pose", c, m.pose, read_pose);
@@ -1850,6 +1878,9 @@ NonseqMesh read_mesh(const Json& j, const Ctx& c) {
   }
   read_opt(j, "interaction", c, m.interaction, read_interaction);
   if (const Json* sc = find(j, "scatter")) m.scatter = read_scatter(*sc, c.at("scatter"));
+  if (const Json* v = find(j, "volume_scatter")) {
+    m.volume_scatter = read_volume_scatter(*v, c.at("volume_scatter"));
+  }
   expect_array(require(j, "nodes", c), c.at("nodes"));
   read_list(j, "nodes", c, m.nodes, read_number);
   expect_array(require(j, "triangles", c), c.at("triangles"));
@@ -1998,6 +2029,25 @@ System read_system_tree(const Json& j, std::vector<Diagnostic>* warnings) {
       c.at("nonsequential")
           .at("meshes")
           .fail("meshes need schema_version 0.17 or later (ADR 0061)");
+    }
+  }
+  // Files before 0.18 (ADR 0062, point 1): volume_scatter of a body or mesh is an error.
+  if (m.before_0_18) {
+    if (const Json* n = find(j, "nonsequential"); n != nullptr && n->is_object()) {
+      for (const char* list : {"bodies", "meshes"}) {
+        const Json* entries = find(*n, list);
+        if (entries == nullptr || !entries->is_array()) continue;
+        for (std::size_t i = 0; i < entries->size(); ++i) {
+          const Json& entry = (*entries)[i];
+          if (entry.is_object() && find(entry, "volume_scatter") != nullptr) {
+            c.at("nonsequential")
+                .at(list)
+                .at(i)
+                .at("volume_scatter")
+                .fail("volume_scatter needs schema_version 0.18 or later (ADR 0062)");
+          }
+        }
+      }
     }
   }
   if (!m.before_0_4) return read_migrated(j, m);
@@ -2309,6 +2359,7 @@ class Writer {
         if (edit_ || b.rim != RimInteraction::Fresnel) {
           bo["rim"] = std::string(enum_name(b.rim, kRimInteractions));
         }
+        if (b.volume_scatter) bo["volume_scatter"] = volume_scatter(*b.volume_scatter);
         bodies.push_back(std::move(bo));
       }
       o["bodies"] = std::move(bodies);
@@ -2333,6 +2384,17 @@ class Writer {
     return o;
   }
 
+  /// Volume scattering of a body or mesh (ADR 0062, point 1).
+  static OJson volume_scatter(const VolumeScatter& v) {
+    OJson o;
+    o["mu_s"] = num(v.mu_s);
+    OJson phase;
+    phase["type"] = "henyey_greenstein";
+    phase["g"] = num(std::get<HenyeyGreenstein>(v.phase).g);
+    o["phase"] = std::move(phase);
+    return o;
+  }
+
   /// A triangle mesh body (ADR 0061, point 2): interaction and scattering as at a surface, the
   /// lists flat and complete in both forms.
   OJson mesh(const NonseqMesh& m) const {
@@ -2351,6 +2413,7 @@ class Writer {
       o["interaction"] = interaction(m.interaction);
     }
     if (m.scatter) o["scatter"] = scatter(*m.scatter);
+    if (m.volume_scatter) o["volume_scatter"] = volume_scatter(*m.volume_scatter);
     OJson nodes = OJson::array();
     for (const double x : m.nodes) nodes.push_back(num(x));
     o["nodes"] = std::move(nodes);

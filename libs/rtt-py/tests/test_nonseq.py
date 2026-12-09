@@ -44,6 +44,25 @@ def test_plate_full_gives_the_multiple_reflection_transmission() -> None:
     assert not result.cancelled
 
 
+def test_volume_scatter_is_refused_until_the_tracer_models_it() -> None:
+    # ADR 0062, point 2 (transition): a section with volume_scatter is not run as if the body did
+    # not scatter. Content guard: the file has it at the body and at the mesh, and the same
+    # section without the entries runs.
+    system = _load("volume_diffuser", rays=100)
+    section = system.nonsequential
+    assert section is not None
+    assert section.bodies[0].volume_scatter is not None
+    assert section.meshes[0].volume_scatter is not None
+    assert rt.validate(system) == []
+    with pytest.raises(ValueError, match="volume_scatter"):
+        rt.nonseq.trace(system)
+    plain = rt.apply_patch(system, [
+        {"op": "remove", "path": "/nonsequential/bodies/0/volume_scatter"},
+        {"op": "remove", "path": "/nonsequential/meshes/0/volume_scatter"}])
+    result = rt.nonseq.trace(plain)
+    assert result.balance.source[0, 0] > 0.0
+
+
 def test_the_result_has_names_arrays_and_edges() -> None:
     result = rt.nonseq.trace(_load("light_guide"))
     assert isinstance(result, rt.nonseq.NonseqResult)

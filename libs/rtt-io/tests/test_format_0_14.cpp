@@ -99,8 +99,8 @@ System with_section() {
 
 }  // namespace
 
-TEST_CASE("schema version is 0.17.0", "[io][0.14]") {
-  REQUIRE(rtt::model::kSchemaVersion == "0.17.0");
+TEST_CASE("schema version is 0.18.0", "[io][0.14]") {
+  REQUIRE(rtt::model::kSchemaVersion == "0.18.0");
 }
 
 TEST_CASE("the section nonsequential round-trips in both forms", "[io][0.14]") {
@@ -218,9 +218,9 @@ TEST_CASE("migration 0.13 -> 0.14: content unchanged, the section needs 0.14", "
   json j = json::parse(rtt::io::to_json(plain));
   j["schema_version"] = "0.13.0";
   const System read = rtt::io::parse_system(j.dump());
-  CHECK(read.schema_version == "0.17.0");
+  CHECK(read.schema_version == "0.18.0");
   CHECK(read == plain);
-  CHECK(json::parse(rtt::io::to_json(read))["schema_version"] == "0.17.0");
+  CHECK(json::parse(rtt::io::to_json(read))["schema_version"] == "0.18.0");
   json old = json::parse(rtt::io::to_json(with_section()));
   old["schema_version"] = "0.13.0";
   CHECK(error_pointer(old.dump()) == "/nonsequential");

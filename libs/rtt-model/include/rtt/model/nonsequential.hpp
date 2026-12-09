@@ -124,10 +124,38 @@ enum class RimInteraction : std::uint8_t {
   Absorber,
 };
 
+/// Henyey-Greenstein phase function (file: {"type": "henyey_greenstein", "g": ...}; ADR 0062,
+/// point 1). Density of cos(theta) with theta the deflection angle between the old and the new
+/// direction: p(cos theta) = (1 - g^2) / (2 (1 + g^2 - 2 g cos theta)^(3/2)), [MCML] Eq. (3.18).
+struct HenyeyGreenstein {
+  /// Mean cosine <cos theta>, dimensionless, in (-1, 1); g > 0 scatters forward, g = 0
+  /// isotropically (validate: nonsequential.volume_scatter_invalid).
+  double g = 0.0;
+  bool operator==(const HenyeyGreenstein&) const = default;
+};
+
+/// Phase function of the volume scattering; more alternatives (tabulated, Mie) may follow
+/// (ADR 0062, point 1).
+using VolumePhase = std::variant<HenyeyGreenstein>;
+
+/// Scattering in the volume of a body (schema 0.18, ADR 0062, point 1). The free path is drawn
+/// from mu_s alone, the direction from the phase function; absorption stays with the complex
+/// index of the material. Only the non-sequential tracer sees it.
+struct VolumeScatter {
+  /// Scattering coefficient in 1/mm, finite and > 0, the same for all wavelengths
+  /// (validate: nonsequential.volume_scatter_invalid).
+  double mu_s = 0.0;
+  VolumePhase phase = HenyeyGreenstein{};
+  bool operator==(const VolumeScatter&) const = default;
+};
+
 /// Options of one body: a Lens or Plate element by name.
 struct NonseqBody {
   std::string element;
   RimInteraction rim = RimInteraction::Fresnel;
+  /// Scattering in the volume of the body, in all its segments alike (ADR 0062, point 1); none:
+  /// the body does not scatter in its volume. Not for a crystal body.
+  std::optional<VolumeScatter> volume_scatter{};  // NOLINT(readability-redundant-member-init)
   bool operator==(const NonseqBody&) const = default;
 };
 
@@ -162,6 +190,8 @@ struct NonseqMesh {
   Interaction interaction = Fresnel{};
   /// Surface scattering as at a surface (ADR 0060; decision on #460).
   std::optional<SurfaceScatter> scatter{};  // NOLINT(readability-redundant-member-init)
+  /// Scattering in the volume of the mesh (schema 0.18, ADR 0062, point 1); none: off.
+  std::optional<VolumeScatter> volume_scatter{};  // NOLINT(readability-redundant-member-init)
   /// Vertices x0, y0, z0, x1, ... in mm in the local frame; the length is a multiple of 3.
   std::vector<double> nodes;
   /// Triangles i0, j0, k0, i1, ... as 0-based vertex indices, counter-clockwise seen from

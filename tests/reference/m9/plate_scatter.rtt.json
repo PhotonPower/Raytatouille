@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.17.0",
+  "schema_version": "0.18.0",
   "name": "M9 stage 2: the plate of case 2 with surface scattering (ADR 0060, format example)",
   "units": {"length": "mm", "wavelength": "um"},
   "wavelengths": [

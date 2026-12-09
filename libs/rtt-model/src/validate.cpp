@@ -437,7 +437,16 @@ class Validator {
     if (e.name.empty()) report("node.name_empty", loc + "/name", "element name must not be empty");
     check_name(e.name, loc);
     node_locations_.insert(loc);
-    if (!e.name.empty()) element_kinds_.emplace(e.name, e.kind);
+    if (!e.name.empty()) {
+      element_kinds_.emplace(e.name, e.kind);
+      // for volume_scatter of a body (ADR 0062, point 1): a crystal, and no ray gets in
+      const bool sealed = !e.surfaces.empty() &&
+                          std::all_of(e.surfaces.begin(), e.surfaces.end(), [](const Surface& f) {
+                            return std::holds_alternative<Absorber>(f.interaction) ||
+                                   std::holds_alternative<IdealMirror>(f.interaction);
+                          });
+      element_traits_.emplace(e.name, ElementTraits{e.crystal.has_value(), sealed});
+    }
     check_node_pose(e.pose, loc, has_sibling);
     const std::size_t n = e.surfaces.size();
     switch (e.kind) {
@@ -2293,6 +2302,17 @@ class Validator {
           name, at, seen,
           [](ElementKind k) { return k == ElementKind::Lens || k == ElementKind::Plate; },
           "a lens or plate");
+      if (n.bodies[i].volume_scatter) {
+        const auto traits = element_traits_.find(name);
+        check_volume_scatter(*n.bodies[i].volume_scatter, at + "/volume_scatter");
+        if (traits != element_traits_.end() && traits->second.crystal) {
+          report("nonsequential.volume_scatter_crystal", at + "/volume_scatter",
+                 "a crystal body cannot scatter in its volume");
+        } else if (traits != element_traits_.end() && traits->second.sealed) {
+          report("nonsequential.volume_scatter_unreachable", at + "/volume_scatter",
+                 "all surfaces of the body are absorber or ideal_mirror: no ray gets in");
+        }
+      }
     }
     seen.clear();
     for (std::size_t i = 0; i < n.stops.size(); ++i) {
@@ -2311,6 +2331,19 @@ class Validator {
       const std::string at = idx(loc + "/meshes", i);
       check_nonseq_name(n.meshes[i].name, at, names);
       check_mesh(n.meshes[i], at);
+    }
+  }
+
+  /// Volume scattering of a body or mesh (ADR 0062, point 1): mu_s finite and > 0, g in (-1, 1).
+  void check_volume_scatter(const VolumeScatter& v, const std::string& at) {
+    if (!(std::isfinite(v.mu_s) && v.mu_s > 0.0)) {
+      report("nonsequential.volume_scatter_invalid", at + "/mu_s",
+             "mu_s must be finite and > 0 (1/mm)");
+    }
+    const double g = std::get<HenyeyGreenstein>(v.phase).g;
+    if (!(std::isfinite(g) && g > -1.0 && g < 1.0)) {
+      report("nonsequential.volume_scatter_invalid", at + "/phase/g",
+             "g must be finite and in (-1, 1)");
     }
   }
 
@@ -2338,6 +2371,13 @@ class Validator {
       report("nonsequential.mesh_material", at + "/material", "material must not be empty");
     }
     if (m.scatter) check_scatter(i, *m.scatter, at + "/scatter");
+    if (m.volume_scatter) {
+      check_volume_scatter(*m.volume_scatter, at + "/volume_scatter");
+      if (std::holds_alternative<Absorber>(i) || std::holds_alternative<IdealMirror>(i)) {
+        report("nonsequential.volume_scatter_unreachable", at + "/volume_scatter",
+               "the mesh is absorber or ideal_mirror: no ray gets in");
+      }
+    }
     detail::check_mesh(m.nodes, m.triangles,
                        [&](diagnostics::DiagnosticCode code, const std::string& where,
                            const std::string& message) { report(code, at + where, message); });
@@ -2540,6 +2580,12 @@ class Validator {
   std::unordered_set<std::string> node_locations_;
   /// Kind of each named element, for nonsequential bodies and stops (ADR 0057, point 9).
   std::unordered_map<std::string, ElementKind> element_kinds_;
+  /// What volume_scatter of a body needs to know about its element (ADR 0062, point 1).
+  struct ElementTraits {
+    bool crystal = false;  ///< uniaxial crystal: error
+    bool sealed = false;   ///< all surfaces absorber or ideal_mirror: no ray gets in (warning)
+  };
+  std::unordered_map<std::string, ElementTraits> element_traits_;
   std::vector<std::pair<std::string, std::string>> scatter_targets_;  ///< (element, pointer)
   /// Location and effective state of each Stop element (ADR 0049, point 3).
   struct StopInfo {

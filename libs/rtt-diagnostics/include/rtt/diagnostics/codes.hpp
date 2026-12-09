@@ -316,6 +316,13 @@ inline constexpr std::array kCodes = std::to_array<CodeInfo>({
      "an irradiance detector names no surface"},
     {"nonsequential.transparent_conflict", Severity::Error, "validate",
      "two irradiance detectors on the same surface disagree on transparent"},
+    {"nonsequential.volume_scatter_crystal", Severity::Error, "validate",
+     "volume scattering at the body of a uniaxial crystal"},
+    {"nonsequential.volume_scatter_invalid", Severity::Error, "validate",
+     "volume scattering with mu_s not finite or <= 0, or g not finite or outside (-1, 1)"},
+    {"nonsequential.volume_scatter_unreachable", Severity::Warning, "validate",
+     "volume scattering at a body or mesh that no ray enters: all its surfaces are absorber or "
+     "ideal_mirror"},
     {"nonsequential.wavelength_invalid", Severity::Error, "validate",
      "a source wavelength index out of range or listed twice"},
     {"object.distance_invalid", Severity::Error, "validate",
