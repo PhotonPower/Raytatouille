@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 FORMAT = "raytatouille-result"
-SCHEMA_VERSION = "0.1.31"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
+SCHEMA_VERSION = "0.1.32"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84);
 # 0.1.3: status Evanescent, status arrays one entry longer (#127); 0.1.4: PathTransmission,
 # PathOplDifference, GhostRanking (#133); 0.1.5: RayBatch wave_x/y/z, mode_index (#134);
 # 0.1.6: RaytraceReport, SystemReport, DimensionReport (#177);
@@ -84,6 +84,8 @@ SCHEMA_VERSION = "0.1.31"  # 0.1.1: LoadWarning (#71); 0.1.2: Prescription (#84)
 # 0.1.29: SystemField with GridlessField and LogEntry (#473); 0.1.30: NonseqBalance roulette,
 # target, scattered, NonseqRayPath scattered, PathEnd ROULETTE (#459)
 # 0.1.31: NonseqFaces mesh, FaceKind MESH (#460)
+# 0.1.32: NonseqResult volume_bodies, NonseqBalance volume_scattered, path step VOLUME_SCATTER
+# (#494)
 _VERSION = re.compile(r"0\.1\.[0-9]+")
 
 # Attributes per bound class (raytatouille._core), in output order. "name=method()" calls a
@@ -110,6 +112,7 @@ _ADDED: dict[str, tuple[tuple[int, tuple[str, ...]], ...]] = {
                       (23, ("terms",))),  # 0.1.23 (#316)
     "CompiledElement": ((20, ("active",)),),  # 0.1.20 (#380)
     "FirstOrder": ((24, ("folds", "image_space")),),  # 0.1.24 (#357)
+    "NonseqResult": ((32, ("volume_bodies",)),),  # 0.1.32 (#494); the rule is in load_json
 }
 _FIELDS: dict[str, tuple[str, ...]] = {
     # analysis
@@ -210,12 +213,13 @@ _FIELDS: dict[str, tuple[str, ...]] = {
     "NonseqDetectorField": ("name", "kind", "value", "hits", "weights", "cell_size", "row_edges",
                             "col_edges"),
     "NonseqBalance": ("source", "detected", "absorbed", "volume", "escaped", "cut",
-                      "not_modelled", "roulette", "target", "passed", "scattered"),
+                      "not_modelled", "roulette", "target", "passed", "scattered",
+                      "volume_scattered"),
     "NonseqRayPath": ("faces", "kinds", "orders", "scattered", "rays", "power", "share"),
     "NonseqPathEndpoint": ("end", "face", "power", "rays", "paths"),
     "NonseqPathReport": ("source", "endpoints"),
-    "NonseqResult": ("sources", "wavelengths_um", "faces", "detectors", "balance", "paths",
-                     "rays", "events", "cancelled"),
+    "NonseqResult": ("sources", "wavelengths_um", "faces", "volume_bodies", "detectors", "balance",
+                     "paths", "rays", "events", "cancelled"),
     "GhostEntries": ("path", "surface_j", "surface_i", "power", "relative_power", "rms_radius",
                      "rays_arrived", "relative_irradiance", "focus_offset",
                      "paraxial_blur_radius", "losses"),
@@ -623,7 +627,23 @@ def load_json(text: str) -> Result:
         if isinstance(faces, dict) and "mesh" not in faces:
             n = len(faces.get("kind", []))
             data = {**data, "faces": {**faces, "mesh": [None] * n}}
+    if type_name == "NonseqResult" and minor < 32:
+        # Nested in NonseqResult (#494, ADR 0062, point 3): before 0.1.32 no body scattered in
+        # its volume, so volume_bodies is [] (after faces) and the track volume_scattered has the
+        # shape (sources, wavelengths, 0) (after scattered).
+        data = _nonseq_without_volume_scattering(data)
     return Result(type_name, version, data)
+
+
+def _nonseq_without_volume_scattering(data: dict[str, Any]) -> dict[str, Any]:
+    """The balance of a NonseqResult before 0.1.32 with volume_scattered (reading rule, see
+    load_json); volume_bodies is added by _upgrade."""
+    balance = data.get("balance")
+    if isinstance(balance, dict) and "volume_scattered" not in balance:
+        shape = (*np.shape(balance["source"]), 0)
+        data = {**data, "balance": {**balance,
+                                    "volume_scattered": np.zeros(shape, dtype=np.float64)}}
+    return data
 
 
 def _nonseq_without_scattering(data: dict[str, Any]) -> dict[str, Any]:
@@ -692,6 +712,10 @@ def _upgrade(type_name: str, data: dict[str, Any], absent: list[str]) -> dict[st
                  "aperture_vertices": None, "obscurations": [], "terms": []}
     elif type_name == "CompiledElement":
         added = {"active": True}  # before 0.1.20 every element was active (ADR 0049, point 7)
+    elif type_name == "NonseqResult":
+        # Files before 0.1.32 know no body that scatters in its volume (ADR 0062, point 3); the
+        # track volume_scattered of the balance is added in load_json.
+        added = {"volume_bodies": []}
     elif type_name == "FirstOrder":
         # Files before 0.1.24 know no folded path: no fold, image space is global (ADR 0054).
         added = {"folds": 0, "image_space": {"linear": np.eye(3, dtype=np.float64),

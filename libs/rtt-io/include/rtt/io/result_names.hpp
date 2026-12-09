@@ -90,6 +90,11 @@ namespace rtt::io {
   return "?";
 }
 
+/// Kind of a volume step in the ray path report of NonseqResult (ADR 0062, point 3; result format
+/// 0.1.32): scattering in the volume of a body, not an EventKind. Python:
+/// raytatouille.nonseq.VolumeStepKind.VOLUME_SCATTER.
+inline constexpr std::string_view kVolumeScatterStep = "VOLUME_SCATTER";
+
 /// Name of the kind of a face of the non-sequential scene (Python: raytatouille.FaceKind).
 [[nodiscard]] constexpr std::string_view result_name(nonseq::FaceKind k) noexcept {
   switch (k) {

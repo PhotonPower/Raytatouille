@@ -411,13 +411,23 @@
               "sources",
               "wavelengths_um",
               "faces",
+              "volume_bodies",
               "detectors",
               "balance",
               "paths",
               "rays",
               "events",
               "cancelled"
-            ]
+            ],
+            "properties": {
+              "volume_bodies": {
+                "description": "Names of the bodies that scatter in their volume (ADR 0062, schema 0.1.32): the entries of nonsequential.bodies, then those of meshes; the order of balance.volume_scattered. Empty without volume_scatter.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

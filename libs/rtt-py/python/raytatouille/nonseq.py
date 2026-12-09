@@ -51,6 +51,7 @@ from ._core import (
     NonseqResult,
     PathEnd,
     System,
+    VolumeStepKind,
 )
 from .trace import CancelToken, ProgressCallback
 
@@ -65,6 +66,7 @@ __all__ = [
     "NonseqRayPath",
     "NonseqResult",
     "PathEnd",
+    "VolumeStepKind",
     "mesh_from_arrays",
     "mesh_from_stl",
     "trace",

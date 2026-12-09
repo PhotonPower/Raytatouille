@@ -119,7 +119,9 @@ def nonseq_result() -> Any:
     """m9/plate_scatter with 20 start rays and every path in the report: Gauss and ABg scattering
     with target aid and Russian roulette, so that the balance holds the tracks scattered,
     roulette and target and the path report scattered steps (#459); and an absorbing cube mesh
-    beside the plate, so that the faces hold a MESH face with its name (#460)."""
+    beside the plate, so that the faces hold a MESH face with its name (#460); and a diffuser
+    plate (mu_s 0.3 / mm, Henyey-Greenstein g 0.8), so that the result names a body in
+    volume_bodies, holds the track volume_scattered and the path step VOLUME_SCATTER (#494)."""
     import raytatouille as rt
 
     cube = [[k & 1, (k >> 1) & 1, (k >> 2) & 1] for k in range(8)]
@@ -132,7 +134,10 @@ def nonseq_result() -> Any:
     system = rt.apply_patch(system, [
         {"op": "replace", "path": "/nonsequential/sources/0/rays", "value": 20},
         {"op": "add", "path": "/nonsequential/report_min_share", "value": 0.0},
-        {"op": "add", "path": "/nonsequential/meshes", "value": [mesh]}])
+        {"op": "add", "path": "/nonsequential/meshes", "value": [mesh]},
+        {"op": "add", "path": "/nonsequential/bodies", "value": [
+            {"element": "P", "volume_scatter": {
+                "mu_s": 0.3, "phase": {"type": "henyey_greenstein", "g": 0.8}}}]}])
     return rt.nonseq.trace(system, threads=1)
 
 

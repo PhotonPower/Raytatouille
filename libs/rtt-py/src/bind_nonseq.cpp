@@ -5,6 +5,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <array>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "bindings.hpp"
@@ -42,6 +44,10 @@ using nonseq::PathEndpoint;
 using nonseq::PathReport;
 using nonseq::RayPath;
 
+/// The kind of a path step that is not an EventKind: scattering in the volume of a body
+/// (ADR 0062, point 3). Python: raytatouille.nonseq.VolumeStepKind.
+enum class VolumeStepKind : std::uint8_t { VolumeScatter };
+
 template <typename T, std::size_t D>
 using Array = nb::ndarray<nb::numpy, const T, nb::ndim<D>, nb::c_contig>;
 
@@ -66,6 +72,7 @@ struct BalanceTable {
   std::size_t sources = 0;
   std::size_t wavelengths = 0;
   std::size_t faces = 0;
+  std::size_t volume_bodies = 0;  ///< NonseqResult::volume_bodies.size()
 
   /// (sources, wavelengths) of get(balance).
   template <typename Get>
@@ -74,6 +81,17 @@ struct BalanceTable {
     v.reserve(balance.size());
     for (const Balance& b : balance) v.push_back(get(b));
     return owned<double, 2>(std::move(v), {sources, wavelengths});
+  }
+  /// (sources, wavelengths, bodies) of the per-body vector get(balance), bodies >= 0 (ADR 0062).
+  template <typename Get>
+  [[nodiscard]] Array<double, 3> per_body(Get get) const {
+    std::vector<double> v;
+    v.reserve(balance.size() * volume_bodies);
+    for (const Balance& b : balance) {
+      const std::vector<double>& x = get(b);
+      v.insert(v.end(), x.begin(), x.end());
+    }
+    return owned<double, 3>(std::move(v), {sources, wavelengths, volume_bodies});
   }
   /// (sources, wavelengths, faces) of the per-face vector get(balance).
   template <typename Get>
@@ -90,7 +108,8 @@ struct BalanceTable {
 
 BalanceTable balance_table(const NonseqResult& r) {
   const std::size_t wls = r.wavelengths_um.size();
-  return {r.balance, wls == 0 ? 0 : r.balance.size() / wls, wls, r.faces.size()};
+  return {r.balance, wls == 0 ? 0 : r.balance.size() / wls, wls, r.faces.size(),
+          r.volume_bodies.size()};
 }
 
 /// Cells per wavelength of a field: (wavelengths, rows, cols).
@@ -120,6 +139,11 @@ void bind_nonseq(nb::module_& m) {
              "Surface of a detector element.")
       .value(io::result_name(FaceKind::Mesh).data(), FaceKind::Mesh,
              "A triangle mesh body (ADR 0061): one face for all its triangles.");
+  nb::enum_<VolumeStepKind>(m, "VolumeStepKind",
+                            "Kind of a path step that is not an EventKind (ADR 0062, point 3).")
+      .value(io::kVolumeScatterStep.data(), VolumeStepKind::VolumeScatter,
+             "Scattering in the volume of a body (volume_scatter), between two faces; all such "
+             "events between two faces are one step.");
   nb::enum_<PathEnd>(m, "PathEnd", "How a non-sequential ray path ends (ADR 0057, point 8).")
       .value(io::result_name(PathEnd::Detected).data(), PathEnd::Detected,
              "Absorbed by a detector face.")
@@ -309,7 +333,17 @@ void bind_nonseq(nb::module_& m) {
                 [](const Balance& b) -> const std::vector<double>& { return b.scattered; });
           },
           nb::rv_policy::reference,
-          "Leaving each face as scattered rays (ADR 0060, point 7); not part of the sum (copy).");
+          "Leaving each face as scattered rays (ADR 0060, point 7); not part of the sum (copy).")
+      .def_prop_ro(
+          "volume_scattered",
+          [](const BalanceTable& t) {
+            return t.per_body(
+                [](const Balance& b) -> const std::vector<double>& { return b.volume_scattered; });
+          },
+          nb::rv_policy::reference,
+          "Scattered in the volume of each body of NonseqResult.volume_bodies (ADR 0062, point 3), "
+          "array (sources, wavelengths, bodies); a flux like scattered, not part of the sum, and "
+          "not the absorption `volume` (copy).");
 
   nb::class_<RayPath>(m, "NonseqRayPath",
                       "Branches of one source with the same events and the same end "
@@ -324,12 +358,19 @@ void bind_nonseq(nb::module_& m) {
       .def_prop_ro(
           "kinds",
           [](const RayPath& p) {
-            std::vector<model::EventKind> v;
+            std::vector<std::variant<model::EventKind, VolumeStepKind>> v;
             v.reserve(p.steps.size());
-            for (const nonseq::PathStep& s : p.steps) v.push_back(s.kind);
+            for (const nonseq::PathStep& s : p.steps) {
+              if (s.volume) {
+                v.emplace_back(VolumeStepKind::VolumeScatter);
+              } else {
+                v.emplace_back(s.kind);
+              }
+            }
             return v;
           },
-          "EventKind of each event.")
+          "EventKind of each event; VolumeStepKind.VOLUME_SCATTER for a step in the volume of a "
+          "body (ADR 0062, point 3), whose face is 2**32 - 1.")
       .def_prop_ro(
           "orders",
           [](const RayPath& p) {
@@ -395,6 +436,10 @@ void bind_nonseq(nb::module_& m) {
       .def_prop_ro(
           "faces", [](const NonseqResult& r) { return Faces{r.faces}; },
           "The faces of the scene (NonseqFaces).")
+      .def_ro("volume_bodies", &NonseqResult::volume_bodies,
+              "Names of the bodies that scatter in their volume (ADR 0062, point 3): the "
+              "entries of nonsequential.bodies, then those of meshes; the order of "
+              "NonseqBalance.volume_scattered. Empty without volume_scatter.")
       .def_ro("detectors", &NonseqResult::detectors,
               "Fields in the order of the detectors of the section.")
       .def_prop_ro(

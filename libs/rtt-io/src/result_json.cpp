@@ -1008,6 +1008,11 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
                     true);
     w.end_object();
 
+    // The bodies that scatter in their volume, in the order of Balance::volume_scattered (0.1.32;
+    // ADR 0062, point 3): the entries of bodies, then those of meshes; [] without volume_scatter.
+    w.key("volume_bodies");
+    strings(r.volume_bodies, [](const std::string& name) -> std::string_view { return name; });
+
     // NonseqDetectorField: name, kind, value, hits, weights, cell_size, row_edges, col_edges.
     w.key("detectors");
     w.begin_array();
@@ -1039,7 +1044,8 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
     w.end_array();
 
     // NonseqBalance: source, detected, absorbed, volume, escaped, cut, not_modelled, roulette,
-    // target, passed, scattered (0.1.30: roulette, target, scattered; ADR 0060, point 7).
+    // target, passed, scattered (0.1.30: roulette, target, scattered; ADR 0060, point 7),
+    // volume_scattered (0.1.32: one entry per body of volume_bodies; ADR 0062, point 3).
     const auto scalar = [&](std::string_view name, double nonseq::Balance::*member) {
       w.key(name);
       array(w, "float64", {sources, wls}, r.balance.size(),
@@ -1049,6 +1055,13 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
       w.key(name);
       array(w, "float64", {sources, wls, faces}, r.balance.size() * faces,
             [&](std::size_t i) { return (r.balance[i / faces].*member)[i % faces]; });
+    };
+    const std::size_t volumes = r.volume_bodies.size();
+    const auto per_volume = [&](std::string_view name,
+                                std::vector<double> nonseq::Balance::*member) {
+      w.key(name);
+      array(w, "float64", {sources, wls, volumes}, r.balance.size() * volumes,
+            [&](std::size_t i) { return (r.balance[i / volumes].*member)[i % volumes]; });
     };
     w.key("balance");
     w.begin_object();
@@ -1063,10 +1076,12 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
     scalar("target", &nonseq::Balance::target);
     per_face("passed", &nonseq::Balance::passed);
     per_face("scattered", &nonseq::Balance::scattered);
+    per_volume("volume_scattered", &nonseq::Balance::volume_scattered);
     w.end_object();
 
     // NonseqPathReport: source, endpoints; NonseqPathEndpoint: end, face (null for none), power,
     // rays, paths; NonseqRayPath: faces, kinds, orders, scattered (0.1.30), rays, power, share.
+    // A volume step (ADR 0062, point 3; 0.1.32) is the kind VOLUME_SCATTER on face 2^32 - 1.
     w.key("paths");
     w.begin_array();
     for (const nonseq::PathReport& report : r.paths) {
@@ -1097,7 +1112,9 @@ std::string to_result_json(const nonseq::NonseqResult& r) {
           w.key("faces");
           array(w, "uint32", {steps}, steps, [&](std::size_t i) { return path.steps[i].face; });
           w.key("kinds");
-          strings(path.steps, [](const nonseq::PathStep& s) { return result_name(s.kind); });
+          strings(path.steps, [](const nonseq::PathStep& s) {
+            return s.volume ? kVolumeScatterStep : result_name(s.kind);
+          });
           w.key("orders");
           array(w, "int32", {steps}, steps,
                 [&](std::size_t i) { return static_cast<std::int32_t>(path.steps[i].order); });

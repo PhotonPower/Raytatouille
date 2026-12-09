@@ -204,6 +204,20 @@ CASES: dict[str, tuple[str, Case, Guard]] = {
                     and d["faces"]["surface"]["values"][-1] == 2**32 - 1
                     and d["faces"]["surface_id"][-1] is None
                     and sum(d["balance"]["detected"]["values"]) > 0.9),
+    # volume scattering (ADR 0062, #494 PR 3): the diffuser plate P (mu_s 0.5 / mm, 4 mm) and an
+    # octahedron mesh; the track per body, both names and the step VOLUME_SCATTER on face 2^32 - 1
+    "nonseq_volume": (
+        "NonseqResult",
+        lambda s: _m9("volume_diffuser", [{"op": "replace", "path": _RAYS, "value": 300},
+                                          {"op": "add", "path": "/nonsequential/report_min_share",
+                                           "value": 0.0}]),
+        lambda d: d["volume_bodies"] == ["P", "octahedron"]
+        and d["balance"]["volume_scattered"]["shape"] == [1, 1, 2]
+        and d["balance"]["volume_scattered"]["values"][0] > 0.5
+        and any(k == "VOLUME_SCATTER" for e in _ends(d) for p in e["paths"] for k in p["kinds"])
+        and any(f == 2**32 - 1 for e in _ends(d) for p in e["paths"]
+                for f, k in zip(p["faces"]["values"], p["kinds"]) if k == "VOLUME_SCATTER")
+        and sum(d["balance"]["detected"]["values"]) > 0.1),  # 0.18 measured: TIR holds rays
 }
 
 

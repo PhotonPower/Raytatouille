@@ -172,7 +172,7 @@
   \vfill
   \begin{tabular}{rl}
     Bibliothek: & \code{raytatouille} 1.1.0 (Git-Tag \code{v1.1.0}, PyPI)\\
-    Dateiformat: & Schema 0.18.0, Ergebnisformat 0.1.31\\
+    Dateiformat: & Schema 0.18.0, Ergebnisformat 0.1.32\\
     Python: & ab 3.10, NumPy ab 1.24, optional matplotlib ab 3.8\\
     Lizenz der Bibliothek: & MIT
   \end{tabular}
@@ -368,7 +368,7 @@ Formatieren als \code{rt.validate} und \code{System.to_json} zur Verfügung
 import raytatouille as rt
 print(rt.__version__)                      # 1.1.0
 print(rt.System().schema_version)          # 0.18.0 (Dateiformat, das geschrieben wird)
-print(rt.results.SCHEMA_VERSION)           # 0.1.31 (Ergebnisformat)
+print(rt.results.SCHEMA_VERSION)           # 0.1.32 (Ergebnisformat)
 \end{pycode}
 
 \section{Abhängigkeit im eigenen Projekt festlegen}
@@ -3490,6 +3490,37 @@ system = rt.System.from_json(json.dumps(d))
 entry = rt.nonseq.mesh_from_stl("teil.stl", name="Teil", material="SCHOTT:N-BK7")
 \end{pycode}
 
+\section{Volumenstreuung}
+\label{sec:volume_scatter}
+
+Ein Körper streut im Volumen mit dem Feld \code{volume_scatter} an einem Eintrag von
+\code{nonsequential.bodies} oder \code{nonsequential.meshes} (Schema~0.18, ADR~0062): der
+Streukoeffizient \code{mu_s} in 1/mm und die Phasenfunktion \code{phase}, bisher nur
+\code{\{"type": "henyey_greenstein", "g": g\}} mit $g\in(-1,1)$ ($g>0$ streut vorwärts, $g=0$
+isotrop). Ein Körper aus mehreren Segmenten streut in allen gleich; Kristallkörper streuen nicht.
+Die Absorption bleibt beim komplexen Index des Materials und wirkt unabhängig von der Streuung.
+Sequenzielle Pfade und Analysen beachten das Feld nicht.
+
+\begin{pycode}
+d = json.loads(system.to_json())
+d["nonsequential"]["bodies"] = [{"element": "P", "volume_scatter": {
+    "mu_s": 0.5, "phase": {"type": "henyey_greenstein", "g": 0.8}}}]
+result = rt.nonseq.trace(rt.System.from_json(json.dumps(d)))
+print(result.volume_bodies)                      # ['P']
+print(result.balance.volume_scattered.shape)     # (Quellen, Wellenlängen, 1)
+\end{pycode}
+
+Im Körper zieht der Tracer nach jeder Fläche und jedem Ereignis die freie Weglänge
+$s=-\ln(1-\xi)/\mu_s$; ist sie kürzer als der Abstand zur nächsten Fläche, streut der Strahl dort
+in eine neue Richtung. Der gestreute Strahl gilt als unpolarisiert. Ein Zweig endet nach
+höchstens $10^6$ Volumenereignissen als \code{CUT}. Im Ergebnis stehen die Namen der streuenden
+Körper in \code{volume_bodies} (erst \code{bodies}, dann \code{meshes}), die Leistung der
+Ereignisse je Körper in \code{balance.volume_scattered} (Quellen, Wellenlängen, Körper) und im
+Strahlpfad-Report ein Schritt \code{VolumeStepKind.VOLUME_SCATTER} auf der Fläche $2^{32}-1$, der
+alle Ereignisse zwischen zwei Flächen zusammenfasst. Die Spur \code{volume_scattered} ist wie
+\code{scattered} ein Fluss außerhalb der Summe und kann die Startleistung übersteigen; sie ist
+nicht die Absorption \code{volume}.
+
 \section{\code{rt.nonseq.trace}}
 
 \begin{signatur}
@@ -3506,7 +3537,11 @@ kompiliert das System und rechnet den Abschnitt. Das Ergebnis \code{NonseqResult
         (Quellen, Wellenlängen, Flächen): \code{source} $=$ \code{detected} $+$ \code{absorbed}
         $+$ \code{volume} $+$ \code{escaped} $+$ \code{cut} $+$ \code{not_modelled}
         $+$ \code{roulette} $+$ \code{target} bis auf Rundung; \code{passed} und
-        \code{scattered} sind Flüsse je Fläche außerhalb der Summe;
+        \code{scattered} sind Flüsse je Fläche außerhalb der Summe, ebenso
+        \code{volume_scattered} je Körper mit Volumenstreuung (nicht die Absorption
+        \code{volume}; Abschnitt~\ref{sec:volume_scatter});
+  \item \code{volume_bodies}: die Namen der Körper mit \code{volume_scatter}, in der Reihenfolge
+        von \code{balance.volume_scattered};
   \item \code{faces}: die Flächen der Szene mit \code{kind}, \code{surface_id}, \code{element}
         und \code{segment}, auch die erzeugten Mäntel; Bilanz und Pfade zählen in dieser
         Reihenfolge;
@@ -5375,7 +5410,7 @@ Rechnet den Abschnitt \code{system.nonsequential} (Kapitel~\ref{chap:nonseq}); o
 Ausnahme. Das Modul enthält außerdem die Klassen des Ergebnisses (\code{NonseqResult},
 \code{NonseqDetectorField}, \code{NonseqBalance}, \code{NonseqFaces}, \code{NonseqPathReport},
 \code{NonseqPathEndpoint}, \code{NonseqRayPath}) und die Aufzählungen \code{FaceKind},
-\code{PathEnd} und \code{DetectorKind}, dazu \code{mesh_from_arrays(nodes, triangles, *, name,
+\code{PathEnd}, \code{DetectorKind} und \code{VolumeStepKind}, dazu \code{mesh_from_arrays(nodes, triangles, *, name,
 material=None, interaction=None, pose=None, relative_to=None, scatter=None)} und
 \code{mesh_from_stl(path, *, name, ...)}. Beide geben einen Eintrag für
 \code{nonsequential.meshes} zurück (Abschnitt~\ref{sec:meshes}).
@@ -5525,7 +5560,7 @@ through_focus(result: ThroughFocus, ax: Axes | None = None) -> Axes
 \end{signatur}
 \code{rt.reports} enthält außerdem die Spaltenfolgen \code{RAYTRACE_COLUMNS} und
 \code{DIMENSION_COLUMNS}; \code{rt.results} die Konstanten \code{FORMAT}
-(\code{"raytatouille-result"}), \code{SCHEMA_VERSION} (\code{"0.1.31"}) und \code{TYPES}.
+(\code{"raytatouille-result"}), \code{SCHEMA_VERSION} (\code{"0.1.32"}) und \code{TYPES}.
 
 \section{\code{rt.edit} und \code{rt.Editor}}
 \begin{signatur}
@@ -5660,15 +5695,15 @@ Klasse & Attribute und Methoden \\ \midrule \endhead
 \code{Mtf} & \code{field}, \code{grid}, \code{centre}, \code{e_x}, \code{e_y}, \code{tangential}, \code{sagittal}, \code{frequency_matrix}, \code{map}, \code{otf_map}, \code{edge_energy_deficit}, \code{wavelengths}, \code{losses}, \code{warnings} \\
 \code{MtfCurve} & \code{direction}, \code{frequency}, \code{modulation}, \code{otf} \\
 \code{NollIndex} & \code{n}, \code{m} \\
-\code{NonseqBalance} & \code{source}, \code{detected}, \code{absorbed}, \code{volume}, \code{escaped}, \code{cut}, \code{not_modelled}, \code{passed} \\
+\code{NonseqBalance} & \code{source}, \code{detected}, \code{absorbed}, \code{volume}, \code{escaped}, \code{cut}, \code{not_modelled}, \code{roulette}, \code{target}, \code{passed}, \code{scattered}, \code{volume_scattered} \\
 \code{NonseqBody} & \code{element}, \code{rim} \\
 \code{NonseqDetectorField} & \code{name}, \code{kind}, \code{value}, \code{hits}, \code{weights}, \code{cell_size}, \code{row_edges}, \code{col_edges} \\
 \code{NonseqFaces} & \code{kind}, \code{surface_id}, \code{element}, \code{surface}, \code{segment}, \code{mesh} (Netz: Name, sonst \code{None}) \\
 \code{NonseqMesh} & \code{name}, \code{pose}, \code{relative_to}, \code{material}, \code{crystal}, \code{interaction}, \code{scatter}, \code{nodes} (N, 3), \code{triangles} (M, 3) \\
 \code{NonseqPathEndpoint} & \code{end}, \code{face}, \code{power}, \code{rays}, \code{paths} \\
 \code{NonseqPathReport} & \code{source}, \code{endpoints} \\
-\code{NonseqRayPath} & \code{faces}, \code{kinds}, \code{orders}, \code{rays}, \code{power}, \code{share} \\
-\code{NonseqResult} & \code{sources}, \code{wavelengths_um}, \code{faces}, \code{detectors}, \code{balance}, \code{paths}, \code{rays}, \code{events}, \code{cancelled} \\
+\code{NonseqRayPath} & \code{faces}, \code{kinds}, \code{orders}, \code{scattered}, \code{rays}, \code{power}, \code{share} \\
+\code{NonseqResult} & \code{sources}, \code{wavelengths_um}, \code{faces}, \code{volume_bodies}, \code{detectors}, \code{balance}, \code{paths}, \code{rays}, \code{events}, \code{cancelled} \\
 \code{NonseqSource} & \code{name}, \code{kind}, \code{pose}, \code{relative_to}, \code{shape}, \code{max_angle_deg}, \code{power}, \code{rays}, \code{sampling}, \code{wavelengths} \\
 \code{NonseqStop} & \code{element}, \code{screen_scale} \\
 \code{Nonsequential} & \code{splitting}, \code{seed}, \code{max_depth}, \code{min_relative_power}, \code{report_min_share}, \code{sources}, \code{detectors}, \code{bodies}, \code{stops} \\
@@ -5813,6 +5848,7 @@ Aufzählung & Werte \\ \midrule \endhead
 \code{ToleranceKind} & \code{RADIUS}, \code{CURVATURE_RELATIVE}, \code{CONIC}, \code{THICKNESS}, \code{PARAM}, \code{PARAMETER}, \code{DECENTER_X}, \code{DECENTER_Y}, \code{SHIFT_Z}, \code{TILT_X_DEG}, \code{TILT_Y_DEG}, \code{TILT_Z_DEG}, \code{INDEX}, \code{ABBE}, \code{ZERNIKE} \\
 \code{ToleranceLevel} & \code{SURFACE}, \code{ELEMENT}, \code{ASSEMBLY} \\
 \code{TrialStatus} & \code{VALID}, \code{INVALID}, \code{CANCELLED} \\
+\code{VolumeStepKind} & \code{VOLUME_SCATTER} \\
 \bottomrule
 \end{longtable}
 }
