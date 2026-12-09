@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -25,9 +26,11 @@
 #include "rtt/coating/transfer_matrix.hpp"
 #include "rtt/diagnostics/codes.hpp"
 #include "rtt/math/philox.hpp"
+#include "rtt/math/units.hpp"
 #include "rtt/model/path.hpp"
 #include "rtt/model/surface.hpp"
 #include "rtt/nonseq/scatter.hpp"
+#include "rtt/nonseq/volume.hpp"
 #include "rtt/trace/apply_event.hpp"
 
 namespace rtt::nonseq {
@@ -67,7 +70,8 @@ struct Branch {
   CrystalMode mode = CrystalMode::None;
   std::uint32_t last_face = kNoFace;
   std::uint32_t depth = 0;
-  std::vector<PathStep> steps;  ///< events so far, only with TraceOptions::path_report
+  std::uint32_t volume_events = 0;  ///< scattering events in volumes so far (kMaxVolumeEvents)
+  std::vector<PathStep> steps;      ///< events so far, only with TraceOptions::path_report
 };
 
 /// One branch of an event after the split into specular and scattered parts (ADR 0060, point 3):
@@ -123,21 +127,16 @@ ScatterFrame scatter_frame(const RayState& specular,
   return f;
 }
 
-/// The scattered ray of the specular result `specular` in the direction (alpha, beta, gamma) of
-/// the frame f (ADR 0060, points 2 and 3), gamma >= 0 along n_s. Unpolarized (ADR 0060, point 2):
-/// P is the real rotation with P k_0 = k_s (trace::rotation_between, through -k_0 if
-/// k_0 . k_s < 0), so ||P_T||^2 / 2 = 1 and the weight is the power factor s (ADR 0021).
-RayState scattered_ray(const RayState& specular,
-                       const ScatterFrame& f,
-                       const math::Vec3& k0,
-                       double weight,
-                       double alpha,
-                       double beta,
-                       double gamma) noexcept {
-  const math::Vec3 k = (alpha * f.t1 + beta * f.t2 + gamma * f.n).normalized();
-  // pos, last_surface, opl and q stay those of the specular ray; the non-sequential tracer uses
-  // neither the optical path nor Q.
-  RayState out = specular;
+/// The ray `base` turned to the direction k as an unpolarized scattered ray (ADR 0060, point 2;
+/// ADR 0062, point 2): P is the real rotation with P k_0 = k (trace::rotation_between, through
+/// -k_0 if k_0 . k < 0), so ||P_T||^2 / 2 = 1 and the weight is the power factor s (ADR 0021).
+RayState unpolarized_ray(const RayState& base,
+                         const math::Vec3& k0,
+                         const math::Vec3& k,
+                         double weight) noexcept {
+  // pos, last_surface, opl and q stay those of `base`; the non-sequential tracer uses neither the
+  // optical path nor Q.
+  RayState out = base;
   out.dir = k;
   out.wave = k;
   out.mode_index = 0.0;
@@ -158,6 +157,19 @@ RayState scattered_ray(const RayState& specular,
   out.prt = p.cast<math::Complex>();
   out.weight = weight;
   return out;
+}
+
+/// The scattered ray of the specular result `specular` in the direction (alpha, beta, gamma) of
+/// the frame f (ADR 0060, points 2 and 3), gamma >= 0 along n_s, unpolarized as above.
+RayState scattered_ray(const RayState& specular,
+                       const ScatterFrame& f,
+                       const math::Vec3& k0,
+                       double weight,
+                       double alpha,
+                       double beta,
+                       double gamma) noexcept {
+  const math::Vec3 k = (alpha * f.t1 + beta * f.t2 + gamma * f.n).normalized();
+  return unpolarized_ray(specular, k0, k, weight);
 }
 
 /// The direction cosines (alpha, beta, gamma) of a scattered direction for (u1, u2) in [0, 1)^2
@@ -222,6 +234,8 @@ struct Run {
   std::map<const compile::CompiledBsdf*, std::vector<BsdfSampler>> samplers;
   /// Per face: the samplers of its reflect and transmit tables (into `samplers`), or null.
   std::vector<std::array<const std::vector<BsdfSampler>*, 2>> face_samplers;
+  /// Per body of Scene::volume_bodies(): mu_s in 1/mm and the Henyey-Greenstein g (ADR 0062).
+  std::vector<std::array<double, 2>> volume;
 };
 
 /// One count of a detector cell; cell = (wavelength * rows + row) * cols + col.
@@ -268,6 +282,7 @@ class PathTable {
       fnv1a(h, static_cast<std::uint8_t>(st.kind));
       fnv1a(h, static_cast<std::uint32_t>(st.order));
       fnv1a(h, static_cast<std::uint8_t>(st.scattered));
+      fnv1a(h, static_cast<std::uint8_t>(st.volume));
     }
     std::vector<std::uint32_t>& slots = index_[h];
     for (const std::uint32_t k : slots) {
@@ -308,8 +323,9 @@ struct Sink {
   std::uint64_t index = 0;
 };
 
-Balance empty_balance(std::size_t faces) {
+Balance empty_balance(std::size_t faces, std::size_t volumes) {
   Balance b;
+  b.volume_scattered.assign(volumes, 0.0);
   b.detected.assign(faces, 0.0);
   b.absorbed.assign(faces, 0.0);
   b.passed.assign(faces, 0.0);
@@ -457,6 +473,20 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
     return math::uniform53(words[0], words[1]);
   };
 
+  // Russian roulette (ADR 0060, point 5; PBRT 4ed, §2.2.4) after the cut: false if killed.
+  const std::optional<double>& threshold = o.roulette_threshold;
+  const auto roulette = [&](double& weight) {
+    if (!threshold.has_value() || !(weight < *threshold)) return true;
+    const double t = *threshold;
+    if (next() < weight / t) {
+      b.roulette -= p0 * (t - weight);
+      weight = t;
+      return true;
+    }
+    b.roulette += p0 * weight;
+    return false;
+  };
+
   std::vector<Branch> stack;
   std::vector<Candidate> cands;
   std::vector<RayState> results;
@@ -496,6 +526,53 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
         b.not_modelled += p0 * br.ray.weight;
         finish(PathEnd::NotModelled, kNoFace, p0 * br.ray.weight);
         break;
+      }
+      if (hit.volume_before != kNoFace) {
+        // The piece runs in a body that scatters in its volume (ADR 0062, point 2): the free path
+        // from mu_s alone (the absorption of the index acts separately), the first number of a
+        // new counter value; the ray scatters if it ends before the next hit.
+        const auto& [mu_s, g] = run.volume[hit.volume_before];
+        begin_event();
+        const double path = free_path(mu_s, next());
+        if (path < hit.local.t) {
+          const std::complex<double> n_medium = media[hit.medium_before].index[wl];
+          RayState moved = br.ray;
+          moved.pos = br.ray.pos + path * br.ray.dir;
+          moved.opl += n_medium.real() * path;
+          if (n_medium.imag() != 0.0) {
+            // Byrnes, arXiv:1603.02720v5, Eqs. (1), (2): as move_to_hit(), over the length `path`
+            moved.weight *= std::exp(-4.0 * std::numbers::pi * n_medium.imag() * path /
+                                     math::um_to_mm(run.system.wavelengths_um()[wl]));
+          }
+          b.volume += p0 * (br.ray.weight - moved.weight);
+          // cos(theta) and the azimuth: both numbers of a new counter value (ADR 0062, point 2)
+          begin_event();
+          const double u1 = next();
+          const double u2 = next();
+          const math::Vec3 k =
+              deflect(br.ray.dir, henyey_greenstein_cosine(g, u1), 2.0 * std::numbers::pi * u2);
+          b.volume_scattered[hit.volume_before] += p0 * moved.weight;
+          br.ray = unpolarized_ray(moved, k0, k, moved.weight);
+          br.last_face = kNoFace;  // the ray stands in the volume, not on a face
+          ++br.volume_events;
+          if (report && (br.steps.empty() || !br.steps.back().volume)) {
+            br.steps.push_back(PathStep{kNoFace, EventKind::Refract, 0, false, true});
+          }
+          const double w_out = br.ray.weight;
+          // the cut by min_relative_power, the limit of the events, then the roulette
+          if (!(w_out > 0.0) || w_out < o.min_relative_power ||
+              br.volume_events >= kMaxVolumeEvents) {
+            b.cut += p0 * w_out;
+            finish(PathEnd::Cut, kNoFace, p0 * w_out);
+            break;
+          }
+          begin_event();
+          if (!roulette(br.ray.weight)) {  // killed: Balance::roulette holds it
+            finish(PathEnd::Roulette, kNoFace, p0 * w_out);
+            break;
+          }
+          continue;
+        }
       }
       const Face& face = faces[hit.face];
       const CompiledSurface& s = run.scene.surfaces()[face.surface];
@@ -797,19 +874,6 @@ void trace_ray(const Run& run, const StartRay& start, Sink& sink) {
         b.scattered[hit.face] += p0 * weight;
         return scattered_ray(results[c], f, k0, weight, d[0], d[1], d[2]);
       };
-      // Russian roulette (ADR 0060, point 5; PBRT 4ed, §2.2.4) after the cut: false if killed.
-      const std::optional<double>& threshold = o.roulette_threshold;
-      const auto roulette = [&](double& weight) {
-        if (!threshold.has_value() || !(weight < *threshold)) return true;
-        const double t = *threshold;
-        if (next() < weight / t) {
-          b.roulette -= p0 * (t - weight);
-          weight = t;
-          return true;
-        }
-        b.roulette += p0 * weight;
-        return false;
-      };
       begin_event();
       if (o.splitting == Splitting::MonteCarlo) {
         // Branch i with p_i = w_i / W; the ray keeps P_i and gets the weight W (Nachtrag Review
@@ -1056,7 +1120,7 @@ PathReport make_report(const PathTable& table, double source, double min_share) 
   for (const PathTable::Entry& e : table.entries()) entries.push_back(&e);
   // By end point, then power descending, then the steps (a total order: deterministic).
   const auto step_key = [](const PathStep& st) {
-    return std::tuple(st.face, static_cast<int>(st.kind), st.order, st.scattered);
+    return std::tuple(st.face, static_cast<int>(st.kind), st.order, st.scattered, st.volume);
   };
   std::sort(entries.begin(), entries.end(), [&](const auto* a, const auto* b) {
     if (a->end != b->end) return a->end < b->end;
@@ -1094,9 +1158,11 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
                        const trace::RunControl& control) {
   const std::size_t wls = system.wavelengths_um().size();
   const std::size_t faces = scene.faces().size();
+  const std::size_t volumes = scene.volume_bodies().size();
   NonseqResult result;
   result.wavelengths_um = system.wavelengths_um();
   result.faces = face_table(system, scene);
+  for (const VolumeBody& body : scene.volume_bodies()) result.volume_bodies.push_back(body.name);
   result.detectors = prepare_detectors(system, scene, detectors, wls);
 
   // At most 2^62 start rays in total, so that the offsets cannot overflow.
@@ -1109,7 +1175,11 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   }
   const std::uint64_t total = offsets.back();
 
-  Run run{system, scene, options, wls, {}, {}, {}, {}, detectors, {}, {}, {}, {}};
+  Run run{system, scene, options, wls, {}, {}, {}, {}, detectors, {}, {}, {}, {}, {}};
+  for (const VolumeBody& body : scene.volume_bodies()) {
+    run.volume.push_back(
+        {body.scatter.mu_s, std::get<model::HenyeyGreenstein>(body.scatter.phase).g});
+  }
   run.reversed.resize(system.coatings().size());
   for (std::size_t c = 0; c < system.coatings().size(); ++c) {
     for (const auto& layers : system.coatings()[c].layers) {
@@ -1202,7 +1272,7 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
   std::vector<Partial> partials;
   const auto run_block = [&](std::size_t blk, Partial& p) {
     if (monitor.stop()) return;
-    p.balance.assign(inputs.size() * wls, empty_balance(faces));
+    p.balance.assign(inputs.size() * wls, empty_balance(faces, volumes));
     if (options.path_report) p.paths.assign(inputs.size(), PathTable{});
     const std::uint64_t begin = blk * kNonseqBlockSize;
     const std::uint64_t end = std::min<std::uint64_t>(begin + kNonseqBlockSize, total);
@@ -1234,7 +1304,7 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
     monitor.add(static_cast<std::size_t>(end - begin));
   };
 
-  result.balance.assign(inputs.size() * wls, empty_balance(faces));
+  result.balance.assign(inputs.size() * wls, empty_balance(faces, volumes));
   std::vector<PathTable> tables(options.path_report ? inputs.size() : 0);
   for (std::size_t wave = 0; wave < blocks; wave += kWave) {
     const std::size_t n = std::min(kWave, blocks - wave);
@@ -1266,6 +1336,7 @@ NonseqResult run_trace(const compile::CompiledSystem& system,
           r.passed[f] += q.passed[f];
           r.scattered[f] += q.scattered[f];
         }
+        for (std::size_t v = 0; v < volumes; ++v) r.volume_scattered[v] += q.volume_scattered[v];
       }
       for (const CellCount& c : p.cells) {
         DetectorField& f = result.detectors[c.detector];
@@ -1387,7 +1458,8 @@ std::optional<model::Path> to_sequential_path(const compile::CompiledSystem& sys
     return system.surfaces()[face.system_surface].id;
   };
   for (const PathStep& st : path.steps) {
-    if (st.scattered) return std::nullopt;  // no sequential event scatters (ADR 0060, point 7)
+    // no sequential event scatters (ADR 0060, point 7; ADR 0062, point 3)
+    if (st.scattered || st.volume) return std::nullopt;
     const auto id = surface_of(st.face);
     if (!id) return std::nullopt;
     out.events.push_back({*id, st.kind, st.order});

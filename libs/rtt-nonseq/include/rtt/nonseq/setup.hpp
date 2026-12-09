@@ -31,7 +31,8 @@ struct NonseqInput {
 /// detector elements with a transparent irradiance detector let rays pass, each stop entry
 /// sets the screen of its Stop element, and the meshes of CompiledSystem::meshes() become the
 /// SceneOptions::meshes with their medium, global frame, interaction, coating and scattering
-/// (ADR 0061, points 4 and 5).
+/// (ADR 0061, points 4 and 5); the bodies and meshes with `volume_scatter` become
+/// SceneOptions::volume_scatters and SceneMesh::volume_scatter (ADR 0062, point 1).
 /// @throws std::invalid_argument for a body or stop entry that names no element of `system`
 [[nodiscard]] SceneOptions scene_options(const compile::CompiledSystem& system,
                                          const model::Nonsequential& section);
@@ -52,8 +53,7 @@ struct NonseqInput {
 /// make_input() and calls trace(). Fields, balance and report are in the order of the section;
 /// NonseqResult::sources and DetectorField::name hold the names of the section.
 /// @throws SceneError from Scene::build() and trace(), std::invalid_argument from the functions
-///         above and from trace(), and for a body or mesh with `volume_scatter`, which the tracer
-///         does not model yet (ADR 0062, PR 2), and whatever the progress callback throws
+///         above and from trace(), and whatever the progress callback throws
 [[nodiscard]] NonseqResult trace(const compile::CompiledSystem& system,
                                  const model::Nonsequential& section,
                                  const trace::RunControl& control = {});

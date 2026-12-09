@@ -368,12 +368,14 @@ In the result a mesh is one face of kind `MESH`: `res.faces.mesh[i]` is its name
 `surface_id[i]` and `element[i]` are None, `surface[i]` is 2^32 - 1. Sequential paths and
 analyses ignore meshes.
 
-Volume scattering (schema 0.18, ADR 0062, format only so far): an entry of `nonsequential.bodies`
+Volume scattering (schema 0.18, ADR 0062): an entry of `nonsequential.bodies`
 or `nonsequential.meshes` may carry `"volume_scatter": {"mu_s": 0.5, "phase": {"type":
 "henyey_greenstein", "g": 0.8}}` (`mu_s` in 1/mm, g in (-1, 1)); Python reads it as
 `model.VolumeScatter` and `model.HenyeyGreenstein`. `rt.validate` reports
-`nonsequential.volume_scatter_*` (not for crystal bodies). The tracer does not scatter in volumes
-yet: `rt.nonseq.trace` raises `ValueError` for such a section.
+`nonsequential.volume_scatter_*` (not for crystal bodies). `rt.nonseq.trace` scatters in the
+volume of such a body (free path from `mu_s`, Henyey-Greenstein direction, absorption of the index
+separate, scattered rays unpolarized); the balance still closes. The result carries the new balance
+track `volume_scattered` and the path step `VOLUME_SCATTER` only from PR 3 of ADR 0062.
 
 ### Field tracing: vector Debye PSF
 

@@ -314,6 +314,11 @@ class SceneBuilder {
   Scene run() {
     check_options();
     scene_.environment_ = system_.environment_medium();
+    element_volume_.assign(system_.elements().size(), kNoFace);
+    for (const ElementVolumeScatter& v : options_.volume_scatters) {
+      element_volume_[v.element] = static_cast<std::uint32_t>(scene_.volume_bodies_.size());
+      scene_.volume_bodies_.push_back({system_.elements()[v.element].name, v.scatter});
+    }
     for (std::uint32_t e = 0; e < system_.elements().size(); ++e) {
       const compile::CompiledElement& el = system_.elements()[e];
       if (!el.active || el.surface_count == 0) continue;
@@ -381,7 +386,38 @@ class SceneBuilder {
         }
       }
     }
+    for (std::size_t i = 0; i < options_.volume_scatters.size(); ++i) {
+      const ElementVolumeScatter& v = options_.volume_scatters[i];
+      if (v.element >= els.size() ||
+          (els[v.element].kind != ElementKind::Lens && els[v.element].kind != ElementKind::Plate)) {
+        throw std::invalid_argument("nonseq: volume_scatters names no lens or plate");
+      }
+      for (std::size_t k = 0; k < i; ++k) {
+        if (options_.volume_scatters[k].element == v.element) {
+          throw std::invalid_argument("nonseq: volume_scatters names an element twice");
+        }
+      }
+      for (const std::uint32_t medium : els[v.element].media) {
+        if (system_.media()[medium].is_crystal()) {
+          throw std::invalid_argument("nonseq: element '" + els[v.element].name +
+                                      "': a crystal does not scatter in its volume");
+        }
+      }
+      check_volume_scatter(v.scatter, "element '" + els[v.element].name + "'");
+    }
     for (const SceneMesh& m : options_.meshes) check_mesh(m);
+  }
+
+  /// mu_s finite and > 0, g in (-1, 1) (ADR 0062, point 1).
+  static void check_volume_scatter(const model::VolumeScatter& v, const std::string& what) {
+    if (!(std::isfinite(v.mu_s) && v.mu_s > 0.0)) {
+      throw std::invalid_argument("nonseq: " + what +
+                                  ": volume scattering needs mu_s finite and > 0");
+    }
+    const double g = std::get<model::HenyeyGreenstein>(v.phase).g;
+    if (!(g > -1.0 && g < 1.0)) {
+      throw std::invalid_argument("nonseq: " + what + ": volume scattering needs g in (-1, 1)");
+    }
   }
 
   /// The checks of a SceneMesh that MeshBvh does not make (ADR 0061, points 2 and 4).
@@ -393,6 +429,7 @@ class SceneBuilder {
     if (system_.media()[m.medium].is_crystal()) {
       throw std::invalid_argument(what + "a uniaxial crystal is not allowed");
     }
+    if (m.volume_scatter) check_volume_scatter(*m.volume_scatter, "mesh '" + m.name + "'");
     const bool coated = std::holds_alternative<model::CoatingRef>(m.interaction);
     if (!coated && !std::holds_alternative<model::Fresnel>(m.interaction) &&
         !std::holds_alternative<model::Absorber>(m.interaction) &&
@@ -481,8 +518,10 @@ class SceneBuilder {
       face.element = e;
       face.medium_positive = env;
       face.medium_negative = env;
+      const std::uint32_t body = element_volume_[e];
       const auto assign = [&](double side, std::uint32_t medium) {
         (side > 0.0 ? face.medium_positive : face.medium_negative) = medium;
+        (side > 0.0 ? face.volume_positive : face.volume_negative) = body;
       };
       if (i >= 1) assign(up[i - 1], el.media[i - 1]);
       if (i + 1 < n) assign(low[i], el.media[i]);
@@ -593,6 +632,7 @@ class SceneBuilder {
     base.upper_side = hi_side;
     base.medium_positive = system_.environment_medium();
     base.medium_negative = el.media[j];
+    base.volume_negative = element_volume_[e];  // the Shoulder copies it
 
     // z range in the frame of surface j of both surfaces over a rim curve (for the boxes); none
     // if the rim leaves the domain of a surface (the body would be open there).
@@ -794,6 +834,7 @@ class SceneBuilder {
       face.element = e;
       face.medium_positive = side[i] > 0.0 ? el.media[0] : env;
       face.medium_negative = side[i] > 0.0 ? env : el.media[0];
+      (side[i] > 0.0 ? face.volume_positive : face.volume_negative) = element_volume_[e];
       add_face(face, surface_box(sys(f + i)));
     }
   }
@@ -873,6 +914,10 @@ class SceneBuilder {
     face.mesh = m;
     face.medium_positive = system_.environment_medium();
     face.medium_negative = sm.medium;
+    if (sm.volume_scatter) {
+      face.volume_negative = static_cast<std::uint32_t>(scene_.volume_bodies_.size());
+      scene_.volume_bodies_.push_back({sm.name, *sm.volume_scatter});
+    }
     add_face(face, scene_.meshes_.back().bounds());
   }
 
@@ -892,6 +937,8 @@ class SceneBuilder {
   const compile::CompiledSystem& system_;
   const SceneOptions& options_;
   Scene scene_;
+  /// Per element: its index in Scene::volume_bodies(), or kNoFace.
+  std::vector<std::uint32_t> element_volume_;
   std::vector<model::Diagnostic> errors_;
 };
 
@@ -917,6 +964,7 @@ SceneHit finish_hit(const Face& face,
   h.from_positive = local.direction.dot(local.normal) < 0.0;
   h.medium_before = h.from_positive ? face.medium_positive : face.medium_negative;
   h.medium_beyond = h.from_positive ? face.medium_negative : face.medium_positive;
+  h.volume_before = h.from_positive ? face.volume_positive : face.volume_negative;
   return h;
 }
 
@@ -1028,6 +1076,7 @@ SceneHit Scene::intersect_face(const trace::RayState& ray,
     h.from_positive = m.hit.from_outside;
     h.medium_before = h.from_positive ? face.medium_positive : face.medium_negative;
     h.medium_beyond = h.from_positive ? face.medium_negative : face.medium_positive;
+    h.volume_before = h.from_positive ? face.volume_positive : face.volume_negative;
     h.triangle = m.triangle;
     return h;
   }

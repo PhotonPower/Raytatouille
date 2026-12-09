@@ -785,9 +785,12 @@ Strahl kommt, weil alle seine Flächen `absorber` oder `ideal_mirror` sind
 `volume_scatter` in einer Datei vor 0.18 ist ein Lesefehler.
 
 **Stand:** Modell, Datei und Python-Klassen (`model.VolumeScatter`, `model.HenyeyGreenstein`) gibt
-es mit PR 1 von ADR 0062. Der Tracer streut noch nicht im Volumen und lehnt einen Abschnitt mit
-`volume_scatter` mit einer Ausnahme ab (`std::invalid_argument`, in Python `ValueError`), bis PR 2
-ihn umsetzt. Beispiel: `tests/reference/m9/volume_diffuser.rtt.json`.
+es mit PR 1 von ADR 0062. Der Tracer streut seit PR 2 im Volumen: Er zieht in jedem Stück im Körper
+die freie Weglänge aus μ_s und die Richtung aus der Henyey-Greenstein-Funktion; die Absorption des
+komplexen Index wirkt unabhängig davon. Der gestreute Strahl gilt als unpolarisiert (Annahme des
+Modells, wie bei der Oberflächenstreuung, ADR 0060, Punkt 2). Das Ergebnisformat trägt die Bilanzspur
+`volume_scattered` und den Pfadschritt `VOLUME_SCATTER` erst mit PR 3. Beispiel:
+`tests/reference/m9/volume_diffuser.rtt.json`.
 
 ## Pfade
 
