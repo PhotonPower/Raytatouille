@@ -58,7 +58,7 @@ TEST_CASE("strings, NaN and the envelope as json.dumps (ADR 0052, point 1)", "[i
   r.history = {it};
   const std::string text = rtt::io::to_result_json(r);
   CHECK(text.starts_with(
-      R"({"format": "raytatouille-result", "schema_version": "0.1.31", "type": "OptimResult", )"
+      R"({"format": "raytatouille-result", "schema_version": "0.1.32", "type": "OptimResult", )"
       // An ordinary literal: MSVC reads \u in a raw string literal as a universal character name.
       "\"data\": {\"status\": \"CANCELLED\", \"patch\": \"a\\\"b\\\\c\\n\\u0001"
       "\x7f\xc3\xa9\xe2\x80\xa8\""));
@@ -155,11 +155,61 @@ TEST_CASE("a mesh face: surface 2^32 - 1, surface_id and element null, the mesh 
   r.faces = {FaceInfo{FaceKind::Detector, 3, "IMG", "image", 0, rtt::nonseq::kNoFace, {}},
              FaceInfo{FaceKind::Mesh, rtt::nonseq::kNoFace, {}, {}, 0, 0, "cube"}};
   const nlohmann::json j = nlohmann::json::parse(rtt::io::to_result_json(r));
-  CHECK(j["schema_version"] == "0.1.31");
+  CHECK(j["schema_version"] == "0.1.32");
   const nlohmann::json& f = j["data"]["faces"];
   CHECK(f["kind"] == nlohmann::json::array({"DETECTOR", "MESH"}));
   CHECK(f["surface"]["values"] == nlohmann::json::array({3, 4294967295U}));
   CHECK(f["surface_id"] == nlohmann::json::array({"IMG", nullptr}));
   CHECK(f["element"] == nlohmann::json::array({"image", nullptr}));
   CHECK(f["mesh"] == nlohmann::json::array({nullptr, "cube"}));
+}
+
+TEST_CASE(
+    "volume scattering: volume_bodies, balance.volume_scattered, the step VOLUME_SCATTER "
+    "(0.1.32)",
+    "[io][result_json]") {
+  // ADR 0062, point 3, and the addendum to ADR 0023: the names of the scattering bodies in
+  // volume_bodies, the track volume_scattered of the balance with one entry per body, and a
+  // volume step of a path as the kind VOLUME_SCATTER on face 2^32 - 1 (order 0, not scattered).
+  using rtt::nonseq::PathStep;
+  rtt::nonseq::NonseqResult r;
+  r.sources = {"beam"};
+  r.wavelengths_um = {0.5876};
+  r.volume_bodies = {"P", "cube"};
+  rtt::nonseq::Balance b;
+  b.volume_scattered = {1.25, 0.0};
+  r.balance = {b};
+  rtt::nonseq::PathStep volume;
+  volume.volume = true;
+  rtt::nonseq::PathStep reflect;
+  reflect.face = 0;
+  reflect.kind = rtt::model::EventKind::Reflect;
+  rtt::nonseq::PathEndpoint end;
+  end.end = rtt::nonseq::PathEnd::Escaped;
+  end.paths = {rtt::nonseq::RayPath{{reflect, volume, reflect}, 3, 0.5, 0.5}};
+  r.paths = {rtt::nonseq::PathReport{0, {end}}};
+  const nlohmann::json j = nlohmann::json::parse(rtt::io::to_result_json(r));
+  CHECK(j["schema_version"] == "0.1.32");
+  const nlohmann::json& d = j["data"];
+  CHECK(d["volume_bodies"] == nlohmann::json::array({"P", "cube"}));
+  const nlohmann::json& v = d["balance"]["volume_scattered"];
+  CHECK(v["shape"] == nlohmann::json::array({1, 1, 2}));
+  CHECK(v["values"] == nlohmann::json::array({1.25, 0.0}));
+  const nlohmann::json& p = d["paths"][0]["endpoints"][0]["paths"][0];
+  CHECK(p["kinds"] == nlohmann::json::array({"REFLECT", "VOLUME_SCATTER", "REFLECT"}));
+  CHECK(p["faces"]["values"] == nlohmann::json::array({0, 4294967295U, 0}));
+  CHECK(p["orders"]["values"] == nlohmann::json::array({0, 0, 0}));
+  CHECK(p["scattered"]["values"] == nlohmann::json::array({false, false, false}));
+  // key order: volume_bodies after faces, volume_scattered after scattered
+  const nlohmann::ordered_json ordered = nlohmann::ordered_json::parse(rtt::io::to_result_json(r));
+  const nlohmann::ordered_json& od = ordered["data"];
+  std::vector<std::string> keys;
+  for (const auto& [key, value] : od.items()) keys.push_back(key);
+  CHECK(keys == std::vector<std::string>{"sources", "wavelengths_um", "faces", "volume_bodies",
+                                         "detectors", "balance", "paths", "rays", "events",
+                                         "cancelled"});
+  keys.clear();
+  for (const auto& [key, value] : od["balance"].items()) keys.push_back(key);
+  CHECK(keys.back() == "volume_scattered");
+  CHECK(keys[keys.size() - 2] == "scattered");
 }

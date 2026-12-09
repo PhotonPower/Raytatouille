@@ -63,7 +63,7 @@ def test_the_cube_from_nurbforge_transmits_t_and_names_its_face() -> None:
     assert result.events > 10 * result.rays  # guard: the passes were followed
     # the result format: the C++ writer gives the same text (rtt nonseq), mesh column included
     doc = json.loads(result.to_json())
-    assert doc["schema_version"] == "0.1.31"
+    assert doc["schema_version"] == "0.1.32"
     assert doc["data"]["faces"]["mesh"][i] == "cube"
     assert doc["data"]["faces"]["surface_id"][i] is None
 

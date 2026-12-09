@@ -220,6 +220,13 @@ void run_result_json_cases(const fs::path& reference_dir,
     // A triangle mesh (ADR 0061; #460 PR 4): the cube from Nurbforge, a MESH face with its name,
     // surface 2^32 - 1 and null surface_id and element.
     nonseq_case("nonseq_mesh", io::load_system(reference_dir / "m9/mesh_cube.rtt.json"));
+    // Volume scattering (ADR 0062; #494 PR 3): the diffuser plate and the octahedron mesh with
+    // 300 rays and every path in the report: volume_bodies, the track volume_scattered per body
+    // and the path step VOLUME_SCATTER.
+    model::System volume = io::load_system(reference_dir / "m9/volume_diffuser.rtt.json");
+    section(volume).sources[0].rays = 300;
+    section(volume).report_min_share = 0.0;
+    nonseq_case("nonseq_volume", volume);
   });
 }
 
