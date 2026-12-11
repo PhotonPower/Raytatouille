@@ -116,6 +116,8 @@ jobs:
           name: dist-wheels-${{ matrix.os }}
           path: dist/*.whl
           if-no-files-found: error
+          # Only needed by the pypi job of the same run; keep Actions storage low.
+          retention-days: 3
 
   sdist:
     name: sdist
@@ -150,6 +152,8 @@ jobs:
           name: dist-sdist
           path: dist/*.tar.gz
           if-no-files-found: error
+          # Only needed by the pypi job of the same run; keep Actions storage low.
+          retention-days: 3
 
   pypi:
     name: Upload to PyPI
